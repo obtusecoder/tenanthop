@@ -26,7 +26,7 @@ The first time you open TenantHop it asks one question: **should it also ask for
 - **No (default):** your logins are encrypted and locked to your Windows (or Linux) user account. Anyone signed in to your computer as you can open TenantHop, but the file is useless anywhere else.
 - **Yes:** you also type an app password each time TenantHop opens, and it locks itself after 15 minutes of inactivity (you can change that). **If you forget this password, your saved logins cannot be recovered.**
 
-You can switch between these at any time in **Settings → Security**.
+You can switch between these at any time in **Settings → Security**. That's also where you can allow passkeys and security keys if any admin account uses them (off by default; see Troubleshooting).
 
 > Your computer locks? TenantHop locks too (when an app password is set).
 
@@ -196,7 +196,7 @@ The data folder was copied from another computer or user account, or your Window
 Ubuntu blocks the browser sandbox AppImages rely on. Install the `.deb` instead.
 
 **I use a passkey or a physical security key (FIDO2/YubiKey) for 2FA.**
-TenantHop turns passkeys off, so Windows doesn't keep asking "which security key?" on every sign-in. Authenticator notifications, app codes and text codes are not affected. If an account only has a passkey or security key as its 2FA method, sign in to that one in your normal browser.
+By default TenantHop turns passkeys off, so Windows doesn't keep asking "which security key?" on every sign-in. Authenticator notifications, app codes and text codes are not affected. To use passkeys or security keys, turn on **Settings → Security → Allow passkeys and security keys**. It applies to tabs you open after changing it. Passkeys you create are kept by Windows (or on the key), not in TenantHop, so closing a tab doesn't remove them.
 
 **Windows says the app is from an unknown publisher.**
 Expected for an unsigned app. Choose **More info → Run anyway**.

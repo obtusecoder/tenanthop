@@ -1,10 +1,11 @@
 'use strict';
 // Runs in every tenant tab before the page's own scripts.
 //
-// It tells websites this browser does not support passkeys / security keys.
-// Without it, Microsoft's sign-in page asks the browser about passkeys and
-// Windows pops up a "choose a security key" dialog, even for accounts that use
-// Authenticator, app codes or text messages for 2FA (which all still work).
+// Unless "Allow passkeys and security keys" is on in Settings, it tells websites
+// this browser does not support passkeys / security keys. Without that, Microsoft's
+// sign-in page asks the browser about passkeys and Windows pops up a "choose a
+// security key" dialog, even for accounts that use Authenticator, app codes or
+// text messages for 2FA (which all still work either way).
 
 const { contextBridge, webFrame } = require('electron');
 
@@ -32,8 +33,12 @@ function turnOffPasskeys() {
   }
 }
 
-if (typeof contextBridge.executeInMainWorld === 'function') {
-  contextBridge.executeInMainWorld({ func: turnOffPasskeys });
-} else {
-  webFrame.executeJavaScript(`(${turnOffPasskeys.toString()})();`);
+const allowPasskeys = (process.argv || []).includes('--tenanthop-passkeys=on');
+
+if (!allowPasskeys) {
+  if (typeof contextBridge.executeInMainWorld === 'function') {
+    contextBridge.executeInMainWorld({ func: turnOffPasskeys });
+  } else {
+    webFrame.executeJavaScript(`(${turnOffPasskeys.toString()})();`);
+  }
 }

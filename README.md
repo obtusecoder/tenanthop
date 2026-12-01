@@ -85,7 +85,7 @@ This is what fixes the "browser gets confused about which tenant" problem.
 - Fills email, then password, presses "No" on *Stay signed in?*, and **stops if Microsoft shows an error**, so a wrong password is never retried.
 - It leaves the 2FA step to you, which is why push approval, app codes and text codes all work.
 - While it fills things in, the tab shows a **Signing in…** screen instead of the page. The page reappears when Microsoft is waiting for you (2FA), shows an error, or after 15 seconds at most. The rule is `shouldReveal()` in `autofill.js`.
-- `tab-preload.js` tells pages that passkeys aren't supported. Without it, Windows shows a "choose a security key" dialog on every Microsoft sign-in, because the built-in Chromium doesn't handle Microsoft's passkey check as quietly as Chrome does.
+- Unless **Allow passkeys and security keys** is on in Settings, `tab-preload.js` tells pages that passkeys aren't supported (the setting reaches it as a `--tenanthop-passkeys` argument). Without it, Windows shows a "choose a security key" dialog on every Microsoft sign-in, because the built-in Chromium doesn't handle Microsoft's passkey check as quietly as Chrome does.
 - Once you reach a Microsoft portal, the tab forgets the credentials.
 
 ### 4. The window (`renderer/`, `preload.js`)

@@ -799,6 +799,9 @@
             : `<p>Your logins are encrypted and locked to this ${a.platform === 'win32' ? 'Windows' : ''} user account. Anyone signed in as you can open TenantHop.</p>
                <button class="btn" data-pw-set>Also require an app password</button>`
         }
+        <div class="row mt10"><label class="check flat"><input type="checkbox" data-passkeys ${a.allowPasskeys ? 'checked' : ''} />
+          Allow passkeys and security keys</label></div>
+        <p class="hint mt8">Leave this off unless an admin account signs in with a passkey or a security key (YubiKey etc.). When off, Windows won't ask "which security key?" on every sign-in. Authenticator, app codes and text codes work either way. Changes apply to tabs you open afterwards.</p>
       </div>
 
       <div class="section"><h3>Import and export</h3>
@@ -873,6 +876,15 @@
           showError(ex);
         }
       };
+    $('[data-passkeys]', el).onchange = async (e) => {
+      try {
+        state.app.allowPasskeys = await call('settings:passkeys', e.target.checked);
+        toast(state.app.allowPasskeys ? 'Passkeys allowed in tabs you open from now on.' : 'Passkeys turned off for tabs you open from now on.');
+      } catch (ex) {
+        e.target.checked = !e.target.checked;
+        showError(ex);
+      }
+    };
     const autoLock = $('[data-autolock]', el);
     if (autoLock)
       autoLock.onchange = async () => {

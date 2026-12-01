@@ -35,7 +35,7 @@ if (!app.requestSingleInstanceLock()) {
 
 const dataDir = app.getPath('userData');
 const settingsFile = path.join(dataDir, 'settings.json');
-const DEFAULT_SETTINGS = { theme: 'system', backupDir: null, autoLockMinutes: 15, bounds: null };
+const DEFAULT_SETTINGS = { theme: 'system', backupDir: null, autoLockMinutes: 15, allowPasskeys: false, bounds: null };
 
 let settings = loadSettings();
 let win = null;
@@ -232,6 +232,8 @@ function createTabView({ tenantId, name, partition, parentId, url, creds }) {
     webPreferences: {
       session: ses,
       preload: path.join(__dirname, 'tab-preload.js'),
+      // Read by tab-preload.js: whether passkeys / security keys may be used.
+      additionalArguments: [`--tenanthop-passkeys=${settings.allowPasskeys ? 'on' : 'off'}`],
       sandbox: true,
       contextIsolation: true,
       nodeIntegration: false,
@@ -554,6 +556,7 @@ function appState() {
     version: app.getVersion(),
     theme: settings.theme,
     autoLockMinutes: settings.autoLockMinutes,
+    allowPasskeys: !!settings.allowPasskeys,
     backupDir: backupDir(),
     dataDir,
   };
@@ -659,6 +662,11 @@ function registerIpc() {
     nativeTheme.themeSource = theme;
     saveSettings();
     return theme;
+  });
+  handle('settings:passkeys', (on) => {
+    settings.allowPasskeys = !!on;
+    saveSettings();
+    return settings.allowPasskeys; // applies to tabs opened from now on
   });
   handle('settings:autoLock', (mins) => {
     settings.autoLockMinutes = Math.max(0, Math.min(240, Number(mins) || 0));

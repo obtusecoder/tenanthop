@@ -31,6 +31,7 @@ const channels = [
   'tabs:hide',
   'settings:theme',
   'settings:autoLock',
+  'settings:passkeys',
   'data:exportEncrypted',
   'data:exportCSV',
   'data:pickImport',
