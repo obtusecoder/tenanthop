@@ -2,8 +2,8 @@
 #
 #  - Every push to main: runs the tests and builds the installers.
 #    Download them from the "Actions" tab > the run > "Artifacts".
-#  - Pushing a version tag (e.g. v1.0.0): does the same, then publishes
-#    a Release with the installers attached (the "Releases" page).
+#  - Publishing a release on GitHub (Releases > Draft a new release, tag e.g. v1.1.0):
+#    does the same, then attaches the installers to that release.
 #  - You can also start a build by hand: Actions > Build TenantHop > Run workflow.
 
 name: Build TenantHop
@@ -11,7 +11,8 @@ name: Build TenantHop
 on:
   push:
     branches: [main]
-    tags: ['v*']
+  release:
+    types: [published]
   workflow_dispatch:
 
 permissions:
@@ -49,6 +50,16 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: 22
+      - name: Check the release tag matches package.json
+        if: github.event_name == 'release'
+        shell: bash
+        run: |
+          want="v$(node -p "require('./package.json').version")"
+          got="${{ github.event.release.tag_name }}"
+          if [ "$got" != "$want" ]; then
+            echo "::error::The release tag is $got but package.json says $want. Make them match (the update check relies on it)."
+            exit 1
+          fi
       - name: Install build tools
         run: npm install --no-audit --no-fund
       - name: Build installers
@@ -60,8 +71,8 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-  release:
-    if: startsWith(github.ref, 'refs/tags/v')
+  attach:
+    if: github.event_name == 'release'
     needs: build
     runs-on: ubuntu-latest
     steps:
@@ -71,5 +82,5 @@ jobs:
           merge-multiple: true
       - uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ github.event.release.tag_name }}
           files: out/*
-          generate_release_notes: true

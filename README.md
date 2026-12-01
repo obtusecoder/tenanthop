@@ -15,19 +15,20 @@ GitHub builds TenantHop automatically ([`.github/workflows/build.yml`](.github/w
 | You do | GitHub does | Where to download |
 |---|---|---|
 | Push to `main` | Runs the tests, builds Windows and Linux installers | **Actions** tab → latest run → **Artifacts** (kept 30 days) |
-| Push a version tag, e.g. `v1.0.0` | Same, then publishes a release | **Releases** page |
+| Publish a release on GitHub (see below) | Same, then attaches the installers to the release | **Releases** page |
 | Actions → *Build TenantHop* → **Run workflow** | Builds on demand | **Artifacts** |
 
 To publish a new version:
 
-```bash
-# 1. change "version" in package.json, e.g. to 1.0.1
-git commit -am "Version 1.0.1"
-git tag v1.0.1
-git push && git push --tags
-```
+1. Change `"version"` in `package.json` (e.g. to `1.1.1`) and push that to `main`.
+2. On GitHub, open **Releases → Draft a new release**.
+3. Click **Choose a tag**, type `v1.1.1` (a `v` plus the same version), and pick **Create new tag on publish**.
+4. Add a title and notes if you like (**Generate release notes** fills them in), then click **Publish release**.
+5. About 5 minutes later the Windows and Linux installers appear on the release. Installed copies of TenantHop will offer the update.
 
-While the repo is private, only you (and anyone you add) can download from it. Once you make it public, anyone can download from the Releases page.
+If the tag doesn't match the version in `package.json`, the build stops with a message saying so.
+
+The repo is public, so anyone can download TenantHop from the Releases page.
 
 ## Running it from the code (optional)
 
@@ -106,7 +107,7 @@ This is what fixes the "browser gets confused about which tenant" problem.
 
 ### 6. Releases and the update check (`updates.js`)
 
-- Pushing a tag like `v1.2.0` makes the workflow publish a GitHub Release with the installers.
+- Publishing a GitHub Release (tag like `v1.2.0`) makes the workflow build and attach the installers.
 - The app reads `api.github.com/repos/obtusecoder/tenanthop/releases/latest` when it starts and every 12 hours. If that tag is newer than its own version, it shows a **Download** bar that opens the release page. It only ever opens this repo's release pages.
 - The tag and the `version` in `package.json` must match.
 
