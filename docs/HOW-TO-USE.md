@@ -52,14 +52,14 @@ To change one later, hover over it in the list and click the pencil.
 ## 4. Sign in to a tenant
 
 1. Click the tenant in the list. Or press `Ctrl+K`, type part of its name, email, domain, tag or notes, and press `Enter`. Use `↑` `↓` to pick when several match.
-2. A new tab opens. TenantHop types the email and password for you.
+2. A new tab opens showing **Signing in to …** while TenantHop types the email and password behind the scenes. The page appears by itself when it's your turn. If you'd rather watch, click **Show the page now**.
 3. **Do the 2FA step yourself**, whichever way that account uses:
    - **Authenticator app notification:** approve it on your phone (type the number shown if asked).
    - **Authenticator app code:** type the 6-digit code into the page.
    - **Text message:** type the code you receive.
 4. You land in the admin centre. Do your work.
 
-A yellow bar under the toolbar reminds you when a tab is waiting on the sign-in page.
+A yellow bar under the toolbar reminds you when a tab is waiting on the sign-in page. If something goes wrong, for example a wrong password, the page appears straight away so you can see Microsoft's message.
 
 **Stay signed in?** TenantHop answers "No" for you. There's no point, because the tab's session is thrown away when you close it.
 
@@ -194,6 +194,9 @@ The data folder was copied from another computer or user account, or your Window
 
 **Linux: the AppImage won't start on Ubuntu 24.04 or newer.**
 Ubuntu blocks the browser sandbox AppImages rely on. Install the `.deb` instead.
+
+**I use a passkey or a physical security key (FIDO2/YubiKey) for 2FA.**
+TenantHop turns passkeys off, so Windows doesn't keep asking "which security key?" on every sign-in. Authenticator notifications, app codes and text codes are not affected. If an account only has a passkey or security key as its 2FA method, sign in to that one in your normal browser.
 
 **Windows says the app is from an unknown publisher.**
 Expected for an unsigned app. Choose **More info → Run anyway**.

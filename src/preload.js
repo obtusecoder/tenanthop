@@ -25,6 +25,7 @@ const channels = [
   'tabs:close',
   'tabs:closeAll',
   'tabs:select',
+  'tabs:uncover',
   'tabs:nav',
   'tabs:bounds',
   'tabs:hide',

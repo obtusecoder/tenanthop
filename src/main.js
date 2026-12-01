@@ -196,6 +196,7 @@ function tabInfo(t) {
     canForward,
     isChild: !!t.parentId,
     onSignInPage: autofill.isLoginUrl(url),
+    covered: !!t.covered,
   };
 }
 
@@ -205,7 +206,7 @@ function pushTabs() {
 
 function layoutViews() {
   for (const t of tabs.values()) {
-    const show = !viewsHidden && t.id === activeTabId && viewBounds.width > 0;
+    const show = !viewsHidden && !t.covered && t.id === activeTabId && viewBounds.width > 0;
     t.view.setVisible(show);
     if (show) t.view.setBounds(viewBounds);
   }
@@ -213,7 +214,7 @@ function layoutViews() {
 
 function focusActiveTab() {
   const t = tabs.get(activeTabId);
-  if (t && !viewsHidden) t.view.webContents.focus();
+  if (t && !viewsHidden && !t.covered) t.view.webContents.focus();
 }
 
 function selectTab(id) {
@@ -228,7 +229,14 @@ function createTabView({ tenantId, name, partition, parentId, url, creds }) {
   if (!parentId) prepareSession(ses);
 
   const view = new WebContentsView({
-    webPreferences: { session: ses, sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: false },
+    webPreferences: {
+      session: ses,
+      preload: path.join(__dirname, 'tab-preload.js'),
+      sandbox: true,
+      contextIsolation: true,
+      nodeIntegration: false,
+      spellcheck: false,
+    },
   });
   view.setBackgroundColor('#ffffff');
 
@@ -243,14 +251,58 @@ function createTabView({ tenantId, name, partition, parentId, url, creds }) {
     loading: true,
     creds: creds || null, // only kept until sign-in finishes
     loginLoads: 0,
+    // While TenantHop fills in the sign-in page the tab shows "Signing in…" instead.
+    covered: !!(creds && creds.email),
+    hasPassword: !!(creds && creds.password),
   };
   tabs.set(tab.id, tab);
   win.contentView.addChildView(view);
   wireTab(tab);
+  if (tab.covered) startCoverWatch(tab);
   view.webContents.loadURL(url).catch(() => {
     /* load errors are shown by the page itself */
   });
   return tab;
+}
+
+function uncover(tab) {
+  if (!tab.covered) return;
+  tab.covered = false;
+  layoutViews();
+  pushTabs();
+  if (tab.id === activeTabId) focusActiveTab();
+}
+
+// Checks a few times a second whether it's the user's turn (2FA, an error, or done).
+function startCoverWatch(tab) {
+  const started = Date.now();
+  const seen = { login: false, email: false, pw: false };
+  let busy = false;
+  const timer = setInterval(async () => {
+    const wc = tab.view.webContents;
+    if (!tab.covered || !tabs.has(tab.id) || wc.isDestroyed()) return clearInterval(timer);
+    if (busy) return;
+    busy = true;
+    try {
+      const onLoginPage = autofill.isLoginUrl(wc.getURL());
+      let report = null;
+      if (onLoginPage) {
+        seen.login = true;
+        report = await wc.executeJavaScriptInIsolatedWorld(999, [{ code: autofill.REPORT_SCRIPT }]).catch(() => null);
+        if (report && report.email) seen.email = true;
+        if (report && report.pw) seen.pw = true;
+      }
+      if (
+        tab.covered &&
+        autofill.shouldReveal({ report, seen, hasPassword: tab.hasPassword, onLoginPage, loading: wc.isLoading(), elapsedMs: Date.now() - started })
+      ) {
+        clearInterval(timer);
+        uncover(tab);
+      }
+    } finally {
+      busy = false;
+    }
+  }, 300);
 }
 
 function wireTab(tab) {
@@ -565,6 +617,10 @@ function registerIpc() {
   handle('tabs:close', (id) => closeTab(id));
   handle('tabs:closeAll', () => closeAllTabs());
   handle('tabs:select', (id) => selectTab(id));
+  handle('tabs:uncover', (id) => {
+    const tab = tabs.get(id);
+    if (tab) uncover(tab);
+  });
   handle('tabs:nav', ({ id, action }) => {
     const tab = tabs.get(id);
     if (!tab || tab.view.webContents.isDestroyed()) return;

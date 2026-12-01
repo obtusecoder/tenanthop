@@ -29,7 +29,17 @@ function buildScript({ email, password }) {
   return `(() => {
   const cfg = ${cfg};
   if (window.__tenantHop) { window.__tenantHop.cfg = cfg; return; }
-  const st = window.__tenantHop = { cfg, email: false, pw: false, kmsi: false };
+  const st = window.__tenantHop = { cfg, email: false, pw: false, kmsi: false, errored: false, last: Date.now() };
+  // Lets TenantHop ask "is it your turn yet?" so it knows when to show the page.
+  st.report = () => ({
+    email: st.email,
+    pw: st.pw,
+    errored: st.errored,
+    idleMs: Date.now() - st.last,
+    pending:
+      (!st.email && !!st.cfg.email && shown(document.querySelector('input[name="loginfmt"]'))) ||
+      (!st.pw && !!st.cfg.password && shown(document.querySelector('input[name="passwd"]'))),
+  });
   const shown = (el) => !!el && !el.disabled && el.offsetParent !== null;
   const setValue = (el, v) => {
     const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
@@ -47,11 +57,15 @@ function buildScript({ email, password }) {
     tries++;
     if (tries > 240) return clearInterval(timer); // give up after ~2 minutes
     const err = document.querySelector('#usernameError, #passwordError, #idTD_Error');
-    if (shown(err)) return clearInterval(timer);
+    if (shown(err)) {
+      st.errored = true;
+      return clearInterval(timer);
+    }
 
     const emailBox = document.querySelector('input[name="loginfmt"]');
     if (!st.email && st.cfg.email && shown(emailBox)) {
       st.email = true;
+      st.last = Date.now();
       if (emailBox.value.trim().toLowerCase() !== st.cfg.email.toLowerCase()) setValue(emailBox, st.cfg.email);
       setTimeout(pressNext, 250);
       return;
@@ -59,6 +73,7 @@ function buildScript({ email, password }) {
     const pwBox = document.querySelector('input[name="passwd"]');
     if (!st.pw && st.cfg.password && shown(pwBox)) {
       st.pw = true;
+      st.last = Date.now();
       setValue(pwBox, st.cfg.password);
       st.cfg.password = '';
       setTimeout(pressNext, 250);
@@ -68,10 +83,30 @@ function buildScript({ email, password }) {
     const noBtn = document.querySelector('#idBtn_Back');
     if (!st.kmsi && kmsi && shown(noBtn)) {
       st.kmsi = true;
+      st.last = Date.now();
       noBtn.click();
     }
   }, 400);
 })();`;
 }
 
-module.exports = { isLoginUrl, buildScript, LOGIN_HOSTS };
+// Asked every few hundred milliseconds while the "Signing in…" screen is up.
+const REPORT_SCRIPT = 'window.__tenantHop && window.__tenantHop.report ? window.__tenantHop.report() : null';
+
+// When to show the page again. `seen` remembers what happened across page loads.
+//   - Microsoft shows an error                      -> show it now
+//   - password sent and nothing happening for 1s    -> 2FA (or similar) is waiting for you
+//   - email sent, no password step, idle for 4s     -> e.g. passwordless sign-in prompt
+//   - we left Microsoft's sign-in page              -> signed in, or the tenant's own sign-in system
+//   - 15 seconds have passed                        -> never keep you waiting longer than that
+function shouldReveal({ report, seen, hasPassword, onLoginPage, loading, elapsedMs }) {
+  if (elapsedMs >= 15000) return true;
+  if (!onLoginPage) return seen.login && !loading;
+  if (report && report.errored) return true;
+  if (loading || !report || report.pending) return false;
+  if (seen.pw) return report.idleMs >= 1000;
+  if (seen.email) return report.idleMs >= (hasPassword ? 4000 : 1000);
+  return false;
+}
+
+module.exports = { isLoginUrl, buildScript, shouldReveal, REPORT_SCRIPT, LOGIN_HOSTS };

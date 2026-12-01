@@ -725,3 +725,23 @@ label.check.flat {
   height: 16px;
   vertical-align: middle;
 }
+
+/* "Signing in…" screen shown while the email and password are filled in */
+.cover {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 6px;
+  padding: 18vh 24px 0;
+  max-width: 520px;
+  margin: 0 auto;
+}
+.cover h2 {
+  margin: 14px 0 0;
+}
+.spinner.big {
+  width: 34px;
+  height: 34px;
+  border-width: 3px;
+}

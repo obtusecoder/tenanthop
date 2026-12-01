@@ -583,7 +583,7 @@
 
     const t = activeTab();
     $('#toolbar').hidden = !t;
-    $('#signin-hint').hidden = !(t && t.onSignInPage);
+    $('#signin-hint').hidden = !(t && t.onSignInPage && !t.covered);
     if (t) {
       $('[data-nav=back]').disabled = !t.canBack;
       $('[data-nav=forward]').disabled = !t.canForward;
@@ -646,8 +646,26 @@
     state.activeTabId = activeTabId;
     renderTabs();
     renderList();
-    if (cameHome) renderPage();
+    const t = activeTab();
+    if (t && t.covered) renderCover(t);
+    else if (cameHome) renderPage();
+    if (!t || !t.covered) state.coverFor = null;
   });
+
+  // Shown instead of the page while TenantHop types the email and password.
+  function renderCover(t) {
+    if (state.coverFor === t.id) return; // already showing; don't restart the animation
+    state.coverFor = t.id;
+    const el = $('#page');
+    el.innerHTML = `
+      <div class="cover">
+        <div class="spinner big"></div>
+        <h2>Signing in to ${esc(t.name)}</h2>
+        <p class="muted">Entering the email and password for you. The page will appear when it's time for your 2FA.</p>
+        <button class="btn" data-uncover>Show the page now</button>
+      </div>`;
+    $('[data-uncover]', el).onclick = () => call('tabs:uncover', t.id).catch(showError);
+  }
 
   // Tell the main process exactly where tenant pages should be drawn.
   function sendBounds() {
@@ -666,6 +684,7 @@
   }
 
   function renderPage() {
+    state.coverFor = null;
     const el = $('#page');
     if (state.page === 'bin') return renderBin(el);
     if (state.page === 'settings') return renderSettings(el);

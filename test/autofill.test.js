@@ -28,3 +28,30 @@ test('user agent no longer mentions Electron', () => {
   const ua = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) TenantHop/1.0.0 Chrome/142.0.0.0 Electron/39.2.0 Safari/537.36';
   assert.equal(cleanUserAgentForTest(ua), 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36');
 });
+
+test('"Signing in…" screen: page appears at the right moment', () => {
+  const { shouldReveal } = require('../src/autofill');
+  const base = { seen: { login: true, email: false, pw: false }, hasPassword: true, onLoginPage: true, loading: false, elapsedMs: 2000 };
+  const r = (o) => ({ email: false, pw: false, errored: false, idleMs: 0, pending: false, ...o });
+
+  // Still filling in: stay hidden.
+  assert.equal(shouldReveal({ ...base, report: r({ pending: true }) }), false);
+  assert.equal(shouldReveal({ ...base, report: null }), false, 'script not injected yet');
+  assert.equal(shouldReveal({ ...base, loading: true, report: r({ idleMs: 9000 }) }), false, 'page still loading');
+  // Between the email and password steps: wait.
+  assert.equal(shouldReveal({ ...base, seen: { login: true, email: true, pw: false }, report: r({ idleMs: 1500 }) }), false);
+  // Password sent, page quiet for 1s: 2FA is waiting.
+  assert.equal(shouldReveal({ ...base, seen: { login: true, email: true, pw: true }, report: r({ idleMs: 1100 }) }), true);
+  // Wrong password: show straight away.
+  assert.equal(shouldReveal({ ...base, report: r({ errored: true }) }), true);
+  // No password saved: show soon after the email step.
+  assert.equal(shouldReveal({ ...base, hasPassword: false, seen: { login: true, email: true, pw: false }, report: r({ idleMs: 1100 }) }), true);
+  // Passwordless sign-in prompt (no password box ever appears).
+  assert.equal(shouldReveal({ ...base, seen: { login: true, email: true, pw: false }, report: r({ idleMs: 4100 }) }), true);
+  // Before reaching Microsoft's sign-in page (redirecting from the admin centre): wait.
+  assert.equal(shouldReveal({ ...base, onLoginPage: false, seen: { login: false }, report: null }), false);
+  // Left the sign-in page after it: signed in, or the tenant's own sign-in system.
+  assert.equal(shouldReveal({ ...base, onLoginPage: false, report: null }), true);
+  // Never longer than 15 seconds.
+  assert.equal(shouldReveal({ ...base, elapsedMs: 15000, report: r({ pending: true }) }), true);
+});
