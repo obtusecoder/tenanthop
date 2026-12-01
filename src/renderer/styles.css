@@ -745,3 +745,42 @@ label.check.flat {
   height: 34px;
   border-width: 3px;
 }
+
+/* ---------- 1.1 additions ---------- */
+.update-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  background: var(--accent-soft);
+  border-radius: var(--radius);
+  padding: 8px 10px;
+  font-size: 13px;
+}
+.find-bar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 8px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--border);
+  flex: none;
+}
+.find-bar input {
+  width: 280px;
+  padding: 4px 8px;
+  margin-right: 6px;
+}
+.find-bar .muted {
+  min-width: 70px;
+}
+.star {
+  color: #e0a800;
+  margin-right: 4px;
+}
+.icon-btn.on {
+  color: #e0a800;
+}
+.toolbar .btn.small {
+  flex: none;
+}

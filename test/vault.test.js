@@ -207,3 +207,32 @@ test('backups: first, weekly, keeps newest 6, restores', () => {
   assert.deepEqual(v.list().map((t) => t.name), ['Original']);
   assert.throws(() => b.read('../../etc/passwd'));
 });
+
+test('favourites and per-tenant passkeys are saved, exported and imported', () => {
+  const v = new Vault({ dir: tmpDir(), os: fakeOS() });
+  v.create();
+  const a = v.add({ name: 'Starred', favourite: true, allowPasskeys: true });
+  const b = v.add({ name: 'Plain' });
+  assert.equal(v.get(a.id).favourite, true);
+  assert.equal(v.get(a.id).allowPasskeys, true);
+  assert.equal(v.get(b.id).favourite, false);
+  v.update(a.id, { favourite: false }); // other fields untouched
+  assert.equal(v.get(a.id).favourite, false);
+  assert.equal(v.get(a.id).allowPasskeys, true);
+  v.update(a.id, { favourite: true });
+
+  const w = new Vault({ dir: tmpDir(), os: fakeOS() });
+  w.create();
+  w.import(v.exportCSV());
+  const x = new Vault({ dir: tmpDir(), os: fakeOS() });
+  x.create();
+  x.import(v.exportEncrypted('long-enough'), { password: 'long-enough' });
+  for (const vault of [w, x]) {
+    const s = vault.list().find((t) => t.name === 'Starred');
+    const p = vault.list().find((t) => t.name === 'Plain');
+    assert.equal(s.favourite, true);
+    assert.equal(s.allowPasskeys, true);
+    assert.equal(p.favourite, false);
+    assert.equal(p.allowPasskeys, false);
+  }
+});

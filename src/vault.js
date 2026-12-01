@@ -17,7 +17,7 @@ const { parseCSV, escapeCell, unguard } = require('./csv');
 const BIN_DAYS = 30;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const EXPORT_FORMAT = 'tenanthop-export';
-const CSV_COLUMNS = ['name', 'domain', 'email', 'password', 'tags', 'notes', 'startUrl'];
+const CSV_COLUMNS = ['name', 'domain', 'email', 'password', 'tags', 'notes', 'startUrl', 'favourite', 'allowPasskeys'];
 const DEFAULT_START_URL = 'https://admin.microsoft.com/';
 
 function writeFileAtomic(file, contents) {
@@ -53,6 +53,11 @@ function cleanUrl(v) {
   } catch {
     return '';
   }
+}
+
+// true/false, also from spreadsheet cells like "yes", "1", "TRUE".
+function yes(v) {
+  return v === true || /^(true|yes|y|1|on)$/i.test(String(v ?? '').trim());
 }
 
 function publicView(t) {
@@ -173,6 +178,8 @@ class Vault {
       tags: cleanTags(input.tags ?? existing.tags),
       notes: String(input.notes ?? existing.notes ?? '').slice(0, 20000),
       startUrl: input.startUrl !== undefined ? cleanUrl(input.startUrl) : existing.startUrl || '',
+      favourite: input.favourite !== undefined ? yes(input.favourite) : !!existing.favourite,
+      allowPasskeys: input.allowPasskeys !== undefined ? yes(input.allowPasskeys) : !!existing.allowPasskeys,
     };
   }
 
@@ -258,7 +265,17 @@ class Vault {
   activeForExport() {
     return this.data.tenants
       .filter((t) => !t.deletedAt)
-      .map(({ name, domain, email, password, tags, notes, startUrl }) => ({ name, domain, email, password, tags, notes, startUrl }));
+      .map(({ name, domain, email, password, tags, notes, startUrl, favourite, allowPasskeys }) => ({
+        name,
+        domain,
+        email,
+        password,
+        tags,
+        notes,
+        startUrl,
+        favourite: !!favourite,
+        allowPasskeys: !!allowPasskeys,
+      }));
   }
 
   exportEncrypted(password) {
@@ -274,7 +291,7 @@ class Vault {
     for (const t of this.activeForExport()) {
       lines.push(
         CSV_COLUMNS.map((col) => {
-          const v = col === 'tags' ? t.tags.join('; ') : t[col];
+          const v = col === 'tags' ? t.tags.join('; ') : typeof t[col] === 'boolean' ? (t[col] ? 'yes' : '') : t[col];
           // Passwords are written exactly as stored so they survive a re-import.
           return escapeCell(v, { guardFormula: col !== 'password' });
         }).join(',')
@@ -308,6 +325,8 @@ class Vault {
       tags: ['tags', 'tag', 'group', 'category', 'folder'],
       notes: ['notes', 'note', 'comments', 'comment', 'extra'],
       startUrl: ['starturl', 'startpage'],
+      favourite: ['favourite', 'favorite', 'pinned', 'star'],
+      allowPasskeys: ['allowpasskeys', 'passkeys', 'passkey'],
     };
     const idx = {};
     for (const [field, names] of Object.entries(alias)) {
@@ -324,6 +343,8 @@ class Vault {
         tags: unguard(get('tags')),
         notes: unguard(get('notes')),
         startUrl: get('startUrl'),
+        favourite: get('favourite'),
+        allowPasskeys: get('allowPasskeys'),
       };
     });
   }

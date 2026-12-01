@@ -26,6 +26,7 @@
     FILE_TOO_BIG: 'That file is too big to import.',
     LOCKED: 'TenantHop is locked.',
     NOT_FOUND: 'That tenant no longer exists.',
+    UPDATE_CHECK_FAILED: "Couldn't reach GitHub to check for updates. Check your internet connection and try again.",
   };
 
   class AppError extends Error {}
@@ -69,6 +70,9 @@
     copy: '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/>',
     key: '<circle cx="7.5" cy="15.5" r="3.5"/><path d="M10 13l9-9M16 7l2 2M19 4l2 2"/>',
     trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>',
+    up: '<path d="M18 15l-6-6-6 6"/>',
+    down: '<path d="M6 9l6 6 6-6"/>',
+    star: '<path d="M12 3l2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3 6.4 20.2l1.1-6.2L3 9.6l6.2-.9z"/>',
     eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
   };
 
@@ -90,6 +94,7 @@
     sort: 'name',
     highlight: 0,
     notesOpen: false,
+    findTabId: null, // tab the find bar is searching
   };
 
   // ------------------------------------------------------------ toasts
@@ -249,6 +254,7 @@
     show('main');
     $('#btn-lock').hidden = !a.needsPassword;
     renderThemeButton();
+    renderUpdate();
     loadTenants().then(() => {
       renderAll();
       sendBounds();
@@ -320,7 +326,8 @@
       return words.every((w) => hay.includes(w));
     });
     list = list.sort((a, b) =>
-      state.sort === 'recent' ? (b.lastUsedAt || 0) - (a.lastUsedAt || 0) || a.name.localeCompare(b.name) : a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })
+      (b.favourite ? 1 : 0) - (a.favourite ? 1 : 0) ||
+      (state.sort === 'recent' ? (b.lastUsedAt || 0) - (a.lastUsedAt || 0) || a.name.localeCompare(b.name) : a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }))
     );
     return list;
   }
@@ -349,11 +356,12 @@
           (t, i) => `
         <li class="tenant${i === state.highlight && state.query ? ' highlight' : ''}${openIds.has(t.id) ? ' open' : ''}" data-id="${esc(t.id)}" role="option" title="Click to sign in">
           <div class="t-main">
-            <div class="t-name">${esc(t.name)}</div>
+            <div class="t-name">${t.favourite ? '<span class="star" title="Favourite">★</span>' : ''}${esc(t.name)}</div>
             <div class="t-sub">${esc(t.email || t.domain || 'No email saved')}</div>
             ${t.tags.length ? `<div class="tags">${t.tags.map((g) => `<span class="tag">${esc(g)}</span>`).join('')}</div>` : ''}
           </div>
           <div class="t-actions">
+            <button class="icon-btn${t.favourite ? ' on' : ''}" data-act="fav" title="${t.favourite ? 'Remove from favourites' : 'Add to favourites (pins it to the top)'}">${icon('star')}</button>
             <button class="icon-btn" data-act="copy-pw" title="Copy password">${icon('key')}</button>
             <button class="icon-btn" data-act="edit" title="Edit">${icon('edit')}</button>
             <button class="icon-btn" data-act="delete" title="Delete">${icon('trash')}</button>
@@ -377,6 +385,7 @@
     if (act.dataset.act === 'edit') editTenant(id);
     if (act.dataset.act === 'delete') deleteTenant(id);
     if (act.dataset.act === 'copy-pw') copyField(id, 'password');
+    if (act.dataset.act === 'fav') toggleFavourite(id);
   });
 
   async function openTenant(id) {
@@ -384,6 +393,19 @@
       await call('tabs:open', id);
       await loadTenants(); // updates "recently used"
       renderList();
+    } catch (ex) {
+      showError(ex);
+    }
+  }
+
+  async function toggleFavourite(id) {
+    const t = state.tenants.find((x) => x.id === id);
+    if (!t) return;
+    try {
+      await call('tenants:update', { id, data: { favourite: !t.favourite } });
+      await loadTenants();
+      renderList();
+      if (!state.activeTabId) renderPage();
     } catch (ex) {
       showError(ex);
     }
@@ -422,7 +444,7 @@
   }
 
   async function editTenant(id) {
-    let t = { name: '', domain: '', email: '', password: '', tags: [], notes: '', startUrl: '' };
+    let t = { name: '', domain: '', email: '', password: '', tags: [], notes: '', startUrl: '', allowPasskeys: false };
     if (id) {
       try {
         t = await call('tenants:get', id);
@@ -443,6 +465,9 @@
           <button type="button" class="btn reveal" data-reveal title="Show or hide the password">Show</button></div>
         </label>
         <label>Tags <span class="muted small">(separate with commas)</span><input name="tags" maxlength="300" value="${esc(t.tags.join(', '))}" placeholder="e.g. Retail, Priority" /></label>
+        <label class="check"><input type="checkbox" name="allowPasskeys" ${t.allowPasskeys ? 'checked' : ''} />
+          <span>Allow passkey / security key sign-in for this tenant</span></label>
+        <p class="hint">Leave off unless this admin account uses a passkey or a security key (YubiKey etc.). When off, Windows won't ask "which security key?" when signing in. Authenticator, app codes and text codes work either way.</p>
         <label>Start page <span class="muted small">(leave blank for the Microsoft 365 admin centre)</span>
           <input name="startUrl" maxlength="1000" value="${esc(t.startUrl)}" placeholder="https://admin.microsoft.com" /></label>
         <label>Notes<textarea name="notes" maxlength="20000" placeholder="Anything useful: break-glass details, who to call, licence notes…">${esc(t.notes)}</textarea></label>
@@ -474,6 +499,7 @@
             tags: form.elements.tags.value,
             startUrl,
             notes: form.elements.notes.value,
+            allowPasskeys: form.elements.allowPasskeys.checked,
           };
           try {
             const r = id ? await call('tenants:update', { id, data }) : await call('tenants:add', data);
@@ -538,9 +564,16 @@
   document.addEventListener('keydown', (e) => {
     if ($('#screen-main').hidden || openModals) return;
     const k = e.key.toLowerCase();
-    if (e.ctrlKey && (k === 'k' || k === 'f')) {
+    if (e.ctrlKey && k === 'k') {
       e.preventDefault();
       focusSearch();
+    } else if (e.ctrlKey && k === 'f') {
+      e.preventDefault();
+      if (state.activeTabId) openFind(state.activeTabId);
+      else focusSearch();
+    } else if (e.ctrlKey && state.activeTabId && (k === '=' || k === '+' || k === '-' || k === '0')) {
+      e.preventDefault();
+      call('tabs:zoom', { id: state.activeTabId, action: k === '0' ? 'reset' : k === '-' ? 'out' : 'in' }).catch(showError);
     } else if (e.ctrlKey && k === 'n') {
       e.preventDefault();
       editTenant(null);
@@ -593,7 +626,11 @@
       $('#tb-copy-pw').disabled = !tenant || !tenant.hasPassword;
       $('#tb-copy-email').disabled = !tenant || !tenant.email;
       $('#tb-notes').disabled = !tenant || !tenant.notes;
+      $('#tb-signin').disabled = !tenant || !tenant.email || t.covered;
+      $('#tb-zoom').hidden = t.zoomPercent === 100;
+      $('#tb-zoom').textContent = `${t.zoomPercent}%`;
     }
+    if (state.findTabId && state.findTabId !== state.activeTabId) closeFind();
     renderNotes();
   }
 
@@ -629,6 +666,79 @@
     b.onclick = () => state.activeTabId && call('tabs:nav', { id: state.activeTabId, action: b.dataset.nav }).catch(showError);
   });
   $('#tb-copy-email').onclick = () => activeTab() && copyField(activeTab().tenantId, 'email');
+  $('#tb-zoom').onclick = () => state.activeTabId && call('tabs:zoom', { id: state.activeTabId, action: 'reset' }).catch(showError);
+  $('#tb-signin').onclick = async () => {
+    const t = activeTab();
+    if (!t) return;
+    const ok = await confirmBox(
+      'Sign in again?',
+      `This signs <strong>${esc(t.name)}</strong> out completely (including any ↗ tabs for it) and signs back in with the saved email and password. You'll need to do the 2FA step again.`,
+      'Sign in again'
+    );
+    if (ok) call('tabs:signInAgain', t.id).catch(showError);
+  };
+  $('#tb-portals').onclick = (e) => {
+    if (!state.activeTabId) return;
+    const r = e.currentTarget.getBoundingClientRect();
+    call('tabs:portals', { id: state.activeTabId, x: r.left, y: r.bottom + 2 }).catch(showError);
+  };
+
+  // ---- find on page
+  const findInput = $('#find-input');
+  function openFind(tabId) {
+    state.findTabId = tabId;
+    $('#find-bar').hidden = false;
+    findInput.focus();
+    findInput.select();
+    if (findInput.value) runFind(true, true);
+  }
+  function closeFind() {
+    if (state.findTabId) call('tabs:stopFind', state.findTabId).catch(() => {});
+    state.findTabId = null;
+    $('#find-bar').hidden = true;
+    $('#find-count').textContent = '';
+  }
+  function runFind(newSearch, forward = true) {
+    if (!state.findTabId) return;
+    call('tabs:find', { id: state.findTabId, text: findInput.value, forward, newSearch }).catch(showError);
+  }
+  findInput.addEventListener('input', () => runFind(true));
+  findInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      runFind(false, !e.shiftKey);
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      closeFind();
+      call('tabs:hide', false).catch(() => {}); // gives the page focus back
+    }
+  });
+  $('#find-prev').innerHTML = icon('up');
+  $('#find-next').innerHTML = icon('down');
+  $('#find-close').innerHTML = icon('close');
+  $('#find-prev').onclick = () => runFind(false, false);
+  $('#find-next').onclick = () => runFind(false, true);
+  $('#find-close').onclick = closeFind;
+  api.on('ui:find', ({ tabId }) => openFind(tabId));
+  api.on('tabs:found', ({ tabId, active, matches }) => {
+    if (tabId !== state.findTabId) return;
+    $('#find-count').textContent = findInput.value ? (matches ? `${active} of ${matches}` : 'No matches') : '';
+  });
+
+  // ---- update banner
+  function renderUpdate() {
+    const u = state.app && state.app.update;
+    $('#update-banner').hidden = !u;
+    if (u) $('#update-text').textContent = `TenantHop ${u.version} is available.`;
+  }
+  $('#update-get').onclick = () => {
+    const u = state.app && state.app.update;
+    if (u) call('app:openRelease', u.url).catch(showError);
+  };
+  api.on('app:update', (u) => {
+    if (state.app) state.app.update = u;
+    renderUpdate();
+  });
   $('#tb-copy-pw').onclick = () => activeTab() && copyField(activeTab().tenantId, 'password');
   $('#tb-notes').onclick = () => {
     state.notesOpen = !state.notesOpen;
@@ -715,6 +825,7 @@
       <h3>Shortcuts</h3>
       <ul class="keys">
         <li><kbd>Ctrl</kbd>+<kbd>K</kbd> search tenants, then <kbd>↑</kbd> <kbd>↓</kbd> and <kbd>Enter</kbd> to open</li>
+        <li><kbd>Ctrl</kbd>+<kbd>F</kbd> find on the page, <kbd>Ctrl</kbd>+<kbd>+</kbd> / <kbd>-</kbd> / <kbd>0</kbd> zoom in, out, reset</li>
         <li><kbd>Ctrl</kbd>+<kbd>N</kbd> add a tenant</li>
         <li><kbd>Ctrl</kbd>+<kbd>Tab</kbd> next tab, <kbd>Ctrl</kbd>+<kbd>W</kbd> close tab, <kbd>F5</kbd> reload</li>
       </ul>`;
@@ -799,9 +910,12 @@
             : `<p>Your logins are encrypted and locked to this ${a.platform === 'win32' ? 'Windows' : ''} user account. Anyone signed in as you can open TenantHop.</p>
                <button class="btn" data-pw-set>Also require an app password</button>`
         }
-        <div class="row mt10"><label class="check flat"><input type="checkbox" data-passkeys ${a.allowPasskeys ? 'checked' : ''} />
-          Allow passkeys and security keys</label></div>
-        <p class="hint mt8">Leave this off unless an admin account signs in with a passkey or a security key (YubiKey etc.). When off, Windows won't ask "which security key?" on every sign-in. Authenticator, app codes and text codes work either way. Changes apply to tabs you open afterwards.</p>
+        <div class="row mt10"><label class="check flat">Close tenant tabs left unused for
+          <select data-idle class="autow">${[0, 1, 2, 4, 8]
+            .map((h) => `<option value="${h}" ${Number(a.idleCloseHours) === h ? 'selected' : ''}>${h ? h + (h === 1 ? ' hour' : ' hours') : 'Never close them'}</option>`)
+            .join('')}</select></label></div>
+        <p class="hint mt8">A forgotten signed-in admin tab is a risk. Closing it also clears its sign-in. A tenant only closes when none of its tabs (including ↗ tabs) has been used for that long.</p>
+        <p class="hint">Passkeys and security keys are now set per tenant: edit a tenant and tick "Allow passkey / security key sign-in".</p>
       </div>
 
       <div class="section"><h3>Import and export</h3>
@@ -827,7 +941,10 @@
       </div>
 
       <div class="section"><h3>About</h3>
-        <p>TenantHop ${esc(a.version)}. Everything stays on this computer: no accounts, no tracking, nothing sent anywhere except to Microsoft's own sign-in page.</p>
+        <p>TenantHop ${esc(a.version)}${a.update ? ` · <strong>version ${esc(a.update.version)} is available</strong>` : ''}</p>
+        <div class="row"><label class="check flat"><input type="checkbox" data-upd ${a.checkUpdates ? 'checked' : ''} /> Check for new versions automatically</label>
+          <button class="btn small" data-upd-now>Check now</button></div>
+        <p class="hint mt8">Everything stays on this computer: no accounts and no tracking. TenantHop only talks to Microsoft's sign-in and admin pages and, if update checks are on, reads the public release list on GitHub twice a day.</p>
         <p class="mono small">Data folder: ${esc(a.dataDir)}</p>
       </div>`;
 
@@ -876,12 +993,28 @@
           showError(ex);
         }
       };
-    $('[data-passkeys]', el).onchange = async (e) => {
+    $('[data-idle]', el).onchange = async (e) => {
       try {
-        state.app.allowPasskeys = await call('settings:passkeys', e.target.checked);
-        toast(state.app.allowPasskeys ? 'Passkeys allowed in tabs you open from now on.' : 'Passkeys turned off for tabs you open from now on.');
+        state.app.idleCloseHours = await call('settings:idleClose', Number(e.target.value));
       } catch (ex) {
-        e.target.checked = !e.target.checked;
+        showError(ex);
+      }
+    };
+    $('[data-upd]', el).onchange = async (e) => {
+      try {
+        state.app.checkUpdates = await call('settings:checkUpdates', e.target.checked);
+      } catch (ex) {
+        showError(ex);
+      }
+    };
+    $('[data-upd-now]', el).onclick = async () => {
+      try {
+        const u = await call('app:checkUpdates');
+        state.app.update = u;
+        renderUpdate();
+        toast(u ? `Version ${u.version} is available. Use Download at the top of the tenant list.` : "You're on the latest version.");
+        renderPage();
+      } catch (ex) {
         showError(ex);
       }
     };

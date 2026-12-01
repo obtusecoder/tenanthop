@@ -16,15 +16,22 @@ const {
   shell,
   powerMonitor,
   Menu,
+  net,
 } = require('electron');
 const fs = require('fs');
 const path = require('path');
 const { Vault, DEFAULT_START_URL } = require('./vault');
 const { Backups } = require('./backups');
 const autofill = require('./autofill');
+const { portalLinks } = require('./portals');
+const updates = require('./updates');
+const { idleGroupsToClose } = require('./idle');
 
 const CLIPBOARD_CLEAR_MS = 30 * 1000;
 const PASSWORD_FILL_LOADS = 3; // stop re-filling after this many sign-in page loads
+const CREDS_FORGET_MS = 3 * 60 * 1000; // a tab forgets its login after 3 minutes regardless
+const ZOOM_MIN = -3;
+const ZOOM_MAX = 5;
 
 // ---------------------------------------------------------------- setup
 
@@ -35,7 +42,7 @@ if (!app.requestSingleInstanceLock()) {
 
 const dataDir = app.getPath('userData');
 const settingsFile = path.join(dataDir, 'settings.json');
-const DEFAULT_SETTINGS = { theme: 'system', backupDir: null, autoLockMinutes: 15, allowPasskeys: false, bounds: null };
+const DEFAULT_SETTINGS = { theme: 'system', backupDir: null, autoLockMinutes: 15, idleCloseHours: 4, checkUpdates: true, bounds: null };
 
 let settings = loadSettings();
 let win = null;
@@ -197,6 +204,7 @@ function tabInfo(t) {
     isChild: !!t.parentId,
     onSignInPage: autofill.isLoginUrl(url),
     covered: !!t.covered,
+    zoomPercent: Math.round(Math.pow(1.2, t.zoom || 0) * 100),
   };
 }
 
@@ -219,12 +227,28 @@ function focusActiveTab() {
 
 function selectTab(id) {
   activeTabId = id && tabs.has(id) ? id : null;
+  if (activeTabId) tabs.get(activeTabId).lastUsed = Date.now();
   layoutViews();
   pushTabs();
   focusActiveTab();
 }
 
-function createTabView({ tenantId, name, partition, parentId, url, creds }) {
+// Gives a tab the tenant's email and password for auto-fill, for a limited time only.
+function setCreds(tab, creds) {
+  clearTimeout(tab.credsTimer);
+  tab.creds = creds && creds.email ? creds : null;
+  tab.loginLoads = 0;
+  tab.covered = !!tab.creds; // show "Signing in…" while it fills in
+  tab.hasPassword = !!(tab.creds && tab.creds.password);
+  if (tab.creds) {
+    tab.credsTimer = setTimeout(() => {
+      tab.creds = null;
+    }, CREDS_FORGET_MS);
+    startCoverWatch(tab);
+  }
+}
+
+function createTabView({ tenantId, name, partition, parentId, url, creds, allowPasskeys }) {
   const ses = session.fromPartition(partition); // no "persist:" prefix = memory only
   if (!parentId) prepareSession(ses);
 
@@ -233,7 +257,7 @@ function createTabView({ tenantId, name, partition, parentId, url, creds }) {
       session: ses,
       preload: path.join(__dirname, 'tab-preload.js'),
       // Read by tab-preload.js: whether passkeys / security keys may be used.
-      additionalArguments: [`--tenanthop-passkeys=${settings.allowPasskeys ? 'on' : 'off'}`],
+      additionalArguments: [`--tenanthop-passkeys=${allowPasskeys ? 'on' : 'off'}`],
       sandbox: true,
       contextIsolation: true,
       nodeIntegration: false,
@@ -251,16 +275,18 @@ function createTabView({ tenantId, name, partition, parentId, url, creds }) {
     view,
     pageTitle: '',
     loading: true,
-    creds: creds || null, // only kept until sign-in finishes
+    creds: null, // set by setCreds(); only kept until sign-in finishes
     loginLoads: 0,
-    // While TenantHop fills in the sign-in page the tab shows "Signing in…" instead.
-    covered: !!(creds && creds.email),
-    hasPassword: !!(creds && creds.password),
+    covered: false,
+    hasPassword: false,
+    allowPasskeys: !!allowPasskeys,
+    zoom: 0,
+    lastUsed: Date.now(),
   };
   tabs.set(tab.id, tab);
   win.contentView.addChildView(view);
   wireTab(tab);
-  if (tab.covered) startCoverWatch(tab);
+  setCreds(tab, creds);
   view.webContents.loadURL(url).catch(() => {
     /* load errors are shown by the page itself */
   });
@@ -277,10 +303,11 @@ function uncover(tab) {
 
 // Checks a few times a second whether it's the user's turn (2FA, an error, or done).
 function startCoverWatch(tab) {
+  clearInterval(tab.coverTimer); // only one watcher per tab (e.g. after "Sign in again")
   const started = Date.now();
   const seen = { login: false, email: false, pw: false };
   let busy = false;
-  const timer = setInterval(async () => {
+  const timer = (tab.coverTimer = setInterval(async () => {
     const wc = tab.view.webContents;
     if (!tab.covered || !tabs.has(tab.id) || wc.isDestroyed()) return clearInterval(timer);
     if (busy) return;
@@ -304,7 +331,7 @@ function startCoverWatch(tab) {
     } finally {
       busy = false;
     }
-  }, 300);
+  }, 300));
 }
 
 function wireTab(tab) {
@@ -342,18 +369,20 @@ function wireTab(tab) {
   // Links that open a new window (e.g. "Exchange admin center") open as a new
   // tab in the SAME tenant session, so you stay signed in to that tenant only.
   wc.setWindowOpenHandler(({ url }) => {
-    if (/^https?:\/\//i.test(url)) {
-      const child = createTabView({
-        tenantId: tab.tenantId,
-        name: tab.name,
-        partition: tab.partition,
-        parentId: tab.id,
-        url,
-        creds: null,
-      });
-      selectTab(child.id);
-    }
+    if (/^https?:\/\//i.test(url)) openChildTab(tab, url);
     return { action: 'deny' };
+  });
+
+  // Zoom is remembered per tab and re-applied when the page changes.
+  wc.on('did-navigate', () => {
+    if (tab.zoom) wc.setZoomLevel(tab.zoom);
+  });
+  wc.on('zoom-changed', (_e, direction) => zoomTab(tab, direction === 'in' ? 'in' : 'out'));
+  wc.on('found-in-page', (_e, r) => {
+    if (r.finalUpdate) send('tabs:found', { tabId: tab.id, active: r.activeMatchOrdinal, matches: r.matches });
+  });
+  wc.on('input-event', (_e, input) => {
+    if (/^(mouseDown|keyDown|mouseWheel|gestureScrollBegin)$/.test(input.type)) tab.lastUsed = Date.now();
   });
 
   wc.on('context-menu', (_e, p) => {
@@ -374,6 +403,7 @@ function wireTab(tab) {
   // Keyboard shortcuts also work while you are typing inside a tenant page.
   wc.on('before-input-event', (e, input) => {
     if (input.type !== 'keyDown') return;
+    tab.lastUsed = Date.now();
     const key = input.key.toLowerCase();
     if (input.control || input.meta) {
       if (key === 'w') {
@@ -382,10 +412,23 @@ function wireTab(tab) {
       } else if (key === 'tab') {
         e.preventDefault();
         cycleTab(input.shift ? -1 : 1);
-      } else if (key === 'f' || key === 'k') {
+      } else if (key === 'k') {
         e.preventDefault();
         send('ui:focus-search');
         win.webContents.focus();
+      } else if (key === 'f') {
+        e.preventDefault();
+        send('ui:find', { tabId: tab.id });
+        win.webContents.focus();
+      } else if (key === '=' || key === '+') {
+        e.preventDefault();
+        zoomTab(tab, 'in');
+      } else if (key === '-' || key === '_') {
+        e.preventDefault();
+        zoomTab(tab, 'out');
+      } else if (key === '0') {
+        e.preventDefault();
+        zoomTab(tab, 'reset');
       } else if (key === 'r') {
         e.preventDefault();
         wc.reload();
@@ -431,9 +474,60 @@ function openTenant(tenantId) {
     partition,
     url: tenant.startUrl || DEFAULT_START_URL,
     creds: { email: tenant.email, password: tenant.password },
+    allowPasskeys: tenant.allowPasskeys,
   });
   selectTab(tab.id);
   return tab.id;
+}
+
+// Extra tab in the same tenant session (pop-up links and the Admin centres menu).
+function openChildTab(parent, url) {
+  const child = createTabView({
+    tenantId: parent.tenantId,
+    name: parent.name,
+    partition: parent.partition,
+    parentId: parent.parentId || parent.id,
+    url,
+    creds: null,
+    allowPasskeys: parent.allowPasskeys,
+  });
+  selectTab(child.id);
+  return child;
+}
+
+// "Sign in again": signs this tenant out completely, then signs in fresh with auto-fill.
+async function signInAgain(id) {
+  const tab = tabs.get(id);
+  if (!tab || tab.view.webContents.isDestroyed()) return;
+  const tenant = vault.get(tab.tenantId);
+  await wipeSession(tab.partition);
+  setCreds(tab, { email: tenant.email, password: tenant.password });
+  layoutViews();
+  pushTabs();
+  tab.view.webContents.loadURL(tenant.startUrl || DEFAULT_START_URL).catch(() => {});
+}
+
+function zoomTab(tab, action) {
+  const wc = tab.view.webContents;
+  if (wc.isDestroyed()) return;
+  if (action === 'in') tab.zoom = Math.min(ZOOM_MAX, tab.zoom + 0.5);
+  else if (action === 'out') tab.zoom = Math.max(ZOOM_MIN, tab.zoom - 0.5);
+  else tab.zoom = 0;
+  wc.setZoomLevel(tab.zoom);
+  pushTabs();
+}
+
+function showPortalsMenu(id, x, y) {
+  const tab = tabs.get(id);
+  if (!tab) return;
+  let domain = '';
+  try {
+    domain = vault.get(tab.tenantId).domain;
+  } catch {
+    /* tenant deleted meanwhile */
+  }
+  const items = portalLinks(domain).map((p) => ({ label: p.label, click: () => openChildTab(tab, p.url) }));
+  Menu.buildFromTemplate(items).popup({ window: win, x: Math.round(x), y: Math.round(y) });
 }
 
 async function wipeSession(partition) {
@@ -452,6 +546,7 @@ async function closeTab(id) {
   const tab = tabs.get(id);
   if (!tab) return;
   tabs.delete(id);
+  clearTimeout(tab.credsTimer);
   tab.creds = null;
   try {
     win.contentView.removeChildView(tab.view);
@@ -533,6 +628,38 @@ function startAutoLockWatch() {
   powerMonitor.on('lock-screen', lockApp);
 }
 
+// ---------------------------------------------------------------- idle tabs
+
+function startIdleWatch() {
+  setInterval(() => {
+    const groups = idleGroupsToClose([...tabs.values()], Number(settings.idleCloseHours) || 0);
+    for (const partition of groups) {
+      const group = [...tabs.values()].filter((t) => t.partition === partition);
+      if (!group.length) continue;
+      const name = group[0].name;
+      Promise.all(group.map((t) => closeTab(t.id))).then(() =>
+        send('ui:toast', { kind: 'info', text: `Closed "${name}" after ${settings.idleCloseHours} hour${settings.idleCloseHours === 1 ? '' : 's'} unused. Its sign-in was cleared.` })
+      );
+    }
+  }, 60 * 1000);
+}
+
+// ---------------------------------------------------------------- updates
+
+let latestUpdate = null;
+
+async function checkForUpdates({ manual = false } = {}) {
+  if (!manual && !settings.checkUpdates) return null;
+  try {
+    latestUpdate = await updates.checkLatest(app.getVersion(), (url, opts) => net.fetch(url, opts));
+  } catch {
+    if (manual) throw new Error('UPDATE_CHECK_FAILED');
+    return null;
+  }
+  if (latestUpdate) send('app:update', latestUpdate);
+  return latestUpdate;
+}
+
 // ---------------------------------------------------------------- IPC
 
 function handle(channel, fn) {
@@ -556,7 +683,9 @@ function appState() {
     version: app.getVersion(),
     theme: settings.theme,
     autoLockMinutes: settings.autoLockMinutes,
-    allowPasskeys: !!settings.allowPasskeys,
+    idleCloseHours: settings.idleCloseHours,
+    checkUpdates: settings.checkUpdates,
+    update: latestUpdate,
     backupDir: backupDir(),
     dataDir,
   };
@@ -624,6 +753,27 @@ function registerIpc() {
     const tab = tabs.get(id);
     if (tab) uncover(tab);
   });
+  handle('tabs:signInAgain', (id) => signInAgain(id));
+  handle('tabs:zoom', ({ id, action }) => {
+    const tab = tabs.get(id);
+    if (tab && ['in', 'out', 'reset'].includes(action)) zoomTab(tab, action);
+  });
+  handle('tabs:find', ({ id, text, forward = true, newSearch = true }) => {
+    const tab = tabs.get(id);
+    if (!tab || tab.view.webContents.isDestroyed()) return;
+    const wc = tab.view.webContents;
+    if (!text) {
+      wc.stopFindInPage('clearSelection');
+      send('tabs:found', { tabId: id, active: 0, matches: 0 });
+      return;
+    }
+    wc.findInPage(String(text).slice(0, 200), { forward: !!forward, findNext: !!newSearch });
+  });
+  handle('tabs:stopFind', (id) => {
+    const tab = tabs.get(id);
+    if (tab && !tab.view.webContents.isDestroyed()) tab.view.webContents.stopFindInPage('clearSelection');
+  });
+  handle('tabs:portals', ({ id, x, y }) => showPortalsMenu(id, x, y));
   handle('tabs:nav', ({ id, action }) => {
     const tab = tabs.get(id);
     if (!tab || tab.view.webContents.isDestroyed()) return;
@@ -663,10 +813,21 @@ function registerIpc() {
     saveSettings();
     return theme;
   });
-  handle('settings:passkeys', (on) => {
-    settings.allowPasskeys = !!on;
+  handle('settings:idleClose', (hours) => {
+    settings.idleCloseHours = [0, 1, 2, 4, 8].includes(Number(hours)) ? Number(hours) : 4;
     saveSettings();
-    return settings.allowPasskeys; // applies to tabs opened from now on
+    return settings.idleCloseHours;
+  });
+  handle('settings:checkUpdates', (on) => {
+    settings.checkUpdates = !!on;
+    saveSettings();
+    if (settings.checkUpdates) checkForUpdates();
+    return settings.checkUpdates;
+  });
+  handle('app:checkUpdates', () => checkForUpdates({ manual: true }));
+  handle('app:openRelease', (url) => {
+    if (!updates.isReleaseUrl(url)) throw new Error('FORBIDDEN');
+    return shell.openExternal(url);
   });
   handle('settings:autoLock', (mins) => {
     settings.autoLockMinutes = Math.max(0, Math.min(240, Number(mins) || 0));
@@ -794,6 +955,9 @@ app.whenReady().then(() => {
   registerIpc();
   createWindow();
   startAutoLockWatch();
+  startIdleWatch();
+  setTimeout(() => checkForUpdates(), 10 * 1000);
+  setInterval(() => checkForUpdates(), 12 * 60 * 60 * 1000);
   runBackupIfDue();
   setInterval(() => runBackupIfDue(), 60 * 60 * 1000); // check hourly while open
 });

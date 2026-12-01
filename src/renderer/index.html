@@ -70,6 +70,10 @@
         <div class="search-wrap">
           <input type="search" id="search" placeholder="Search tenants  (Ctrl+K)" autocomplete="off" spellcheck="false" />
         </div>
+        <div class="update-banner" id="update-banner" hidden>
+          <span id="update-text"></span>
+          <button class="btn small primary" id="update-get">Download</button>
+        </div>
         <div class="filters">
           <select id="filter-tag" title="Filter by tag"></select>
           <select id="sort" title="Sort">
@@ -93,9 +97,19 @@
           <button class="icon-btn" data-nav="reload" title="Reload (F5)"></button>
           <button class="icon-btn" data-nav="home" title="Go to admin centre"></button>
           <div class="address" id="address"></div>
+          <button class="btn small" id="tb-zoom" title="Zoom (Ctrl + / Ctrl -). Click to reset to 100%" hidden></button>
+          <button class="btn small" id="tb-portals" title="Open another admin centre for this tenant">Admin centres ▾</button>
+          <button class="btn small" id="tb-signin" title="Sign this tenant out and sign in again">Sign in again</button>
           <button class="btn small" id="tb-copy-email" title="Copy admin email">Copy email</button>
           <button class="btn small" id="tb-copy-pw" title="Copy password (clears after 30 seconds)">Copy password</button>
           <button class="btn small" id="tb-notes" title="Show notes for this tenant">Notes</button>
+        </div>
+        <div class="find-bar" id="find-bar" hidden>
+          <input type="search" id="find-input" placeholder="Find on this page" autocomplete="off" spellcheck="false" />
+          <span class="muted small" id="find-count"></span>
+          <button class="icon-btn" id="find-prev" title="Previous (Shift+Enter)"></button>
+          <button class="icon-btn" id="find-next" title="Next (Enter)"></button>
+          <button class="icon-btn" id="find-close" title="Close (Esc)"></button>
         </div>
         <div class="hint-bar" id="signin-hint" hidden>
           Signing in… complete the 2FA step (approve on your phone, or type the code) in the page below.

@@ -56,6 +56,9 @@ src/
   autofill.js    Fills the email and password on Microsoft's sign-in page
   tab-preload.js Runs in each tenant tab: turns off passkey prompts
   csv.js         Reads and writes spreadsheets
+  portals.js     The "Admin centres" menu links
+  idle.js        Decides which unused tenant tabs to close
+  updates.js     Checks GitHub for a newer release
   renderer/      The window you see: index.html, styles.css, app.js
 test/            Automatic checks (run with npm test)
 build/icon.png   App icon
@@ -85,7 +88,8 @@ This is what fixes the "browser gets confused about which tenant" problem.
 - Fills email, then password, presses "No" on *Stay signed in?*, and **stops if Microsoft shows an error**, so a wrong password is never retried.
 - It leaves the 2FA step to you, which is why push approval, app codes and text codes all work.
 - While it fills things in, the tab shows a **Signing in…** screen instead of the page. The page reappears when Microsoft is waiting for you (2FA), shows an error, or after 15 seconds at most. The rule is `shouldReveal()` in `autofill.js`.
-- Unless **Allow passkeys and security keys** is on in Settings, `tab-preload.js` tells pages that passkeys aren't supported (the setting reaches it as a `--tenanthop-passkeys` argument). Without it, Windows shows a "choose a security key" dialog on every Microsoft sign-in, because the built-in Chromium doesn't handle Microsoft's passkey check as quietly as Chrome does.
+- Unless a tenant has **Allow passkey / security key sign-in** ticked, `tab-preload.js` tells pages that passkeys aren't supported (the choice reaches it as a `--tenanthop-passkeys` argument).
+- A tab forgets its credentials once you're signed in, or after 3 minutes at most. **Sign in again** wipes the tenant's session and starts a fresh auto-filled sign-in. Without it, Windows shows a "choose a security key" dialog on every Microsoft sign-in, because the built-in Chromium doesn't handle Microsoft's passkey check as quietly as Chrome does.
 - Once you reach a Microsoft portal, the tab forgets the credentials.
 
 ### 4. The window (`renderer/`, `preload.js`)
@@ -100,6 +104,12 @@ This is what fixes the "browser gets confused about which tenant" problem.
 - Saved to `TenantHop Backups` beside the install folder, because Windows updates replace the install folder itself.
 - A backup is a copy of the encrypted files, so it only restores on the same computer and user account. Encrypted exports are for moving computers.
 
+### 6. Releases and the update check (`updates.js`)
+
+- Pushing a tag like `v1.2.0` makes the workflow publish a GitHub Release with the installers.
+- The app reads `api.github.com/repos/obtusecoder/tenanthop/releases/latest` when it starts and every 12 hours. If that tag is newer than its own version, it shows a **Download** bar that opens the release page. It only ever opens this repo's release pages.
+- The tag and the `version` in `package.json` must match.
+
 ### Privacy
 
-No telemetry, no accounts, no servers. The only network traffic is the Microsoft pages you open. You can export or permanently delete everything at any time.
+No telemetry, no accounts, no servers. The only network traffic is the Microsoft pages you open and the update check (a read of the public release list; it can be turned off in Settings). You can export or permanently delete everything at any time.
