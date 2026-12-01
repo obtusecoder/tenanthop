@@ -15,18 +15,16 @@ GitHub builds TenantHop automatically ([`.github/workflows/build.yml`](.github/w
 | You do | GitHub does | Where to download |
 |---|---|---|
 | Push to `main` | Runs the tests, builds Windows and Linux installers | **Actions** tab → latest run → **Artifacts** (kept 30 days) |
-| Publish a release on GitHub (see below) | Same, then attaches the installers to the release | **Releases** page |
+| Push to `main` with a **new version** in `package.json` | Same, then publishes release `vX.Y.Z` with the installers attached | **Releases** page |
+| Publish a release by hand on GitHub | Builds and attaches the installers to it | **Releases** page |
 | Actions → *Build TenantHop* → **Run workflow** | Builds on demand | **Artifacts** |
 
-To publish a new version:
+**To publish a new version,** change `"version"` in `package.json` (e.g. `1.1.2` → `1.1.3`) and push it to `main`. About 5 minutes later release `v1.1.3` appears on the Releases page with the `.exe`, `.AppImage` and `.deb`, and installed copies of TenantHop offer **Update now**.
 
-1. Change `"version"` in `package.json` (e.g. to `1.1.1`) and push that to `main`.
-2. On GitHub, open **Releases → Draft a new release**.
-3. Click **Choose a tag**, type `v1.1.1` (the same version, with or without a `v`), and pick **Create new tag on publish**.
-4. Add a title and notes if you like (**Generate release notes** fills them in), then click **Publish release**.
-5. About 5 minutes later the Windows and Linux installers appear on the release. Installed copies of TenantHop will offer the update.
-
-If the tag doesn't match the version in `package.json`, the build stops with a message saying so.
+- Only a version that has never been released publishes anything. Other pushes just build.
+- If the tests or a build fail, nothing is published.
+- An existing release is never overwritten. To fix a bad release, raise the version again.
+- Because the repo is public, every version bump on `main` is published to everyone straight away.
 
 The repo is public, so anyone can download TenantHop from the Releases page.
 
