@@ -93,6 +93,11 @@ To keep forgotten signed-in admin tabs from hanging around, TenantHop closes a t
 | Copy email / Copy password | Copies to the clipboard. The password is cleared from the clipboard after 30 seconds. |
 | Notes | Shows that tenant's notes beside the page |
 
+### More room for the page
+
+- Click the panel button at the far left of the tab bar (or press `Ctrl+B`) to **hide the tenant list**, so the page fills the window. Click it again, or press `Ctrl+K` to search, to bring the list back. TenantHop remembers which way you left it. While the list is hidden, messages appear in a thin bar under the page.
+- Click **⛶** at the right of the toolbar (or press `F11`) for **full screen**. Press `F11` again to leave it.
+
 ### Find on a page and zoom
 
 - `Ctrl+F` opens a find bar above the page. Type to search, `Enter` for the next match, `Shift+Enter` for the previous one, `Esc` to close.
@@ -179,6 +184,8 @@ Click the half-moon button at the top of the list to switch between **Match syst
 | `Ctrl+K` | Search tenants (works even inside a tenant page) |
 | `Ctrl+F` | Find on the page (on the Home tab: search tenants) |
 | `Ctrl` `+` / `-` / `0` | Zoom in / out / back to 100% |
+| `Ctrl+B` | Hide / show the tenant list |
+| `F11` | Full screen on / off |
 | `↑` `↓` then `Enter` | Pick and open a search result |
 | `Ctrl+N` | Add a tenant |
 | `Ctrl+Tab` / `Ctrl+Shift+Tab` | Next / previous tab |

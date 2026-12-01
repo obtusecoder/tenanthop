@@ -278,6 +278,13 @@ label.check input {
   display: grid;
   grid-template-columns: 300px 1fr;
 }
+/* Tenant list hidden: the page fills the window */
+body.sidebar-hidden #screen-main {
+  grid-template-columns: 1fr;
+}
+body.sidebar-hidden .sidebar {
+  display: none;
+}
 .sidebar {
   background: var(--panel);
   border-right: 1px solid var(--border);
@@ -417,7 +424,7 @@ label.check input {
   border-radius: 8px 8px 0 0;
   cursor: pointer;
   color: var(--muted);
-  flex: 0 1 230px;
+  flex: 0 1 auto; /* as wide as the name, shrinking when many are open */
 }
 .tab:hover {
   background: var(--panel-2);
@@ -788,4 +795,38 @@ label.check.flat {
 }
 .toolbar .btn.small {
   flex: none;
+}
+
+/* ---------- sidebar toggle, tab row, bottom message bar ---------- */
+.tabrow {
+  display: flex;
+  align-items: flex-end;
+  background: var(--bg);
+  border-bottom: 1px solid var(--border);
+  flex: none;
+  min-width: 0;
+}
+.tabrow #btn-sidebar {
+  margin: 0 0 5px 6px;
+}
+.tabrow .tabstrip {
+  flex: 1;
+  min-width: 0;
+  border-bottom: 0;
+}
+.toast-bar {
+  display: none;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 8px;
+  background: var(--panel);
+  border-top: 1px solid var(--border);
+  flex: none;
+}
+body.sidebar-hidden .toast-bar:not(:empty) {
+  display: flex;
+}
+.toast-bar .toast {
+  box-shadow: none;
+  padding: 6px 12px;
 }

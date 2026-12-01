@@ -71,6 +71,8 @@
     key: '<circle cx="7.5" cy="15.5" r="3.5"/><path d="M10 13l9-9M16 7l2 2M19 4l2 2"/>',
     trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>',
     up: '<path d="M18 15l-6-6-6 6"/>',
+    sidebar: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/>',
+    expand: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',
     down: '<path d="M6 9l6 6 6-6"/>',
     star: '<path d="M12 3l2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3 6.4 20.2l1.1-6.2L3 9.6l6.2-.9z"/>',
     eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
@@ -112,9 +114,11 @@
       };
       el.appendChild(b);
     }
-    const box = $('#toasts');
+    // With the tenant list hidden, messages use the bar under the page instead.
+    const box = document.body.classList.contains('sidebar-hidden') ? $('#toast-bar') : $('#toasts');
     box.appendChild(el);
-    while (box.children.length > 3) box.firstElementChild.remove(); // keep the list readable
+    const keep = box.id === 'toast-bar' ? 1 : 3; // keep it readable; the bottom bar shows just the latest
+    while (box.children.length > keep) box.firstElementChild.remove();
     setTimeout(() => el.remove(), ms);
   }
 
@@ -574,6 +578,12 @@
     } else if (e.ctrlKey && state.activeTabId && (k === '=' || k === '+' || k === '-' || k === '0')) {
       e.preventDefault();
       call('tabs:zoom', { id: state.activeTabId, action: k === '0' ? 'reset' : k === '-' ? 'out' : 'in' }).catch(showError);
+    } else if (e.ctrlKey && k === 'b') {
+      e.preventDefault();
+      toggleSidebar();
+    } else if (e.key === 'F11') {
+      e.preventDefault();
+      call('win:fullscreen').catch(showError);
     } else if (e.ctrlKey && k === 'n') {
       e.preventDefault();
       editTenant(null);
@@ -589,9 +599,40 @@
   });
 
   function focusSearch() {
+    setSidebar(true);
     search.focus();
     search.select();
   }
+
+  // ---- show / hide the tenant list
+  function setSidebar(show) {
+    document.body.classList.toggle('sidebar-hidden', !show);
+    $('#btn-sidebar').title = show ? 'Hide the tenant list (Ctrl+B)' : 'Show the tenant list (Ctrl+B)';
+    try {
+      localStorage.setItem('tenanthop.sidebar', show ? 'shown' : 'hidden');
+    } catch {
+      /* not essential */
+    }
+    // Move any messages to wherever they can be seen.
+    const from = show ? $('#toast-bar') : $('#toasts');
+    const to = show ? $('#toasts') : $('#toast-bar');
+    while (from.firstChild) to.appendChild(from.firstChild);
+    while (to.children.length > (show ? 3 : 1)) to.firstElementChild.remove();
+    requestAnimationFrame(sendBounds);
+  }
+  function toggleSidebar() {
+    setSidebar(document.body.classList.contains('sidebar-hidden'));
+  }
+  $('#btn-sidebar').innerHTML = icon('sidebar');
+  $('#btn-sidebar').onclick = toggleSidebar;
+  try {
+    if (localStorage.getItem('tenanthop.sidebar') === 'hidden') document.body.classList.add('sidebar-hidden');
+  } catch {
+    /* not essential */
+  }
+  api.on('ui:toggle-sidebar', toggleSidebar);
+  $('#tb-fullscreen').innerHTML = icon('expand');
+  $('#tb-fullscreen').onclick = () => call('win:fullscreen').catch(showError);
 
   // ------------------------------------------------------------ tabs
 
@@ -825,6 +866,7 @@
       <h3>Shortcuts</h3>
       <ul class="keys">
         <li><kbd>Ctrl</kbd>+<kbd>K</kbd> search tenants, then <kbd>↑</kbd> <kbd>↓</kbd> and <kbd>Enter</kbd> to open</li>
+        <li><kbd>Ctrl</kbd>+<kbd>B</kbd> hide or show this tenant list, <kbd>F11</kbd> full screen</li>
         <li><kbd>Ctrl</kbd>+<kbd>F</kbd> find on the page, <kbd>Ctrl</kbd>+<kbd>+</kbd> / <kbd>-</kbd> / <kbd>0</kbd> zoom in, out, reset</li>
         <li><kbd>Ctrl</kbd>+<kbd>N</kbd> add a tenant</li>
         <li><kbd>Ctrl</kbd>+<kbd>Tab</kbd> next tab, <kbd>Ctrl</kbd>+<kbd>W</kbd> close tab, <kbd>F5</kbd> reload</li>

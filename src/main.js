@@ -416,6 +416,9 @@ function wireTab(tab) {
         e.preventDefault();
         send('ui:focus-search');
         win.webContents.focus();
+      } else if (key === 'b') {
+        e.preventDefault();
+        send('ui:toggle-sidebar');
       } else if (key === 'f') {
         e.preventDefault();
         send('ui:find', { tabId: tab.id });
@@ -436,6 +439,9 @@ function wireTab(tab) {
     } else if (key === 'f5') {
       e.preventDefault();
       wc.reload();
+    } else if (key === 'f11') {
+      e.preventDefault();
+      win.setFullScreen(!win.isFullScreen());
     } else if (input.alt && key === 'arrowleft' && wc.navigationHistory.canGoBack()) {
       e.preventDefault();
       wc.navigationHistory.goBack();
@@ -774,6 +780,10 @@ function registerIpc() {
     if (tab && !tab.view.webContents.isDestroyed()) tab.view.webContents.stopFindInPage('clearSelection');
   });
   handle('tabs:portals', ({ id, x, y }) => showPortalsMenu(id, x, y));
+  handle('win:fullscreen', () => {
+    win.setFullScreen(!win.isFullScreen());
+    return win.isFullScreen();
+  });
   handle('tabs:nav', ({ id, action }) => {
     const tab = tabs.get(id);
     if (!tab || tab.view.webContents.isDestroyed()) return;

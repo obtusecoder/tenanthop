@@ -90,7 +90,10 @@
       </aside>
 
       <main class="workspace">
-        <div class="tabstrip" id="tabstrip" role="tablist"></div>
+        <div class="tabrow">
+          <button class="icon-btn" id="btn-sidebar" title="Hide the tenant list (Ctrl+B)"></button>
+          <div class="tabstrip" id="tabstrip" role="tablist"></div>
+        </div>
         <div class="toolbar" id="toolbar" hidden>
           <button class="icon-btn" data-nav="back" title="Back (Alt+Left)"></button>
           <button class="icon-btn" data-nav="forward" title="Forward"></button>
@@ -103,6 +106,7 @@
           <button class="btn small" id="tb-copy-email" title="Copy admin email">Copy email</button>
           <button class="btn small" id="tb-copy-pw" title="Copy password (clears after 30 seconds)">Copy password</button>
           <button class="btn small" id="tb-notes" title="Show notes for this tenant">Notes</button>
+          <button class="icon-btn" id="tb-fullscreen" title="Full screen (F11)"></button>
         </div>
         <div class="find-bar" id="find-bar" hidden>
           <input type="search" id="find-input" placeholder="Find on this page" autocomplete="off" spellcheck="false" />
@@ -126,6 +130,8 @@
             <div class="notes-body" id="notes-body"></div>
           </aside>
         </div>
+        <!-- Messages go here while the tenant list is hidden (a page would cover them otherwise) -->
+        <div class="toast-bar" id="toast-bar" aria-live="polite"></div>
       </main>
     </section>
 
