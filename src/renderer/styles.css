@@ -728,14 +728,19 @@ label.check.flat {
 
 /* "Signing in…" screen shown while the email and password are filled in */
 .cover {
+  /* fills the whole page area so the message sits dead centre */
+  position: absolute;
+  inset: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
+  justify-content: center;
   text-align: center;
   gap: 6px;
-  padding: 18vh 24px 0;
-  max-width: 520px;
-  margin: 0 auto;
+  padding: 24px;
+}
+.cover p {
+  max-width: 460px;
 }
 .cover h2 {
   margin: 14px 0 0;
