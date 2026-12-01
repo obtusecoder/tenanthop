@@ -1,7 +1,7 @@
 {
   "name": "tenanthop",
   "productName": "TenantHop",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "Switch between Microsoft 365 admin tenants in isolated, private tabs with encrypted saved logins.",
   "main": "src/main.js",
   "author": {
