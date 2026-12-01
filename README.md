@@ -1,0 +1,102 @@
+# TenantHop
+
+Switch between Microsoft 365 admin tenants without signing out. Save each tenant's admin login once (encrypted), click the tenant, approve the 2FA, and you're in, each tenant in its own private tab. Close the tab and its sign-in is wiped.
+
+Runs on **Windows** and **Linux**. Everything stays on your computer.
+
+**Using it?** Read the [how-to guide](docs/HOW-TO-USE.md).
+
+---
+
+## Getting the installers
+
+GitHub builds TenantHop automatically ([`.github/workflows/build.yml`](.github/workflows/build.yml)):
+
+| You do | GitHub does | Where to download |
+|---|---|---|
+| Push to `main` | Runs the tests, builds Windows and Linux installers | **Actions** tab → latest run → **Artifacts** (kept 30 days) |
+| Push a version tag, e.g. `v1.0.0` | Same, then publishes a release | **Releases** page |
+| Actions → *Build TenantHop* → **Run workflow** | Builds on demand | **Artifacts** |
+
+To publish a new version:
+
+```bash
+# 1. change "version" in package.json, e.g. to 1.0.1
+git commit -am "Version 1.0.1"
+git tag v1.0.1
+git push && git push --tags
+```
+
+While the repo is private, only you (and anyone you add) can download from it. Once you make it public, anyone can download from the Releases page.
+
+## Running it from the code (optional)
+
+You only need this to try changes before pushing. Install [Node.js](https://nodejs.org) 22 or newer, then:
+
+```bash
+npm install      # downloads Electron and the build tools (once)
+npm start        # runs TenantHop
+npm test         # runs the automatic checks
+npm run dist     # builds an installer for the computer you're on, into dist/
+```
+
+---
+
+## How it works: the key parts
+
+TenantHop is an **Electron** app. Electron bundles the Chromium browser engine with Node.js, so one codebase gives you a proper desktop program on Windows and Linux. Teams and VS Code are built the same way.
+
+```
+src/
+  main.js        The "main process": the window, tabs, backups, settings
+  preload.js     The narrow bridge between the window and main.js
+  vault.js       Saves, loads, encrypts tenants; recycle bin; import/export
+  crypto.js      AES-256-GCM encryption and scrypt password hashing
+  backups.js     Weekly backups, keeps the newest 6
+  autofill.js    Fills the email and password on Microsoft's sign-in page
+  csv.js         Reads and writes spreadsheets
+  renderer/      The window you see: index.html, styles.css, app.js
+test/            Automatic checks (run with npm test)
+build/icon.png   App icon
+```
+
+### 1. Encryption (`vault.js`, `crypto.js`)
+
+- On first run TenantHop creates a random 256-bit **data key**.
+- Every tenant (name, domain, email, password, tags, notes) is stored in `vault.dat`, encrypted with that key using **AES-256-GCM**. GCM also detects tampering: a modified file won't open.
+- The data key itself is stored in `keyfile.json`, locked by **Windows DPAPI** (or the Linux keyring) through Electron's `safeStorage`. That ties it to your user account on this computer. If you turn on the optional app password, the key is locked with **scrypt** from your password instead.
+- Nothing is written to disk unencrypted. Files are written to a temporary file and then renamed, so a crash mid-save can't corrupt them.
+
+### 2. Isolated tabs (`main.js`)
+
+This is what fixes the "browser gets confused about which tenant" problem.
+
+- Each tenant tab is a `WebContentsView` (a browser view inside the window) with its **own session**: a separate set of cookies and storage.
+- The session name has no `persist:` prefix, which means it **only exists in memory**. It is never written to disk.
+- The session name includes a timestamp, so reopening a tenant always gets a brand-new session.
+- When a tab closes, TenantHop clears its storage, cache and auth data, then destroys it.
+- Pop-up windows from an admin page open as extra tabs **sharing that tenant's session**, so you stay signed in to the right tenant. The session is wiped when the last tab using it closes.
+
+### 3. Auto-fill (`autofill.js`)
+
+- Runs only on `https://login.microsoftonline.com` and `https://login.microsoft.com`. Credentials are never typed into any other site.
+- Runs in an **isolated world**: it can fill in the page, but the page's own scripts can't see it or the password.
+- Fills email, then password, presses "No" on *Stay signed in?*, and **stops if Microsoft shows an error**, so a wrong password is never retried.
+- It leaves the 2FA step to you, which is why push approval, app codes and text codes all work.
+- Once you reach a Microsoft portal, the tab forgets the credentials.
+
+### 4. The window (`renderer/`, `preload.js`)
+
+- The window runs with **context isolation and sandboxing** and has no direct access to files or Node.js. It can only ask `main.js` for specific things listed in `preload.js`.
+- A strict Content Security Policy stops any outside script from loading.
+- The tenant list never receives passwords. They stay in the main process. Copy buttons copy them straight to the clipboard, which is cleared after 30 seconds.
+
+### 5. Backups (`backups.js`)
+
+- A backup is made after first setup, then weekly (checked on start and hourly), keeping the 6 newest.
+- Saved to `TenantHop Backups` beside the install folder, because Windows updates replace the install folder itself.
+- A backup is a copy of the encrypted files, so it only restores on the same computer and user account. Encrypted exports are for moving computers.
+
+### Privacy
+
+No telemetry, no accounts, no servers. The only network traffic is the Microsoft pages you open. You can export or permanently delete everything at any time.

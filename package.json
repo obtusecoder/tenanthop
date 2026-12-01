@@ -1,0 +1,67 @@
+{
+  "name": "tenanthop",
+  "productName": "TenantHop",
+  "version": "1.0.0",
+  "description": "Switch between Microsoft 365 admin tenants in isolated, private tabs with encrypted saved logins.",
+  "main": "src/main.js",
+  "author": {
+    "name": "obtusecoder",
+    "email": "obtusecoder@users.noreply.github.com"
+  },
+  "homepage": "https://github.com/obtusecoder/tenanthop",
+  "license": "UNLICENSED",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test \"test/**/*.test.js\"",
+    "dist": "electron-builder --publish never",
+    "dist:win": "electron-builder --win --publish never",
+    "dist:linux": "electron-builder --linux --publish never"
+  },
+  "devDependencies": {
+    "electron": "^39.2.0",
+    "electron-builder": "^26.0.12"
+  },
+  "build": {
+    "appId": "com.obtusecoder.tenanthop",
+    "productName": "TenantHop",
+    "files": [
+      "src/**/*",
+      "build/icon.png",
+      "package.json"
+    ],
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.png"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "deleteAppDataOnUninstall": false,
+      "artifactName": "TenantHop-Setup-${version}.exe",
+      "shortcutName": "TenantHop"
+    },
+    "linux": {
+      "target": [
+        "AppImage",
+        "deb"
+      ],
+      "category": "Utility",
+      "icon": "build/icon.png",
+      "artifactName": "TenantHop-${version}-${arch}.${ext}",
+      "synopsis": "Switch between Microsoft 365 admin tenants"
+    }
+  }
+}

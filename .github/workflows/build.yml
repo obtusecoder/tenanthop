@@ -1,0 +1,75 @@
+# Builds TenantHop for Windows and Linux on GitHub's computers.
+#
+#  - Every push to main: runs the tests and builds the installers.
+#    Download them from the "Actions" tab > the run > "Artifacts".
+#  - Pushing a version tag (e.g. v1.0.0): does the same, then publishes
+#    a Release with the installers attached (the "Releases" page).
+#  - You can also start a build by hand: Actions > Build TenantHop > Run workflow.
+
+name: Build TenantHop
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm test
+
+  build:
+    needs: test
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            target: --win
+            files: dist/*.exe
+            name: TenantHop-Windows
+          - os: ubuntu-latest
+            target: --linux
+            files: |
+              dist/*.AppImage
+              dist/*.deb
+            name: TenantHop-Linux
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install build tools
+        run: npm install --no-audit --no-fund
+      - name: Build installers
+        run: npx electron-builder ${{ matrix.target }} --publish never
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.name }}
+          path: ${{ matrix.files }}
+          if-no-files-found: error
+          retention-days: 30
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: out/*
+          generate_release_notes: true

@@ -1,0 +1,745 @@
+'use strict';
+// TenantHop main process: the window, the encrypted vault, backups, and the
+// tenant tabs. Each tenant tab gets its own private, in-memory browser session,
+// so tenants can never see each other's sign-in, and closing a tab wipes it.
+
+const {
+  app,
+  BrowserWindow,
+  WebContentsView,
+  ipcMain,
+  safeStorage,
+  session,
+  clipboard,
+  dialog,
+  nativeTheme,
+  shell,
+  powerMonitor,
+  Menu,
+} = require('electron');
+const fs = require('fs');
+const path = require('path');
+const { Vault, DEFAULT_START_URL } = require('./vault');
+const { Backups } = require('./backups');
+const autofill = require('./autofill');
+
+const CLIPBOARD_CLEAR_MS = 30 * 1000;
+const PASSWORD_FILL_LOADS = 3; // stop re-filling after this many sign-in page loads
+
+// ---------------------------------------------------------------- setup
+
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+  process.exit(0);
+}
+
+const dataDir = app.getPath('userData');
+const settingsFile = path.join(dataDir, 'settings.json');
+const DEFAULT_SETTINGS = { theme: 'system', backupDir: null, autoLockMinutes: 15, bounds: null };
+
+let settings = loadSettings();
+let win = null;
+let vault = null;
+let backups = null;
+let lastImportPath = null;
+
+function loadSettings() {
+  try {
+    return { ...DEFAULT_SETTINGS, ...JSON.parse(fs.readFileSync(settingsFile, 'utf8')) };
+  } catch {
+    return { ...DEFAULT_SETTINGS };
+  }
+}
+
+function saveSettings() {
+  fs.mkdirSync(dataDir, { recursive: true });
+  fs.writeFileSync(settingsFile, JSON.stringify(settings, null, 2));
+}
+
+function isWritable(dir) {
+  try {
+    fs.mkdirSync(dir, { recursive: true });
+    const probe = path.join(dir, '.write-test');
+    fs.writeFileSync(probe, 'ok');
+    fs.unlinkSync(probe);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// Backups go in a "TenantHop Backups" folder beside the installed app.
+// (Not inside it: Windows updates replace the app folder, which would delete them.)
+function defaultBackupDir() {
+  const candidates = [];
+  if (app.isPackaged) {
+    if (process.platform === 'linux' && process.env.APPIMAGE) {
+      candidates.push(path.join(path.dirname(process.env.APPIMAGE), 'TenantHop Backups'));
+    } else {
+      candidates.push(path.join(path.dirname(path.dirname(process.execPath)), 'TenantHop Backups'));
+    }
+  }
+  candidates.push(path.join(dataDir, 'Backups'));
+  return candidates.find(isWritable) || candidates[candidates.length - 1];
+}
+
+function backupDir() {
+  return settings.backupDir && isWritable(settings.backupDir) ? settings.backupDir : defaultBackupDir();
+}
+
+// Key protection by the operating system (Windows DPAPI, Linux keyring).
+function osBackend() {
+  try {
+    return process.platform === 'linux' ? safeStorage.getSelectedStorageBackend() : 'os';
+  } catch {
+    return 'unknown';
+  }
+}
+
+const osProtection = {
+  available() {
+    // On Linux without a keyring Electron falls back to a fixed key ("basic_text"),
+    // which is not real protection, so we treat that as unavailable.
+    return safeStorage.isEncryptionAvailable() && osBackend() !== 'basic_text';
+  },
+  protect(buf) {
+    return safeStorage.encryptString(buf.toString('base64')).toString('base64');
+  },
+  unprotect(str) {
+    return Buffer.from(safeStorage.decryptString(Buffer.from(str, 'base64')), 'base64');
+  },
+};
+
+// ---------------------------------------------------------------- window
+
+function createWindow() {
+  nativeTheme.themeSource = settings.theme;
+  const b = settings.bounds || {};
+  win = new BrowserWindow({
+    width: b.width || 1360,
+    height: b.height || 860,
+    x: b.x,
+    y: b.y,
+    minWidth: 900,
+    minHeight: 560,
+    title: 'TenantHop',
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#14171c' : '#f6f7f9',
+    autoHideMenuBar: true,
+    show: false,
+    icon: path.join(__dirname, '..', 'build', 'icon.png'),
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      sandbox: true,
+      nodeIntegration: false,
+      spellcheck: false,
+    },
+  });
+  if (b.maximized) win.maximize();
+  win.once('ready-to-show', () => win.show());
+  win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
+
+  // The app window itself never navigates anywhere or opens pop-ups.
+  win.webContents.on('will-navigate', (e) => e.preventDefault());
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+
+  win.on('close', () => {
+    settings.bounds = { ...win.getNormalBounds(), maximized: win.isMaximized() };
+    saveSettings();
+  });
+  win.on('closed', () => {
+    win = null;
+  });
+}
+
+function send(channel, payload) {
+  if (win && !win.isDestroyed()) win.webContents.send(channel, payload);
+}
+
+// ---------------------------------------------------------------- tabs
+
+const tabs = new Map(); // tabId -> tab
+let tabCounter = 0;
+let activeTabId = null; // null = home screen
+let viewBounds = { x: 0, y: 0, width: 0, height: 0 };
+let viewsHidden = false; // true while a dialog or the lock screen is showing
+
+function cleanUserAgent(ua) {
+  return ua.replace(/\s(TenantHop|tenanthop|Electron)\/\S+/g, '');
+}
+
+function prepareSession(ses) {
+  ses.setUserAgent(cleanUserAgent(ses.getUserAgent()));
+  const allowed = new Set(['clipboard-sanitized-write', 'fullscreen']);
+  ses.setPermissionRequestHandler((_wc, permission, cb) => cb(allowed.has(permission)));
+  ses.setPermissionCheckHandler((_wc, permission) => allowed.has(permission));
+}
+
+function tabInfo(t) {
+  const wc = t.view.webContents;
+  let url = '';
+  let canBack = false;
+  let canForward = false;
+  if (!wc.isDestroyed()) {
+    url = wc.getURL();
+    canBack = wc.navigationHistory.canGoBack();
+    canForward = wc.navigationHistory.canGoForward();
+  }
+  return {
+    id: t.id,
+    tenantId: t.tenantId,
+    name: t.name,
+    pageTitle: t.pageTitle,
+    url,
+    loading: t.loading,
+    canBack,
+    canForward,
+    isChild: !!t.parentId,
+    onSignInPage: autofill.isLoginUrl(url),
+  };
+}
+
+function pushTabs() {
+  send('tabs:changed', { tabs: [...tabs.values()].map(tabInfo), activeTabId });
+}
+
+function layoutViews() {
+  for (const t of tabs.values()) {
+    const show = !viewsHidden && t.id === activeTabId && viewBounds.width > 0;
+    t.view.setVisible(show);
+    if (show) t.view.setBounds(viewBounds);
+  }
+}
+
+function focusActiveTab() {
+  const t = tabs.get(activeTabId);
+  if (t && !viewsHidden) t.view.webContents.focus();
+}
+
+function selectTab(id) {
+  activeTabId = id && tabs.has(id) ? id : null;
+  layoutViews();
+  pushTabs();
+  focusActiveTab();
+}
+
+function createTabView({ tenantId, name, partition, parentId, url, creds }) {
+  const ses = session.fromPartition(partition); // no "persist:" prefix = memory only
+  if (!parentId) prepareSession(ses);
+
+  const view = new WebContentsView({
+    webPreferences: { session: ses, sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: false },
+  });
+  view.setBackgroundColor('#ffffff');
+
+  const tab = {
+    id: `tab-${++tabCounter}`,
+    tenantId,
+    name,
+    partition,
+    parentId: parentId || null,
+    view,
+    pageTitle: '',
+    loading: true,
+    creds: creds || null, // only kept until sign-in finishes
+    loginLoads: 0,
+  };
+  tabs.set(tab.id, tab);
+  win.contentView.addChildView(view);
+  wireTab(tab);
+  view.webContents.loadURL(url).catch(() => {
+    /* load errors are shown by the page itself */
+  });
+  return tab;
+}
+
+function wireTab(tab) {
+  const wc = tab.view.webContents;
+
+  const runAutofill = () => {
+    if (!tab.creds || wc.isDestroyed()) return;
+    const url = wc.getURL();
+    if (autofill.isLoginUrl(url)) {
+      tab.loginLoads++;
+      const password = tab.loginLoads <= PASSWORD_FILL_LOADS ? tab.creds.password : '';
+      wc.executeJavaScriptInIsolatedWorld(999, [{ code: autofill.buildScript({ email: tab.creds.email, password }) }]).catch(() => {});
+    } else if (tab.loginLoads > 0 && /(^|\.)microsoft\.com$|(^|\.)office\.com$|(^|\.)microsoftonline\.com$/.test(safeHost(url))) {
+      // Signed in and through to a Microsoft portal: forget the credentials for this tab.
+      tab.creds = null;
+    }
+  };
+
+  wc.on('did-finish-load', runAutofill);
+  wc.on('did-start-loading', () => {
+    tab.loading = true;
+    pushTabs();
+  });
+  wc.on('did-stop-loading', () => {
+    tab.loading = false;
+    pushTabs();
+  });
+  wc.on('page-title-updated', (_e, title) => {
+    tab.pageTitle = title;
+    pushTabs();
+  });
+  wc.on('did-navigate', pushTabs);
+  wc.on('did-navigate-in-page', pushTabs);
+
+  // Links that open a new window (e.g. "Exchange admin center") open as a new
+  // tab in the SAME tenant session, so you stay signed in to that tenant only.
+  wc.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//i.test(url)) {
+      const child = createTabView({
+        tenantId: tab.tenantId,
+        name: tab.name,
+        partition: tab.partition,
+        parentId: tab.id,
+        url,
+        creds: null,
+      });
+      selectTab(child.id);
+    }
+    return { action: 'deny' };
+  });
+
+  wc.on('context-menu', (_e, p) => {
+    const items = [];
+    if (p.isEditable) {
+      items.push({ role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' }, { type: 'separator' });
+    } else if (p.selectionText) {
+      items.push({ role: 'copy' }, { type: 'separator' });
+    }
+    if (p.linkURL) items.push({ label: 'Copy link address', click: () => clipboard.writeText(p.linkURL) }, { type: 'separator' });
+    items.push(
+      { label: 'Back', enabled: wc.navigationHistory.canGoBack(), click: () => wc.navigationHistory.goBack() },
+      { label: 'Reload', click: () => wc.reload() }
+    );
+    Menu.buildFromTemplate(items).popup({ window: win });
+  });
+
+  // Keyboard shortcuts also work while you are typing inside a tenant page.
+  wc.on('before-input-event', (e, input) => {
+    if (input.type !== 'keyDown') return;
+    const key = input.key.toLowerCase();
+    if (input.control || input.meta) {
+      if (key === 'w') {
+        e.preventDefault();
+        closeTab(tab.id);
+      } else if (key === 'tab') {
+        e.preventDefault();
+        cycleTab(input.shift ? -1 : 1);
+      } else if (key === 'f' || key === 'k') {
+        e.preventDefault();
+        send('ui:focus-search');
+        win.webContents.focus();
+      } else if (key === 'r') {
+        e.preventDefault();
+        wc.reload();
+      }
+    } else if (key === 'f5') {
+      e.preventDefault();
+      wc.reload();
+    } else if (input.alt && key === 'arrowleft' && wc.navigationHistory.canGoBack()) {
+      e.preventDefault();
+      wc.navigationHistory.goBack();
+    }
+  });
+
+  wc.on('render-process-gone', () => {
+    tab.loading = false;
+    tab.pageTitle = 'This page stopped working. Press Reload.';
+    pushTabs();
+  });
+}
+
+function safeHost(url) {
+  try {
+    return new URL(url).hostname;
+  } catch {
+    return '';
+  }
+}
+
+function openTenant(tenantId) {
+  // Already open? Just switch to it.
+  for (const t of tabs.values()) {
+    if (t.tenantId === tenantId && !t.parentId) {
+      selectTab(t.id);
+      return t.id;
+    }
+  }
+  const tenant = vault.get(tenantId);
+  vault.touch(tenantId);
+  const partition = `tenanthop-${tenantId}-${Date.now()}-${tabCounter + 1}`;
+  const tab = createTabView({
+    tenantId,
+    name: tenant.name,
+    partition,
+    url: tenant.startUrl || DEFAULT_START_URL,
+    creds: { email: tenant.email, password: tenant.password },
+  });
+  selectTab(tab.id);
+  return tab.id;
+}
+
+async function wipeSession(partition) {
+  const ses = session.fromPartition(partition);
+  try {
+    await ses.clearStorageData();
+    await ses.clearCache();
+    await ses.clearAuthCache();
+    await ses.clearHostResolverCache();
+  } catch {
+    /* session already gone */
+  }
+}
+
+async function closeTab(id) {
+  const tab = tabs.get(id);
+  if (!tab) return;
+  tabs.delete(id);
+  tab.creds = null;
+  try {
+    win.contentView.removeChildView(tab.view);
+  } catch {
+    /* window closing */
+  }
+  if (!tab.view.webContents.isDestroyed()) tab.view.webContents.close();
+
+  // A tenant's sign-in is wiped once its last tab (including pop-out tabs) closes.
+  const stillUsed = [...tabs.values()].some((t) => t.partition === tab.partition);
+  if (!stillUsed) await wipeSession(tab.partition);
+
+  if (activeTabId === id) {
+    const order = [...tabs.values()];
+    const parent = tab.parentId && tabs.get(tab.parentId);
+    selectTab(parent ? parent.id : order.length ? order[order.length - 1].id : null);
+  } else {
+    pushTabs();
+  }
+}
+
+async function closeAllTabs() {
+  for (const id of [...tabs.keys()]) await closeTab(id);
+}
+
+function cycleTab(dir) {
+  const ids = [null, ...tabs.keys()];
+  const i = ids.indexOf(activeTabId);
+  selectTab(ids[(i + dir + ids.length) % ids.length]);
+}
+
+// ---------------------------------------------------------------- clipboard
+
+let clipTimer = null;
+let lastCopied = null;
+
+function copyTemporarily(text) {
+  clipboard.writeText(text);
+  lastCopied = text;
+  clearTimeout(clipTimer);
+  clipTimer = setTimeout(clearOurClipboard, CLIPBOARD_CLEAR_MS);
+}
+
+function clearOurClipboard() {
+  if (lastCopied !== null && clipboard.readText() === lastCopied) clipboard.clear();
+  lastCopied = null;
+}
+
+// ---------------------------------------------------------------- backups
+
+function runBackupIfDue(reason = 'weekly') {
+  try {
+    if (vault && vault.exists() && backups.isDue()) {
+      backups.create(vault.snapshot(), reason);
+      send('backups:changed');
+    }
+  } catch (e) {
+    send('ui:toast', { kind: 'error', text: `Automatic backup failed: ${e.message}` });
+  }
+}
+
+// ---------------------------------------------------------------- locking
+
+function lockApp() {
+  if (!vault || !vault.isUnlocked || !vault.needsPassword()) return;
+  vault.lock();
+  viewsHidden = true;
+  layoutViews();
+  send('app:locked');
+}
+
+function startAutoLockWatch() {
+  setInterval(() => {
+    const mins = Number(settings.autoLockMinutes) || 0;
+    if (mins > 0 && vault && vault.isUnlocked && vault.needsPassword() && powerMonitor.getSystemIdleTime() >= mins * 60) {
+      lockApp();
+    }
+  }, 30 * 1000);
+  powerMonitor.on('lock-screen', lockApp);
+}
+
+// ---------------------------------------------------------------- IPC
+
+function handle(channel, fn) {
+  ipcMain.handle(channel, async (event, arg) => {
+    if (!win || event.sender !== win.webContents) return { ok: false, error: 'FORBIDDEN' };
+    try {
+      return { ok: true, data: await fn(arg) };
+    } catch (e) {
+      return { ok: false, error: e && e.message ? e.message : String(e) };
+    }
+  });
+}
+
+function appState() {
+  const exists = vault.exists();
+  return {
+    stage: !exists ? 'setup' : vault.isUnlocked ? 'ready' : 'locked',
+    needsPassword: exists ? vault.needsPassword() : false,
+    osProtection: osProtection.available(),
+    platform: process.platform,
+    version: app.getVersion(),
+    theme: settings.theme,
+    autoLockMinutes: settings.autoLockMinutes,
+    backupDir: backupDir(),
+    dataDir,
+  };
+}
+
+function today() {
+  return new Date().toISOString().slice(0, 10);
+}
+
+function registerIpc() {
+  handle('app:state', () => appState());
+
+  handle('vault:create', ({ password } = {}) => {
+    vault.create({ password: password || null });
+    runBackupIfDue('first');
+    return appState();
+  });
+
+  handle('vault:unlock', ({ password } = {}) => {
+    vault.unlock(password);
+    viewsHidden = false;
+    layoutViews();
+    runBackupIfDue();
+    return appState();
+  });
+
+  handle('vault:lock', () => {
+    lockApp();
+    return appState();
+  });
+
+  handle('security:setPassword', ({ newPassword, currentPassword }) => {
+    if (newPassword && String(newPassword).length < 8) throw new Error('APP_PASSWORD_SHORT');
+    vault.setAppPassword(newPassword || null, currentPassword);
+    return appState();
+  });
+
+  handle('tenants:list', () => ({ active: vault.list(), deleted: vault.listDeleted() }));
+  handle('tenants:get', (id) => vault.get(id));
+  handle('tenants:add', (data) => vault.add(data));
+  handle('tenants:update', ({ id, data }) => {
+    const t = vault.update(id, data);
+    for (const tab of tabs.values()) if (tab.tenantId === id) tab.name = t.name;
+    pushTabs();
+    return t;
+  });
+  handle('tenants:remove', (id) => vault.remove(id));
+  handle('tenants:restore', (id) => vault.restore(id));
+  handle('tenants:purge', (id) => vault.purge(id));
+  handle('tenants:emptyBin', () => vault.emptyBin());
+
+  handle('clip:copy', ({ id, field }) => {
+    if (!['email', 'password', 'domain'].includes(field)) throw new Error('FORBIDDEN');
+    const value = vault.get(id)[field];
+    if (!value) throw new Error('NOTHING_TO_COPY');
+    copyTemporarily(value);
+    return { clearsInSeconds: CLIPBOARD_CLEAR_MS / 1000 };
+  });
+
+  handle('tabs:open', (tenantId) => openTenant(tenantId));
+  handle('tabs:close', (id) => closeTab(id));
+  handle('tabs:closeAll', () => closeAllTabs());
+  handle('tabs:select', (id) => selectTab(id));
+  handle('tabs:nav', ({ id, action }) => {
+    const tab = tabs.get(id);
+    if (!tab || tab.view.webContents.isDestroyed()) return;
+    const wc = tab.view.webContents;
+    if (action === 'back' && wc.navigationHistory.canGoBack()) wc.navigationHistory.goBack();
+    if (action === 'forward' && wc.navigationHistory.canGoForward()) wc.navigationHistory.goForward();
+    if (action === 'reload') wc.reload();
+    if (action === 'home') {
+      let start = DEFAULT_START_URL;
+      try {
+        start = vault.get(tab.tenantId).startUrl || DEFAULT_START_URL;
+      } catch {
+        /* tenant deleted meanwhile */
+      }
+      wc.loadURL(start).catch(() => {});
+    }
+  });
+  handle('tabs:bounds', (r) => {
+    viewBounds = {
+      x: Math.max(0, Math.round(r.x)),
+      y: Math.max(0, Math.round(r.y)),
+      width: Math.max(0, Math.round(r.width)),
+      height: Math.max(0, Math.round(r.height)),
+    };
+    layoutViews();
+  });
+  handle('tabs:hide', (hidden) => {
+    viewsHidden = !!hidden || (vault && !vault.isUnlocked);
+    layoutViews();
+    if (!viewsHidden) focusActiveTab();
+  });
+
+  handle('settings:theme', (theme) => {
+    if (!['system', 'light', 'dark'].includes(theme)) throw new Error('BAD_VALUE');
+    settings.theme = theme;
+    nativeTheme.themeSource = theme;
+    saveSettings();
+    return theme;
+  });
+  handle('settings:autoLock', (mins) => {
+    settings.autoLockMinutes = Math.max(0, Math.min(240, Number(mins) || 0));
+    saveSettings();
+    return settings.autoLockMinutes;
+  });
+
+  // ---- export / import
+  handle('data:exportEncrypted', async (password) => {
+    const text = vault.exportEncrypted(password);
+    const r = await dialog.showSaveDialog(win, {
+      title: 'Save encrypted export',
+      defaultPath: `TenantHop-export-${today()}.tenanthop`,
+      filters: [{ name: 'TenantHop export', extensions: ['tenanthop'] }],
+    });
+    if (r.canceled || !r.filePath) return null;
+    fs.writeFileSync(r.filePath, text, { mode: 0o600 });
+    return r.filePath;
+  });
+
+  handle('data:exportCSV', async () => {
+    const text = vault.exportCSV();
+    const r = await dialog.showSaveDialog(win, {
+      title: 'Save as spreadsheet (NOT encrypted)',
+      defaultPath: `TenantHop-export-${today()}.csv`,
+      filters: [{ name: 'CSV spreadsheet', extensions: ['csv'] }],
+    });
+    if (r.canceled || !r.filePath) return null;
+    fs.writeFileSync(r.filePath, '﻿' + text, { mode: 0o600 });
+    return r.filePath;
+  });
+
+  handle('data:pickImport', async () => {
+    const r = await dialog.showOpenDialog(win, {
+      title: 'Import tenants',
+      properties: ['openFile'],
+      filters: [
+        { name: 'TenantHop export or CSV', extensions: ['tenanthop', 'csv', 'txt'] },
+        { name: 'All files', extensions: ['*'] },
+      ],
+    });
+    if (r.canceled || !r.filePaths[0]) return null;
+    const file = r.filePaths[0];
+    if (fs.statSync(file).size > 20 * 1024 * 1024) throw new Error('FILE_TOO_BIG');
+    lastImportPath = file;
+    return { file: path.basename(file), format: Vault.detectFormat(fs.readFileSync(file, 'utf8')) };
+  });
+
+  handle('data:import', ({ password } = {}) => {
+    if (!lastImportPath) throw new Error('NO_FILE');
+    const result = vault.import(fs.readFileSync(lastImportPath, 'utf8'), { password });
+    lastImportPath = null;
+    return result;
+  });
+
+  // ---- backups
+  handle('backups:list', () => {
+    backups.setDir(backupDir());
+    return { dir: backups.dir, items: backups.list().map(({ file, created, reason }) => ({ file, created, reason })) };
+  });
+  handle('backups:now', () => {
+    backups.setDir(backupDir());
+    return backups.create(vault.snapshot(), 'manual');
+  });
+  handle('backups:openFolder', () => shell.openPath(backupDir()));
+  handle('backups:changeFolder', async () => {
+    const r = await dialog.showOpenDialog(win, {
+      title: 'Choose backup folder',
+      properties: ['openDirectory', 'createDirectory'],
+      defaultPath: backupDir(),
+    });
+    if (r.canceled || !r.filePaths[0]) return null;
+    if (!isWritable(r.filePaths[0])) throw new Error('FOLDER_NOT_WRITABLE');
+    settings.backupDir = r.filePaths[0];
+    saveSettings();
+    backups.setDir(backupDir());
+    runBackupIfDue();
+    return backups.dir;
+  });
+  handle('backups:restore', async (file) => {
+    backups.setDir(backupDir());
+    const snap = backups.read(file);
+    const safety = vault.snapshot();
+    fs.writeFileSync(path.join(dataDir, 'before-restore.json'), JSON.stringify(safety), { mode: 0o600 });
+    await closeAllTabs();
+    vault.writeSnapshot(snap);
+    if (!vault.needsPassword()) {
+      try {
+        vault.unlock();
+      } catch (e) {
+        // Backup can't be opened on this computer: put things back as they were.
+        vault.writeSnapshot(safety);
+        if (!vault.needsPassword()) vault.unlock();
+        throw new Error(e.message === 'OS_KEY_MISMATCH' ? 'BACKUP_OTHER_COMPUTER' : e.message);
+      }
+    }
+    return appState();
+  });
+}
+
+// ---------------------------------------------------------------- start
+
+app.on('second-instance', () => {
+  if (win) {
+    if (win.isMinimized()) win.restore();
+    win.focus();
+  }
+});
+
+app.whenReady().then(() => {
+  Menu.setApplicationMenu(null);
+  app.userAgentFallback = cleanUserAgent(app.userAgentFallback);
+  vault = new Vault({ dir: dataDir, os: osProtection });
+  backups = new Backups({ dir: backupDir() });
+
+  // Open the vault straight away when it is protected by your OS account.
+  if (vault.exists() && !vault.needsPassword()) {
+    try {
+      vault.unlock();
+    } catch {
+      /* the window will explain the problem */
+    }
+  }
+
+  registerIpc();
+  createWindow();
+  startAutoLockWatch();
+  runBackupIfDue();
+  setInterval(() => runBackupIfDue(), 60 * 60 * 1000); // check hourly while open
+});
+
+app.on('before-quit', () => {
+  clearOurClipboard();
+  for (const t of tabs.values()) t.creds = null;
+  if (vault) vault.lock();
+});
+
+app.on('window-all-closed', () => app.quit());
+
+module.exports = { cleanUserAgent };

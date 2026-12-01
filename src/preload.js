@@ -1,0 +1,56 @@
+'use strict';
+// The only bridge between the window and the rest of the app.
+// The window can ask for these specific things and nothing else.
+
+const { contextBridge, ipcRenderer } = require('electron');
+
+const call = (channel) => (arg) => ipcRenderer.invoke(channel, arg);
+
+const channels = [
+  'app:state',
+  'vault:create',
+  'vault:unlock',
+  'vault:lock',
+  'security:setPassword',
+  'tenants:list',
+  'tenants:get',
+  'tenants:add',
+  'tenants:update',
+  'tenants:remove',
+  'tenants:restore',
+  'tenants:purge',
+  'tenants:emptyBin',
+  'clip:copy',
+  'tabs:open',
+  'tabs:close',
+  'tabs:closeAll',
+  'tabs:select',
+  'tabs:nav',
+  'tabs:bounds',
+  'tabs:hide',
+  'settings:theme',
+  'settings:autoLock',
+  'data:exportEncrypted',
+  'data:exportCSV',
+  'data:pickImport',
+  'data:import',
+  'backups:list',
+  'backups:now',
+  'backups:openFolder',
+  'backups:changeFolder',
+  'backups:restore',
+];
+
+const events = ['tabs:changed', 'app:locked', 'ui:toast', 'ui:focus-search', 'backups:changed'];
+
+const api = {};
+for (const ch of channels) api[ch] = call(ch);
+
+api.on = (event, fn) => {
+  if (!events.includes(event)) return () => {};
+  const listener = (_e, payload) => fn(payload);
+  ipcRenderer.on(event, listener);
+  return () => ipcRenderer.removeListener(event, listener);
+};
+
+contextBridge.exposeInMainWorld('tenanthop', api);

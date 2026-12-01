@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'"
+    />
+    <title>TenantHop</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <!-- First run -->
+    <section id="screen-setup" class="screen center" hidden>
+      <form class="card narrow" id="setup-form" autocomplete="off" novalidate>
+        <div class="brand big"><span class="logo"></span>TenantHop</div>
+        <h1>Welcome</h1>
+        <p class="muted">
+          TenantHop keeps your Microsoft 365 admin logins in an encrypted file on this computer and signs you in to each
+          tenant in its own private tab.
+        </p>
+        <p id="setup-os-note" class="note"></p>
+        <label class="check">
+          <input type="checkbox" id="setup-use-password" />
+          <span>Also ask for a password when TenantHop opens</span>
+        </label>
+        <div id="setup-password-fields" hidden>
+          <label>App password <input type="password" id="setup-pw1" /></label>
+          <label>Type it again <input type="password" id="setup-pw2" /></label>
+          <p class="hint">At least 8 characters. If you forget it, your saved logins cannot be recovered.</p>
+        </div>
+        <p class="error" id="setup-error" role="alert"></p>
+        <button class="btn primary wide" type="submit">Get started</button>
+      </form>
+    </section>
+
+    <!-- Locked -->
+    <section id="screen-lock" class="screen center" hidden>
+      <form class="card narrow" id="unlock-form" autocomplete="off">
+        <div class="brand big"><span class="logo"></span>TenantHop</div>
+        <div id="unlock-password-area">
+          <h1>Locked</h1>
+          <label>App password <input type="password" id="unlock-pw" autofocus /></label>
+        </div>
+        <div id="unlock-problem-area" hidden>
+          <h1>Can't open your saved logins</h1>
+          <p class="muted">
+            The data file could not be opened with this computer's protection. This happens if the file was copied from
+            another computer or user account. Your data folder is:
+          </p>
+          <p class="mono small" id="unlock-data-dir"></p>
+          <p class="muted">See "Moving to another computer" in the how-to guide.</p>
+        </div>
+        <p class="error" id="unlock-error" role="alert"></p>
+        <button class="btn primary wide" type="submit" id="unlock-btn">Unlock</button>
+      </form>
+    </section>
+
+    <!-- Main app -->
+    <section id="screen-main" class="screen" hidden>
+      <aside class="sidebar">
+        <div class="side-head">
+          <div class="brand"><span class="logo"></span>TenantHop</div>
+          <div class="icon-row">
+            <button class="icon-btn" id="btn-theme" title="Theme"></button>
+            <button class="icon-btn" id="btn-lock" title="Lock now" hidden></button>
+            <button class="icon-btn" id="btn-settings" title="Settings"></button>
+          </div>
+        </div>
+        <div class="search-wrap">
+          <input type="search" id="search" placeholder="Search tenants  (Ctrl+K)" autocomplete="off" spellcheck="false" />
+        </div>
+        <div class="filters">
+          <select id="filter-tag" title="Filter by tag"></select>
+          <select id="sort" title="Sort">
+            <option value="name">Name A–Z</option>
+            <option value="recent">Recently used</option>
+          </select>
+        </div>
+        <button class="btn primary wide" id="btn-add">+ Add tenant</button>
+        <ul class="tenant-list" id="tenant-list" role="listbox" aria-label="Tenants"></ul>
+        <div class="side-foot">
+          <span id="tenant-count" class="muted small"></span>
+          <button class="link-btn" id="btn-bin">Recycle bin</button>
+        </div>
+      </aside>
+
+      <main class="workspace">
+        <div class="tabstrip" id="tabstrip" role="tablist"></div>
+        <div class="toolbar" id="toolbar" hidden>
+          <button class="icon-btn" data-nav="back" title="Back (Alt+Left)"></button>
+          <button class="icon-btn" data-nav="forward" title="Forward"></button>
+          <button class="icon-btn" data-nav="reload" title="Reload (F5)"></button>
+          <button class="icon-btn" data-nav="home" title="Go to admin centre"></button>
+          <div class="address" id="address"></div>
+          <button class="btn small" id="tb-copy-email" title="Copy admin email">Copy email</button>
+          <button class="btn small" id="tb-copy-pw" title="Copy password (clears after 30 seconds)">Copy password</button>
+          <button class="btn small" id="tb-notes" title="Show notes for this tenant">Notes</button>
+        </div>
+        <div class="hint-bar" id="signin-hint" hidden>
+          Signing in… complete the 2FA step (approve on your phone, or type the code) in the page below.
+        </div>
+        <div class="stage">
+          <div class="view-host" id="view-host">
+            <div class="page" id="page"></div>
+          </div>
+          <aside class="notes-panel" id="notes-panel" hidden>
+            <div class="notes-head">
+              <strong>Notes</strong>
+              <button class="icon-btn" id="notes-close" title="Close notes"></button>
+            </div>
+            <div class="notes-body" id="notes-body"></div>
+          </aside>
+        </div>
+      </main>
+    </section>
+
+    <div id="modal-root"></div>
+    <div id="toasts" aria-live="polite"></div>
+
+    <script src="app.js"></script>
+  </body>
+</html>
