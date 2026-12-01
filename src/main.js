@@ -20,6 +20,7 @@ const {
 } = require('electron');
 const fs = require('fs');
 const path = require('path');
+const { spawn } = require('child_process');
 const { Vault, DEFAULT_START_URL } = require('./vault');
 const { Backups } = require('./backups');
 const autofill = require('./autofill');
@@ -662,8 +663,53 @@ async function checkForUpdates({ manual = false } = {}) {
     if (manual) throw new Error('UPDATE_CHECK_FAILED');
     return null;
   }
-  if (latestUpdate) send('app:update', latestUpdate);
+  if (latestUpdate) {
+    // Can this copy install it by itself? (Not the .deb: that needs sudo.)
+    latestUpdate.canInstall = !!updates.pickAsset(latestUpdate.assets, process.platform, { appImage: process.env.APPIMAGE });
+    send('app:update', latestUpdate);
+  }
   return latestUpdate;
+}
+
+let installing = false;
+
+// Downloads the new version, checks it, then installs it and restarts TenantHop.
+async function installUpdate() {
+  if (!latestUpdate) throw new Error('NO_UPDATE');
+  if (installing) return;
+  const asset = updates.pickAsset(latestUpdate.assets, process.platform, { appImage: process.env.APPIMAGE });
+  if (!asset || !app.isPackaged) {
+    await shell.openExternal(latestUpdate.url); // e.g. the .deb: install it by hand
+    return { opened: true };
+  }
+  installing = true;
+  try {
+    const dest = path.join(app.getPath('temp'), 'TenantHop-update', path.basename(asset.name));
+    await updates.downloadAsset(asset, dest, (url, opts) => net.fetch(url, opts), (percent) => send('app:update-progress', { percent }));
+    send('app:update-progress', { percent: 100, installing: true });
+    await closeAllTabs(); // wipes every tenant sign-in first
+    clearOurClipboard();
+
+    if (asset.kind === 'nsis') {
+      // Silent install over this copy (same folder), then start the new version.
+      spawn(dest, ['/S', '--updated', '--force-run'], { detached: true, stdio: 'ignore' }).unref();
+      setTimeout(() => app.quit(), 500);
+    } else if (asset.kind === 'appimage') {
+      const target = process.env.APPIMAGE;
+      const next = `${target}.new`;
+      fs.copyFileSync(dest, next);
+      fs.chmodSync(next, 0o755);
+      fs.renameSync(next, target); // replaces the AppImage you started
+      fs.rmSync(dest, { force: true });
+      app.relaunch({ execPath: target, args: process.argv.slice(1) });
+      app.exit(0);
+    }
+    return { installing: true };
+  } catch (e) {
+    installing = false;
+    send('app:update-progress', { failed: true });
+    throw new Error(e && /^UPDATE_/.test(e.message) ? e.message : 'UPDATE_INSTALL_FAILED');
+  }
 }
 
 // ---------------------------------------------------------------- IPC
@@ -835,6 +881,7 @@ function registerIpc() {
     return settings.checkUpdates;
   });
   handle('app:checkUpdates', () => checkForUpdates({ manual: true }));
+  handle('app:installUpdate', () => installUpdate());
   handle('app:openRelease', (url) => {
     if (!updates.isReleaseUrl(url)) throw new Error('FORBIDDEN');
     return shell.openExternal(url);

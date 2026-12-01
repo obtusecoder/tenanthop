@@ -54,10 +54,11 @@ jobs:
         if: github.event_name == 'release'
         shell: bash
         run: |
-          want="v$(node -p "require('./package.json').version")"
+          want="$(node -p "require('./package.json').version")"
           got="${{ github.event.release.tag_name }}"
+          got="${got#v}"   # "v1.2.0" and "1.2.0" both fine
           if [ "$got" != "$want" ]; then
-            echo "::error::The release tag is $got but package.json says $want. Make them match (the update check relies on it)."
+            echo "::error::The release tag is ${{ github.event.release.tag_name }} but package.json says $want. Make them match (the update check relies on it)."
             exit 1
           fi
       - name: Install build tools

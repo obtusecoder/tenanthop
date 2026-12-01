@@ -22,7 +22,7 @@ To publish a new version:
 
 1. Change `"version"` in `package.json` (e.g. to `1.1.1`) and push that to `main`.
 2. On GitHub, open **Releases → Draft a new release**.
-3. Click **Choose a tag**, type `v1.1.1` (a `v` plus the same version), and pick **Create new tag on publish**.
+3. Click **Choose a tag**, type `v1.1.1` (the same version, with or without a `v`), and pick **Create new tag on publish**.
 4. Add a title and notes if you like (**Generate release notes** fills them in), then click **Publish release**.
 5. About 5 minutes later the Windows and Linux installers appear on the release. Installed copies of TenantHop will offer the update.
 
@@ -108,7 +108,8 @@ This is what fixes the "browser gets confused about which tenant" problem.
 ### 6. Releases and the update check (`updates.js`)
 
 - Publishing a GitHub Release (tag like `v1.2.0`) makes the workflow build and attach the installers.
-- The app reads `api.github.com/repos/obtusecoder/tenanthop/releases/latest` when it starts and every 12 hours. If that tag is newer than its own version, it shows a **Download** bar that opens the release page. It only ever opens this repo's release pages.
+- The app reads `api.github.com/repos/obtusecoder/tenanthop/releases/latest` when it starts and every 12 hours. If that tag is newer than its own version, it shows an **Update now** bar.
+- **Update now** downloads the release's installer (only from this repo's release downloads), checks the size and the SHA-256 digest GitHub publishes, then: on Windows runs it silently (`/S --updated --force-run`) and quits, so it installs over this copy and restarts; for an AppImage replaces the file and relaunches. A `.deb` can't update itself (needs `sudo`), so it opens the release page.
 - The tag and the `version` in `package.json` must match.
 
 ### Privacy

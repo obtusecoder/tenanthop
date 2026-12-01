@@ -2,7 +2,11 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { portalLinks, sharePointAdminUrl } = require('../src/portals');
-const { isNewer, isReleaseUrl, checkLatest } = require('../src/updates');
+const { isNewer, isReleaseUrl, checkLatest, pickAsset, downloadAsset } = require('../src/updates');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const crypto = require('crypto');
 const { idleGroupsToClose } = require('../src/idle');
 
 test('admin centre links', () => {
@@ -31,7 +35,7 @@ test('update check reads the latest release', async () => {
   const fake = (body, ok = true) => async () => ({ ok, json: async () => body });
   assert.deepEqual(
     await checkLatest('1.0.2', fake({ tag_name: 'v1.1.0', html_url: 'https://github.com/obtusecoder/tenanthop/releases/tag/v1.1.0' })),
-    { version: '1.1.0', url: 'https://github.com/obtusecoder/tenanthop/releases/tag/v1.1.0' }
+    { version: '1.1.0', url: 'https://github.com/obtusecoder/tenanthop/releases/tag/v1.1.0', assets: [] }
   );
   assert.equal(await checkLatest('1.1.0', fake({ tag_name: 'v1.1.0' })), null, 'already up to date');
   assert.equal(await checkLatest('1.0.0', fake({ tag_name: 'v2.0.0', prerelease: true })), null, 'ignores pre-releases');
@@ -55,4 +59,56 @@ test('idle tabs: a tenant closes only when all its tabs are unused', () => {
   assert.deepEqual(idleGroupsToClose(tabs, 1.5, now).sort(), ['B']);
   assert.deepEqual(idleGroupsToClose(tabs, 1, now).sort(), ['A', 'B'], 'exactly 1 hour counts as idle');
   assert.deepEqual(idleGroupsToClose(tabs, 0.25, now).sort(), ['A', 'B', 'C']);
+});
+
+const DL = 'https://github.com/obtusecoder/tenanthop/releases/download/v1.1.1/';
+const releaseAssets = [
+  { name: 'TenantHop-Setup-1.1.1.exe', url: DL + 'TenantHop-Setup-1.1.1.exe', size: 1000, digest: 'sha256:' + 'a'.repeat(64) },
+  { name: 'TenantHop-1.1.1-x86_64.AppImage', url: DL + 'TenantHop-1.1.1-x86_64.AppImage', size: 2000, digest: '' },
+  { name: 'TenantHop-1.1.1-amd64.deb', url: DL + 'TenantHop-1.1.1-amd64.deb', size: 900, digest: '' },
+];
+
+test('update: picks the right file for this computer', () => {
+  const win = pickAsset(releaseAssets, 'win32');
+  assert.equal(win.kind, 'nsis');
+  assert.equal(win.name, 'TenantHop-Setup-1.1.1.exe');
+  assert.equal(win.sha256, 'a'.repeat(64));
+  assert.equal(pickAsset(releaseAssets, 'linux', { appImage: '/home/me/TenantHop.AppImage' }).kind, 'appimage');
+  assert.equal(pickAsset(releaseAssets, 'linux', {}), null, '.deb installs need sudo: open the page instead');
+  assert.equal(pickAsset([], 'win32'), null);
+  // Files hosted anywhere other than this repo's releases are refused.
+  assert.equal(pickAsset([{ ...releaseAssets[0], url: 'https://evil.example/TenantHop-Setup-1.1.1.exe' }], 'win32'), null);
+  assert.equal(pickAsset([{ ...releaseAssets[0], url: 'https://github.com/someone/tenanthop/releases/download/x/TenantHop-Setup-1.1.1.exe' }], 'win32'), null);
+});
+
+function streamOf(buf, chunk = 7) {
+  let i = 0;
+  return new ReadableStream({
+    pull(c) {
+      if (i >= buf.length) return c.close();
+      c.enqueue(new Uint8Array(buf.subarray(i, (i += chunk))));
+    },
+  });
+}
+
+test('update: download is checked for size and fingerprint', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'th-upd-'));
+  const data = crypto.randomBytes(1000);
+  const good = { url: DL + 'x.exe', size: 1000, sha256: crypto.createHash('sha256').update(data).digest('hex') };
+  const fetchOk = async () => ({ ok: true, body: streamOf(data) });
+  const seen = [];
+  const out = await downloadAsset(good, path.join(dir, 'a.exe'), fetchOk, (p) => seen.push(p));
+  assert.deepEqual(fs.readFileSync(out), data);
+  assert.equal(seen[seen.length - 1], 100);
+
+  // Tampered file: fingerprint mismatch, nothing left behind.
+  await assert.rejects(downloadAsset({ ...good, sha256: 'b'.repeat(64) }, path.join(dir, 'b.exe'), fetchOk), /UPDATE_CHECKSUM_FAILED/);
+  assert.equal(fs.existsSync(path.join(dir, 'b.exe')) || fs.existsSync(path.join(dir, 'b.exe.part')), false);
+  // Cut-off download.
+  await assert.rejects(downloadAsset({ ...good, size: 1200 }, path.join(dir, 'c.exe'), fetchOk), /UPDATE_DOWNLOAD_FAILED/);
+  // Larger than promised.
+  await assert.rejects(downloadAsset({ ...good, size: 500 }, path.join(dir, 'd.exe'), fetchOk), /UPDATE_DOWNLOAD_FAILED/);
+  // Server error.
+  await assert.rejects(downloadAsset(good, path.join(dir, 'e.exe'), async () => ({ ok: false })), /UPDATE_DOWNLOAD_FAILED/);
+  assert.deepEqual(fs.readdirSync(dir), ['a.exe']);
 });

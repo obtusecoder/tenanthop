@@ -35,6 +35,7 @@ const channels = [
   'settings:checkUpdates',
   'app:checkUpdates',
   'app:openRelease',
+  'app:installUpdate',
   'tabs:signInAgain',
   'tabs:zoom',
   'tabs:find',
@@ -52,7 +53,7 @@ const channels = [
   'backups:restore',
 ];
 
-const events = ['tabs:changed', 'app:locked', 'ui:toast', 'ui:focus-search', 'ui:find', 'ui:toggle-sidebar', 'tabs:found', 'app:update', 'backups:changed'];
+const events = ['tabs:changed', 'app:locked', 'ui:toast', 'ui:focus-search', 'ui:find', 'ui:toggle-sidebar', 'tabs:found', 'app:update', 'app:update-progress', 'backups:changed'];
 
 const api = {};
 for (const ch of channels) api[ch] = call(ch);

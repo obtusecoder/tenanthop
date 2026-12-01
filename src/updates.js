@@ -1,10 +1,16 @@
 'use strict';
-// Checks GitHub for a newer TenantHop release. Only reads the public release
-// list; nothing about you or your tenants is sent.
+// Checks GitHub for a newer TenantHop release and, when asked, downloads it.
+// Only reads the public release list; nothing about you or your tenants is sent.
+
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
 
 const REPO = 'obtusecoder/tenanthop';
 const LATEST_URL = `https://api.github.com/repos/${REPO}/releases/latest`;
 const RELEASES_PAGE = `https://github.com/${REPO}/releases/`;
+const DOWNLOAD_PREFIX = `https://github.com/${REPO}/releases/download/`;
+const MAX_DOWNLOAD = 500 * 1024 * 1024;
 
 function parseVersion(v) {
   const m = /^v?(\d+)\.(\d+)\.(\d+)/.exec(String(v || '').trim());
@@ -28,9 +34,33 @@ function isReleaseUrl(url) {
 }
 
 /**
+ * Which file from the release to install on this computer, or null if it has
+ * to be done by hand (e.g. the .deb, which needs sudo).
+ * @returns {null | {kind: 'nsis'|'appimage', name, url, size, sha256}}
+ */
+function pickAsset(assets, platform, { appImage } = {}) {
+  const list = Array.isArray(assets) ? assets : [];
+  let pattern = null;
+  let kind = null;
+  if (platform === 'win32') {
+    pattern = /^TenantHop-Setup-[\d.]+\.exe$/;
+    kind = 'nsis';
+  } else if (platform === 'linux' && appImage) {
+    pattern = /^TenantHop-[\d.]+-(x86_64|x64|amd64)\.AppImage$/;
+    kind = 'appimage';
+  }
+  if (!pattern) return null;
+  const a = list.find((x) => pattern.test(x.name || ''));
+  if (!a || typeof a.url !== 'string' || !a.url.startsWith(DOWNLOAD_PREFIX)) return null;
+  if (!(a.size > 0 && a.size < MAX_DOWNLOAD)) return null;
+  const m = /^sha256:([0-9a-f]{64})$/i.exec(a.digest || '');
+  return { kind, name: a.name, url: a.url, size: a.size, sha256: m ? m[1].toLowerCase() : null };
+}
+
+/**
  * @param {string} current  the running version
  * @param {Function} fetchFn  fetch-compatible function (Electron's net.fetch in the app)
- * @returns {Promise<null | {version: string, url: string}>}
+ * @returns {Promise<null | {version, url, assets}>}
  */
 async function checkLatest(current, fetchFn) {
   const res = await fetchFn(LATEST_URL, {
@@ -40,7 +70,56 @@ async function checkLatest(current, fetchFn) {
   const body = await res.json();
   if (!body || body.draft || body.prerelease || !isNewer(body.tag_name, current)) return null;
   const url = isReleaseUrl(body.html_url) ? body.html_url : `${RELEASES_PAGE}latest`;
-  return { version: String(body.tag_name).replace(/^v/, ''), url };
+  const assets = (Array.isArray(body.assets) ? body.assets : []).map((a) => ({
+    name: String(a.name || ''),
+    url: String(a.browser_download_url || ''),
+    size: Number(a.size) || 0,
+    digest: String(a.digest || ''),
+  }));
+  return { version: String(body.tag_name).replace(/^v/, ''), url, assets };
 }
 
-module.exports = { isNewer, parseVersion, isReleaseUrl, checkLatest, RELEASES_PAGE };
+/**
+ * Downloads an asset to `dest`, reporting progress (0-100), and checks it:
+ * the size must match, and when GitHub publishes a SHA-256 for the file, so must that.
+ * A half-finished or mismatched download is deleted.
+ */
+async function downloadAsset(asset, dest, fetchFn, onProgress = () => {}) {
+  const res = await fetchFn(asset.url, { headers: { 'User-Agent': 'TenantHop' } });
+  if (!res.ok || !res.body) throw new Error('UPDATE_DOWNLOAD_FAILED');
+  fs.mkdirSync(path.dirname(dest), { recursive: true });
+  const tmp = `${dest}.part`;
+  const out = fs.createWriteStream(tmp, { mode: 0o700 });
+  const hash = crypto.createHash('sha256');
+  let got = 0;
+  let lastPct = -1;
+  try {
+    const reader = res.body.getReader();
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      const chunk = Buffer.from(value);
+      got += chunk.length;
+      if (got > asset.size) throw new Error('UPDATE_DOWNLOAD_FAILED');
+      hash.update(chunk);
+      if (!out.write(chunk)) await new Promise((r) => out.once('drain', r));
+      const pct = Math.floor((got / asset.size) * 100);
+      if (pct !== lastPct) onProgress((lastPct = pct));
+    }
+    await new Promise((resolve, reject) => out.end((e) => (e ? reject(e) : resolve())));
+    if (got !== asset.size) throw new Error('UPDATE_DOWNLOAD_FAILED');
+    if (asset.sha256 && hash.digest('hex') !== asset.sha256) throw new Error('UPDATE_CHECKSUM_FAILED');
+    fs.renameSync(tmp, dest);
+    return dest;
+  } catch (e) {
+    out.destroy();
+    try {
+      fs.unlinkSync(tmp);
+    } catch {
+      /* already gone */
+    }
+    throw e;
+  }
+}
+
+module.exports = { isNewer, parseVersion, isReleaseUrl, checkLatest, pickAsset, downloadAsset, RELEASES_PAGE };

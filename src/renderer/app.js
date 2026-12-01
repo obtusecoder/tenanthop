@@ -26,6 +26,10 @@
     FILE_TOO_BIG: 'That file is too big to import.',
     LOCKED: 'TenantHop is locked.',
     NOT_FOUND: 'That tenant no longer exists.',
+    UPDATE_DOWNLOAD_FAILED: "The update didn't download completely. Check your internet connection and try again.",
+    UPDATE_CHECKSUM_FAILED: "The downloaded update didn't match GitHub's fingerprint for it, so it wasn't installed. Try again later.",
+    UPDATE_INSTALL_FAILED: "The update couldn't be installed. You can download it from the Releases page instead.",
+    NO_UPDATE: 'There is no update to install.',
     UPDATE_CHECK_FAILED: "Couldn't reach GitHub to check for updates. Check your internet connection and try again.",
   };
 
@@ -770,12 +774,37 @@
   function renderUpdate() {
     const u = state.app && state.app.update;
     $('#update-banner').hidden = !u;
-    if (u) $('#update-text').textContent = `TenantHop ${u.version} is available.`;
+    if (!u || state.updating) return;
+    $('#update-text').textContent = `TenantHop ${u.version} is available.`;
+    $('#update-get').textContent = u.canInstall ? 'Update now' : 'Download';
+    $('#update-get').disabled = false;
   }
-  $('#update-get').onclick = () => {
+  $('#update-get').onclick = async () => {
     const u = state.app && state.app.update;
-    if (u) call('app:openRelease', u.url).catch(showError);
+    if (!u) return;
+    if (!u.canInstall) return call('app:openRelease', u.url).catch(showError);
+    const ok = await confirmBox(
+      `Update to TenantHop ${esc(u.version)}?`,
+      'TenantHop will download the update, close, install it and reopen by itself. <strong>Open tenant tabs will close</strong> and their sign-ins will be cleared. Your saved tenants and settings are kept.',
+      'Update now'
+    );
+    if (!ok) return;
+    state.updating = true;
+    $('#update-get').disabled = true;
+    $('#update-text').textContent = `Downloading ${u.version}…`;
+    try {
+      await call('app:installUpdate');
+    } catch (ex) {
+      state.updating = false;
+      renderUpdate();
+      showError(ex);
+    }
   };
+  api.on('app:update-progress', ({ percent, installing, failed }) => {
+    if (failed) return;
+    const u = state.app && state.app.update;
+    $('#update-text').textContent = installing ? 'Installing… TenantHop will restart.' : `Downloading ${u ? u.version : 'update'}… ${percent}%`;
+  });
   api.on('app:update', (u) => {
     if (state.app) state.app.update = u;
     renderUpdate();
@@ -1054,7 +1083,7 @@
         const u = await call('app:checkUpdates');
         state.app.update = u;
         renderUpdate();
-        toast(u ? `Version ${u.version} is available. Use Download at the top of the tenant list.` : "You're on the latest version.");
+        toast(u ? `Version ${u.version} is available. Use the button at the top of the tenant list.` : "You're on the latest version.");
         renderPage();
       } catch (ex) {
         showError(ex);
