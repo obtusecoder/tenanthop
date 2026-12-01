@@ -402,7 +402,7 @@ label.check input {
   padding: 6px 8px 0;
   background: var(--bg);
   border-bottom: 1px solid var(--border);
-  overflow-x: auto;
+  overflow: hidden; /* tabs shrink to fit instead of scrolling */
   flex: none;
 }
 .tab {
@@ -410,14 +410,14 @@ label.check input {
   align-items: center;
   gap: 6px;
   max-width: 230px;
-  min-width: 0;
+  min-width: 70px;
   padding: 6px 6px 6px 12px;
   border: 1px solid transparent;
   border-bottom: 0;
   border-radius: 8px 8px 0 0;
   cursor: pointer;
   color: var(--muted);
-  flex: none;
+  flex: 0 1 230px;
 }
 .tab:hover {
   background: var(--panel-2);
@@ -440,6 +440,8 @@ label.check input {
 }
 .tab.home {
   padding-right: 12px;
+  min-width: 0;
+  flex: none;
 }
 .spinner {
   width: 10px;
