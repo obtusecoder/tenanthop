@@ -53,7 +53,7 @@ jobs:
         run: npm install --no-audit --no-fund
       - name: Build installers
         run: npx electron-builder ${{ matrix.target }} --publish never
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@v6
         with:
           name: ${{ matrix.name }}
           path: ${{ matrix.files }}

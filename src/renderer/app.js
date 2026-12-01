@@ -440,7 +440,7 @@
         </div>
         <label>Password
           <div class="pw-row"><input name="password" type="password" value="${esc(t.password)}" />
-          <button type="button" class="btn" data-reveal title="Show or hide">${icon('eye')}</button></div>
+          <button type="button" class="btn reveal" data-reveal title="Show or hide the password">Show</button></div>
         </label>
         <label>Tags <span class="muted small">(separate with commas)</span><input name="tags" maxlength="300" value="${esc(t.tags.join(', '))}" placeholder="e.g. Retail, Priority" /></label>
         <label>Start page <span class="muted small">(leave blank for the Microsoft 365 admin centre)</span>
@@ -452,8 +452,11 @@
       </form>`,
       (root, close) => {
         const form = $('form', root);
-        $('[data-reveal]', root).onclick = () => {
-          form.elements.password.type = form.elements.password.type === 'password' ? 'text' : 'password';
+        $('[data-reveal]', root).onclick = (e) => {
+          const box = form.elements.password;
+          const showing = box.type === 'password';
+          box.type = showing ? 'text' : 'password';
+          e.currentTarget.textContent = showing ? 'Hide' : 'Show';
         };
         form.onsubmit = async (e) => {
           e.preventDefault();
