@@ -1,0 +1,153 @@
+'use strict';
+// A small made-up tenant for the report tests: Graph and Exchange stand-ins that
+// answer the same requests the report makes.
+
+const NOW = Date.parse('2026-12-03T12:00:00Z');
+const DAY = 864e5;
+const iso = (ms) => new Date(ms).toISOString();
+const SKU = { SPB: 'sku-spb', FLOW: 'sku-flow', EXO: 'sku-exo' };
+
+function err(status, code, message) {
+  const e = new Error(message);
+  e.status = status;
+  e.code = code;
+  return e;
+}
+
+function clients({ noPremium = false, noIntune = false, noExchange = false, evilName = false } = {}) {
+  const users = [
+    { id: 'u-amy', displayName: 'Amy Clark', userPrincipalName: 'amy@contoso.com', mail: 'amy@contoso.com', accountEnabled: true, userType: 'Member', assignedLicenses: [{ skuId: SKU.SPB }], lastPasswordChangeDateTime: iso(NOW - 40 * DAY), createdDateTime: iso(NOW - 900 * DAY), jobTitle: 'Director' },
+    { id: 'u-ben', displayName: 'Ben Jones', userPrincipalName: 'ben@contoso.com', mail: 'ben@contoso.com', accountEnabled: true, userType: 'Member', assignedLicenses: [{ skuId: SKU.SPB }], lastPasswordChangeDateTime: iso(NOW - 400 * DAY), createdDateTime: iso(NOW - 800 * DAY) },
+    { id: 'u-cara', displayName: evilName ? '<img src=x onerror=alert(1)>' : 'Cara Patel', userPrincipalName: 'cara@contoso.com', mail: 'cara@contoso.com', accountEnabled: true, userType: 'Member', assignedLicenses: [{ skuId: SKU.SPB }, { skuId: SKU.EXO }], createdDateTime: iso(NOW - 300 * DAY) },
+    { id: 'u-dan', displayName: 'Dan Old', userPrincipalName: 'dan@contoso.com', accountEnabled: false, userType: 'Member', assignedLicenses: [{ skuId: SKU.SPB }], createdDateTime: iso(NOW - 1200 * DAY) },
+    { id: 'u-eve', displayName: 'Eve Guest', userPrincipalName: 'eve_partner.com#EXT#@contoso.onmicrosoft.com', accountEnabled: true, userType: 'Guest', assignedLicenses: [], createdDateTime: iso(NOW - 20 * DAY) },
+  ];
+  const premiumError = () => err(403, 'Authentication_RequestFromNonPremiumTenantOrB2CTenant', 'Neither tenant is B2C or tenant doesn\'t have premium license');
+
+  const routes = [
+    ['organization', () => ({ value: [{ id: 'tid-1', displayName: 'Contoso Ltd', createdDateTime: iso(NOW - 1500 * DAY), countryLetterCode: 'GB', city: 'Glenrothes', technicalNotificationMails: ['it@contoso.com'], onPremisesSyncEnabled: null }] })],
+    ['domains', () => [
+      { id: 'contoso.com', isDefault: true, isInitial: false, isVerified: true, authenticationType: 'Managed', supportedServices: ['Email', 'OfficeCommunicationsOnline'] },
+      { id: 'contoso.onmicrosoft.com', isDefault: false, isInitial: true, isVerified: true, authenticationType: 'Managed', supportedServices: ['Email'] },
+    ]],
+    ['subscribedSkus', () => [
+      { skuId: SKU.SPB, skuPartNumber: 'SPB', appliesTo: 'User', capabilityStatus: 'Enabled', consumedUnits: 4, prepaidUnits: { enabled: 5, warning: 0, suspended: 0 } },
+      { skuId: SKU.EXO, skuPartNumber: 'EXCHANGESTANDARD', appliesTo: 'User', capabilityStatus: 'Enabled', consumedUnits: 1, prepaidUnits: { enabled: 1, warning: 0, suspended: 0 } },
+      { skuId: SKU.FLOW, skuPartNumber: 'FLOW_FREE', appliesTo: 'User', capabilityStatus: 'Enabled', consumedUnits: 2, prepaidUnits: { enabled: 10000, warning: 0, suspended: 0 } },
+    ]],
+    ['users?$top=999&$select=id,signInActivity', () => {
+      if (noPremium) throw premiumError();
+      return users.map((u, i) => ({ id: u.id, signInActivity: { lastSignInDateTime: iso(NOW - (i === 2 ? 200 : i + 1) * DAY) } }));
+    }],
+    ['users?', () => users],
+    ['reports/authenticationMethods/userRegistrationDetails', () => {
+      if (noPremium) throw premiumError();
+      return [
+        { id: 'u-amy', isMfaRegistered: true, methodsRegistered: ['microsoftAuthenticatorPush', 'mobilePhone'] },
+        { id: 'u-ben', isMfaRegistered: false, methodsRegistered: ['email'] },
+        { id: 'u-cara', isMfaRegistered: true, methodsRegistered: ['softwareOneTimePasscode'] },
+        { id: 'u-dan', isMfaRegistered: false, methodsRegistered: [] },
+      ];
+    }],
+    ['users/u-amy/authentication/methods', () => [{ '@odata.type': '#microsoft.graph.passwordAuthenticationMethod' }, { '@odata.type': '#microsoft.graph.microsoftAuthenticatorAuthenticationMethod' }, { '@odata.type': '#microsoft.graph.phoneAuthenticationMethod' }]],
+    ['users/u-ben/authentication/methods', () => [{ '@odata.type': '#microsoft.graph.passwordAuthenticationMethod' }]],
+    ['users/u-cara/authentication/methods', () => [{ '@odata.type': '#microsoft.graph.passwordAuthenticationMethod' }, { '@odata.type': '#microsoft.graph.softwareOathAuthenticationMethod' }]],
+    ['directoryRoles?$expand=members', () => [
+      { displayName: 'Exchange Administrator', members: [{ id: 'u-cara', displayName: users[2].displayName, userPrincipalName: 'cara@contoso.com', '@odata.type': '#microsoft.graph.user' }] },
+      { displayName: 'Global Administrator', members: [
+        { id: 'u-amy', displayName: 'Amy Clark', userPrincipalName: 'amy@contoso.com', '@odata.type': '#microsoft.graph.user' },
+        { id: 'u-ben', displayName: 'Ben Jones', userPrincipalName: 'ben@contoso.com', '@odata.type': '#microsoft.graph.user' },
+      ] },
+      { displayName: 'Directory Readers', members: [{ id: 'sp-1', appDisplayName: 'Backup app', displayName: 'Backup app', '@odata.type': '#microsoft.graph.servicePrincipal' }] },
+      { displayName: 'Helpdesk Administrator', members: [] },
+    ]],
+    ['groups/g1/members/$count', () => ({ text: '4' })],
+    ['groups/g2/members/$count', () => ({ text: '3' })],
+    ['groups/g3/members/$count', () => ({ text: '2' })],
+    ['groups?', () => [
+      { id: 'g1', displayName: 'All Staff', groupTypes: ['Unified'], mailEnabled: true, securityEnabled: false, mail: 'allstaff@contoso.com', createdDateTime: iso(NOW - 700 * DAY) },
+      { id: 'g2', displayName: 'Sales', groupTypes: [], mailEnabled: true, securityEnabled: false, mail: 'sales@contoso.com' },
+      { id: 'g3', displayName: 'IT', groupTypes: [], mailEnabled: false, securityEnabled: true },
+    ]],
+    ['devices?', () => [
+      { displayName: 'CON-LT-01', operatingSystem: 'Windows', operatingSystemVersion: '10.0.26100', trustType: 'AzureAd', isCompliant: true, approximateLastSignInDateTime: iso(NOW - 2 * DAY), accountEnabled: true },
+      { displayName: 'Amy iPhone', operatingSystem: 'iOS', operatingSystemVersion: '18.1', trustType: 'Workplace', isCompliant: null, approximateLastSignInDateTime: iso(NOW - 120 * DAY), accountEnabled: true },
+    ]],
+    ['deviceManagement/managedDevices?', () => {
+      if (noIntune) throw err(400, 'BadRequest', 'Request not applicable to target tenant.');
+      return [{ deviceName: 'CON-LT-01', userPrincipalName: 'amy@contoso.com', operatingSystem: 'Windows', osVersion: '10.0.26100', complianceState: 'compliant', lastSyncDateTime: iso(NOW - DAY), manufacturer: 'Dell', model: 'Latitude 5450', serialNumber: 'ABC123' }];
+    }],
+    ['policies/identitySecurityDefaultsEnforcementPolicy', () => ({ isEnabled: false })],
+    ['identity/conditionalAccess/policies', () => {
+      if (noPremium) throw premiumError();
+      return [{ displayName: 'Require MFA for admins', state: 'enabled', modifiedDateTime: iso(NOW - 30 * DAY) }, { displayName: 'Block legacy sign-in', state: 'enabledForReportingButNotEnforced' }];
+    }],
+  ];
+
+  const route = (p) => {
+    const r = routes.find(([prefix]) => p === prefix || (prefix.endsWith('?') && p.startsWith(prefix)) || p.startsWith(`${prefix}?`) || p === prefix);
+    if (!r) throw err(404, 'NotFound', `no route ${p}`);
+    return r[1]();
+  };
+  const graph = {
+    async get(p) {
+      return route(p);
+    },
+    async all(p) {
+      const v = route(p);
+      return Array.isArray(v) ? v : v.value;
+    },
+  };
+
+  const mb = (DisplayName, address, type, extra = {}) => ({ DisplayName, UserPrincipalName: address, PrimarySmtpAddress: address, RecipientTypeDetails: type, ProhibitSendReceiveQuota: '50 GB (53,687,091,200 bytes)', ArchiveStatus: 'None', EmailAddresses: [`SMTP:${address}`], WhenCreated: '/Date(1700000000000)/', ...extra });
+  const mailboxes = [
+    mb('Amy Clark', 'amy@contoso.com', 'UserMailbox', { ArchiveStatus: 'Active', EmailAddresses: ['SMTP:amy@contoso.com', 'smtp:a.clark@contoso.com'] }),
+    mb('Ben Jones', 'ben@contoso.com', 'UserMailbox', { ForwardingSmtpAddress: 'smtp:ben@gmail.com', DeliverToMailboxAndForward: true }),
+    mb(users[2].displayName, 'cara@contoso.com', 'UserMailbox'),
+    mb('Info', 'info@contoso.com', 'SharedMailbox'),
+    mb('Boardroom', 'boardroom@contoso.com', 'RoomMailbox'),
+    mb('Discovery', 'disc@contoso.com', 'DiscoveryMailbox'),
+  ];
+  const stats = {
+    'amy@contoso.com': { TotalItemSize: '46.2 GB (49,606,872,064 bytes)', ItemCount: 120044, LastUserActionTime: iso(NOW - DAY) },
+    'ben@contoso.com': { TotalItemSize: '800 MB (838,860,800 bytes)', ItemCount: 5100, LastUserActionTime: iso(NOW - 3 * DAY) },
+    'cara@contoso.com': { TotalItemSize: '1.1 GB (1,181,116,006 bytes)', ItemCount: 9001 },
+    'info@contoso.com': { TotalItemSize: '2 GB (2,147,483,648 bytes)', ItemCount: 20000 },
+    'boardroom@contoso.com': { TotalItemSize: '10 MB (10,485,760 bytes)', ItemCount: 300 },
+  };
+  const cmdlets = {
+    'Get-Mailbox': () => mailboxes,
+    'Get-MailboxStatistics': (p) => (stats[p.Identity] ? [stats[p.Identity]] : []),
+    'Get-CASMailbox': () => mailboxes.map((m) => ({ PrimarySmtpAddress: m.PrimarySmtpAddress, PopEnabled: m.DisplayName === 'Ben Jones', ImapEnabled: false, ActiveSyncEnabled: true, OWAEnabled: true, MAPIEnabled: true, SmtpClientAuthenticationDisabled: null })),
+    'Get-MailboxPermission': () => [
+      { User: 'NT AUTHORITY\\SELF', AccessRights: ['FullAccess, ReadPermission'], IsInherited: false, Deny: false },
+      { User: 'amy@contoso.com', AccessRights: ['FullAccess'], IsInherited: false, Deny: false },
+      { User: 'admin@contoso.com', AccessRights: ['FullAccess'], IsInherited: true, Deny: false },
+    ],
+    'Get-MailContact': () => [{ DisplayName: 'Accountant', ExternalEmailAddress: 'SMTP:books@accountants.co.uk' }],
+    'Get-MailUser': () => [{ DisplayName: 'Contractor', ExternalEmailAddress: 'SMTP:sam@contractor.com', UserPrincipalName: 'sam@contoso.com', RecipientTypeDetails: 'MailUser' }],
+    'Get-MobileDevice': () => [{ FriendlyName: 'Amy iPhone', DeviceModel: 'iPhone15,2', DeviceOS: 'iOS 18.1', UserDisplayName: 'EURPR01A001.prod.outlook.com/Microsoft Exchange Hosted Organizations/contoso.onmicrosoft.com/Amy Clark', FirstSyncTime: iso(NOW - 300 * DAY), DeviceAccessState: 'Allowed', ClientType: 'Outlook' }],
+    'Get-TransportRule': () => [{ Name: 'External sender warning', State: 'Enabled', Priority: 0, Mode: 'Enforce', Description: 'If the message:\r\n\tIs received from Outside the organisation\r\nTake the following actions:\r\n\tPrepend the subject with [EXTERNAL]' }],
+    'Get-InboundConnector': () => [],
+    'Get-OutboundConnector': () => [{ Name: 'To scanner relay', Enabled: true, ConnectorType: 'Partner', RecipientDomains: ['*'], SmartHosts: ['relay.mailfilter.net'], TlsSettings: 'EncryptionOnly' }],
+    'Get-DkimSigningConfig': () => [{ Domain: 'contoso.com', Enabled: false, Status: 'CnameMissing' }, { Domain: 'contoso.onmicrosoft.com', Enabled: true, Status: 'Valid' }],
+    'Get-OrganizationConfig': () => [{ AuditDisabled: false, OAuth2ClientProfileEnabled: true }],
+    'Get-TransportConfig': () => [{ SmtpClientAuthenticationDisabled: false }],
+    'Get-MessageTraceV2': () => [
+      { Received: iso(NOW - 3600e3), SenderAddress: 'amy@contoso.com', RecipientAddress: 'client@example.com', Subject: 'Quote', Status: 'Delivered', Size: 51200 },
+      { Received: iso(NOW - 7200e3), SenderAddress: 'noreply@spam.example', RecipientAddress: 'info@contoso.com', Subject: 'You won', Status: 'Quarantined', Size: 2048 },
+      { Received: iso(NOW - 600e3), SenderAddress: 'ben@contoso.com', RecipientAddress: 'ben@gmail.com', Subject: 'FW: invoice', Status: 'Delivered', Size: 120000 },
+    ],
+  };
+  const exchange = noExchange
+    ? null
+    : {
+        async run(name, params = {}) {
+          if (!cmdlets[name]) throw err(400, 'x', `The term '${name}' is not recognized`);
+          return cmdlets[name](params);
+        },
+      };
+  return { graph, exchange };
+}
+
+module.exports = { clients, NOW };

@@ -941,20 +941,58 @@ dd.one {
 }
 .doc-head {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 10px;
-  margin-bottom: 18px;
+  margin-bottom: 22px;
 }
-.doc-head h2 {
+/* Page title with its one-line explanation underneath; buttons sit on the right. */
+.doc-head .dt {
   margin-right: auto;
+  min-width: 0;
 }
+.doc-head .dt p {
+  margin: 6px 0 0;
+}
+.doc h3 {
+  margin: 0 0 10px;
+}
+.doc .totals + h3,
+.doc .jobs + h3 {
+  margin-top: 8px;
+}
+/* Settings: what a section is about on the left, its controls on the right. */
 .section {
+  display: grid;
+  grid-template-columns: minmax(220px, 320px) minmax(0, 1fr);
+  gap: 8px 56px;
   border-top: 1px solid var(--line);
-  padding: 16px 0 18px;
+  padding: 20px 0;
 }
-.section:first-of-type {
+.doc-head + .section {
   border-top: 0;
   padding-top: 0;
+}
+.section .sl h3 {
+  margin: 0 0 6px;
+}
+.section .sl .hint {
+  margin: 0;
+  line-height: 1.5;
+}
+.section .sr > :last-child {
+  margin-bottom: 0;
+}
+.section .sr .hint {
+  margin-top: 8px;
+}
+.section .sr p.mono {
+  margin: 10px 0;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 860px) {
+  .section {
+    grid-template-columns: 1fr;
+  }
 }
 .row {
   display: flex;
@@ -1007,20 +1045,32 @@ dd.one {
 }
 .totals {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
-  gap: 0 32px;
-  margin-bottom: 22px;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 8px;
+  margin-bottom: 26px;
 }
-.total {
+/* A tenant with its figures directly underneath, so they read together. */
+.total,
+.job {
   display: flex;
   align-items: center;
-  gap: 9px;
-  padding: 9px 0;
-  border-bottom: 1px solid var(--line);
+  gap: 10px;
+  padding: 10px 12px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  min-width: 0;
 }
-.total b {
+.total .tx,
+.job .tx {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+.total b,
+.job b {
   font-weight: 500;
-  margin-right: auto;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1197,4 +1247,82 @@ dd.one {
 /* Tick-boxes and other built-in controls use the quiet palette instead of the system blue */
 :root {
   accent-color: var(--acc);
+}
+
+/* Lists on full-width pages: the name column gets the room, the rest stay close to it. */
+.doc table.list col.c-name {
+  width: 34%;
+}
+.doc table.list col.c-date {
+  width: 22%;
+}
+.doc table.list col.c-act {
+  width: 1%;
+}
+.doc table.list td.actions {
+  white-space: nowrap;
+}
+.doc table.list td.actions .btn + .btn {
+  margin-left: 6px;
+}
+.doc table.list.compact {
+  width: auto;
+  min-width: 420px;
+}
+.doc table.list.compact td,
+.doc table.list.compact th {
+  padding-right: 28px;
+}
+.jobs {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
+  gap: 8px;
+  margin-bottom: 26px;
+}
+.job span:not(.mark):not(.meter) {
+  color: var(--muted);
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.meter {
+  display: block;
+  height: 3px;
+  background: var(--raised);
+  margin-top: 6px;
+  border-radius: 2px;
+  overflow: hidden;
+}
+.meter i {
+  display: block;
+  height: 100%;
+  width: 0;
+  background: var(--acc);
+  transition: width 0.3s ease;
+}
+.detail .job {
+  padding: 8px 10px;
+}
+.rlist {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+}
+.rlist li {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 3px 0;
+}
+.warn-text {
+  color: var(--wait);
+}
+.q.small {
+  width: 240px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .meter i {
+    transition: none;
+  }
 }

@@ -60,6 +60,14 @@ src/
   idle.js        Decides which unused tenant tabs to close
   updates.js     Checks GitHub for a newer release
   lookup.js      Finds a tenant ID from a domain (Microsoft's public sign-in information)
+  report/        Tenant reports
+    oauth.js     Sign-in requests for Microsoft's own Graph and Exchange PowerShell apps
+    signin.js    Runs that sign-in inside the tenant's tab session (hidden unless you're needed)
+    api.js       Read-only Graph and Exchange Online clients (paging, throttling)
+    collect.js   Gathers each part of the report and the "things to check"
+    skus.js      Friendly licence names
+    render.js    Builds the self-contained report page
+    store.js     Saves reports encrypted with the vault key
   changelog.json Plain-English changes per version (release notes and "What's new")
   renderer/      The window you see: index.html, styles.css, app.js
     fonts/       Roboto, bundled so the app looks the same everywhere (SIL Open Font Licence)
@@ -110,6 +118,15 @@ This is what fixes the "browser gets confused about which tenant" problem.
 - When a tenant's first tab opens, `main.js` records a session in the vault (`activityStart`); when its last tab closes, the session ends (`activityEnd`). Sessions left open by a crash are marked "end unknown" on the next start. Entries over a year old are dropped. It's inside the encrypted vault, so it's never written in plain text.
 - **Look up** fetches `https://login.microsoftonline.com/<domain>/v2.0/.well-known/openid-configuration`, a public Microsoft address that needs no sign-in, and reads the tenant ID from its `issuer`.
 
+### Tenant reports (`report/`)
+
+- **Sign-in:** an OAuth authorisation-code request with PKCE, using Microsoft's public client IDs for *Microsoft Graph Command Line Tools* (`14d82eec-…`) and *Exchange REST API Based PowerShell* (`fb78d390-…`). It runs in a hidden window that shares the tenant tab's private session, so an existing sign-in is reused and the window only appears for consent, MFA or an account picker. Tokens stay in memory for the run and are never saved.
+- **Graph** (read-only scopes: `Directory.Read.All`, `UserAuthenticationMethod.Read.All`, `AuditLog.Read.All`, `Policy.Read.All`, `Reports.Read.All`, `DeviceManagementManagedDevices.Read.All`) for the company, users, licences, roles, MFA methods, groups, devices and Conditional Access.
+- **Exchange Online** through the admin API that the ExchangeOnlineManagement v3 module itself uses (`/adminapi/beta/<tenant>/InvokeCommand`), running only `Get-` cmdlets: mailboxes, statistics, CAS settings, permissions, contacts, mobile devices, transport rules, connectors, DKIM, organisation and transport settings, and message trace.
+- Each part is collected separately; a part that fails is explained in the report and the rest carries on.
+- The page is plain HTML, CSS and a little script with nothing loaded from outside. It's shown in a window with its own session that blocks all network requests.
+- Stored as two AES-256-GCM files per report (`<id>.meta` and `<id>.report`, gzip-compressed) in `reports/` in the data folder.
+
 ### 5. Backups (`backups.js`)
 
 - A backup is made after first setup, then weekly (checked on start and hourly), keeping the 6 newest.
@@ -125,4 +142,4 @@ This is what fixes the "browser gets confused about which tenant" problem.
 
 ### Privacy
 
-No telemetry, no accounts, no servers. The only network traffic is the Microsoft pages you open, Microsoft's public tenant lookup when you click **Look up**, and the update check (a read of the public release list; it can be turned off in Settings). You can export or permanently delete everything at any time.
+No telemetry, no accounts, no servers. The only network traffic is the Microsoft pages you open, Microsoft Graph and Exchange Online when you run a report, Microsoft's public tenant lookup when you click **Look up**, and the update check (a read of the public release list; it can be turned off in Settings). You can export or permanently delete everything at any time.

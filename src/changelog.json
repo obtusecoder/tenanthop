@@ -1,5 +1,15 @@
 [
   {
+    "version": "1.3.0",
+    "changes": [
+      "Tenant reports: right-click a tenant and choose Run report for a snapshot of its users, admins and their MFA, licences, groups, mailboxes, devices and mail settings, with a list of things worth checking.",
+      "Reports sign in through the tenant's tab, so MFA works as normal. The first time for each tenant, Microsoft asks an admin to accept the report's read-only permissions once.",
+      "New Reports page to open, save a copy of, or delete earlier reports.",
+      "Backups are now a section of Settings.",
+      "Settings and Activity are laid out to use the full width of the window."
+    ]
+  },
+  {
     "version": "1.2.1",
     "changes": [
       "Update checks are more reliable: TenantHop checks shortly after opening, retries every few minutes if GitHub can't be reached, checks again when you come back to the window, and never uses an old saved answer.",

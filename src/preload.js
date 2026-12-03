@@ -22,6 +22,13 @@ const channels = [
   'tenants:emptyBin',
   'clip:copy',
   'tabs:open',
+  'reports:run',
+  'reports:cancel',
+  'reports:running',
+  'reports:list',
+  'reports:open',
+  'reports:save',
+  'reports:remove',
   'tabs:close',
   'tabs:closeAll',
   'tabs:select',
@@ -62,7 +69,7 @@ const channels = [
   'backups:restore',
 ];
 
-const events = ['tabs:changed', 'app:locked', 'ui:toast', 'ui:palette', 'ui:tenant-action', 'ui:find', 'tabs:found', 'app:update', 'app:update-progress', 'app:update-check', 'backups:changed'];
+const events = ['tabs:changed', 'app:locked', 'ui:toast', 'ui:palette', 'ui:tenant-action', 'ui:find', 'tabs:found', 'app:update', 'app:update-progress', 'app:update-check', 'backups:changed', 'report:progress'];
 
 const api = {};
 for (const ch of channels) api[ch] = call(ch);

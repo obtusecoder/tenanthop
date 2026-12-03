@@ -1,0 +1,563 @@
+'use strict';
+// Gathers everything the tenant report shows. Every part is collected on its own,
+// so if one part isn't available (no licence for it, no Exchange, a permission
+// missing) the rest of the report still works and that part says why.
+
+const { mapLimit } = require('./api');
+const { skuName, isFreeSku } = require('./skus');
+
+const MAX_MAILBOX_STATS = 2000;
+const MAX_GROUP_COUNTS = 600;
+const STALE_DAYS = 90;
+const DAY = 864e5;
+
+const GRAPH_METHODS = {
+  microsoftAuthenticatorAuthenticationMethod: 'Authenticator app',
+  phoneAuthenticationMethod: 'Phone',
+  fido2AuthenticationMethod: 'Passkey',
+  softwareOathAuthenticationMethod: 'Authenticator code',
+  hardwareOathAuthenticationMethod: 'Hardware token',
+  windowsHelloForBusinessAuthenticationMethod: 'Windows Hello',
+  temporaryAccessPassAuthenticationMethod: 'Temporary Access Pass',
+  platformCredentialAuthenticationMethod: 'Platform sign-in',
+  qrCodePinAuthenticationMethod: 'QR code',
+  emailAuthenticationMethod: 'Email (password reset only)',
+};
+const REG_METHODS = {
+  microsoftAuthenticatorPush: 'Authenticator app',
+  microsoftAuthenticatorPasswordless: 'Authenticator (passwordless)',
+  softwareOneTimePasscode: 'Authenticator code',
+  hardwareOneTimePasscode: 'Hardware token',
+  mobilePhone: 'Phone',
+  alternateMobilePhone: 'Phone',
+  officePhone: 'Office phone',
+  fido2: 'Passkey',
+  passKeyDeviceBound: 'Passkey',
+  passKeyDeviceBoundAuthenticator: 'Passkey (Authenticator)',
+  passKeyDeviceBoundWindowsHello: 'Passkey (Windows Hello)',
+  windowsHelloForBusiness: 'Windows Hello',
+  macOsSecureEnclaveKey: 'Platform sign-in',
+  temporaryAccessPass: 'Temporary Access Pass',
+  email: 'Email (password reset only)',
+  securityQuestion: 'Security questions (password reset only)',
+  appPassword: 'App password',
+};
+const NOT_MFA = new Set(['Email (password reset only)', 'Security questions (password reset only)', 'App password', 'Temporary Access Pass']);
+
+function uniq(list) {
+  return [...new Set(list.filter(Boolean))];
+}
+
+// Exchange returns dates as ISO text or "/Date(1700000000000)/".
+function toMs(v) {
+  if (v == null || v === '') return null;
+  if (typeof v === 'number') return v;
+  const m = /\/Date\((-?\d+)/.exec(String(v));
+  if (m) return Number(m[1]);
+  const t = Date.parse(v);
+  return Number.isFinite(t) && t > 0 ? t : null;
+}
+
+// "1.234 GB (1,325,000,000 bytes)" -> 1325000000
+function toBytes(v) {
+  if (v == null) return null;
+  if (typeof v === 'number') return v;
+  if (typeof v === 'object' && v.Value != null) return toBytes(v.Value);
+  const m = /\(([\d,]+) bytes\)/.exec(String(v));
+  if (m) return Number(m[1].replace(/,/g, ''));
+  const n = Number(v);
+  return Number.isFinite(n) ? n : null;
+}
+
+const asList = (v) => (Array.isArray(v) ? v : v == null || v === '' ? [] : [v]);
+
+function friendlyError(e) {
+  const status = e && e.status;
+  const code = (e && e.code) || '';
+  const msg = String((e && e.message) || '');
+  if (/premium|P1|P2|license|licence/i.test(msg) || code === 'Authentication_RequestFromNonPremiumTenantOrB2CTenant') {
+    return 'Needs a Microsoft Entra ID P1 or P2 licence in this tenant.';
+  }
+  if (status === 403 || code === 'Authorization_RequestDenied' || /forbidden|access is denied|denied/i.test(msg)) {
+    return 'The signed-in account is not allowed to read this.';
+  }
+  if (status === 0) return 'Could not reach Microsoft.';
+  if (/not.*(found|licensed|enabled)|no.*subscription|intune/i.test(msg) && status === 400) return 'Not set up in this tenant.';
+  return msg ? `Microsoft replied: ${msg.slice(0, 160)}` : `Microsoft replied with an error (${status || 'unknown'}).`;
+}
+
+/**
+ * @param {{graph, exchange}} clients  exchange may be null (no Exchange sign-in)
+ * @param {{onProgress?, now?, exchangeError?}} opts
+ */
+async function collect({ graph, exchange }, { onProgress = () => {}, now = Date.now(), exchangeError = null } = {}) {
+  const data = {
+    generatedAt: now,
+    org: null,
+    domains: [],
+    users: [],
+    licences: [],
+    roles: [],
+    groups: [],
+    devices: [],
+    managedDevices: [],
+    security: { securityDefaults: null, caPolicies: null },
+    mailboxes: [],
+    contacts: [],
+    mailUsers: [],
+    mobileDevices: [],
+    transportRules: [],
+    inboundConnectors: [],
+    outboundConnectors: [],
+    dkim: [],
+    mailSettings: null,
+    recentMail: [],
+    notes: {}, // section -> why it is missing or partial
+  };
+  const steps = [];
+  const step = (key, label, fn) => steps.push({ key, label, fn });
+  const note = (key, text) => {
+    if (!data.notes[key]) data.notes[key] = text;
+  };
+
+  // ---------------------------------------------------------- Microsoft Graph
+  step('org', 'Company details', async () => {
+    const org = await graph.get('organization');
+    const o = (org.value || [])[0] || {};
+    data.org = {
+      id: o.id || '',
+      name: o.displayName || '',
+      created: toMs(o.createdDateTime),
+      country: o.countryLetterCode || '',
+      address: [o.street, o.city, o.postalCode, o.state].filter(Boolean).join(', '),
+      phone: (o.businessPhones || [])[0] || '',
+      techContacts: o.technicalNotificationMails || [],
+      dirSync: !!o.onPremisesSyncEnabled,
+      lastDirSync: toMs(o.onPremisesLastSyncDateTime),
+    };
+    data.domains = (await graph.all('domains')).map((d) => ({
+      name: d.id,
+      isDefault: !!d.isDefault,
+      isInitial: !!d.isInitial,
+      verified: !!d.isVerified,
+      type: d.authenticationType || '',
+      services: d.supportedServices || [],
+    }));
+  });
+
+  const skuById = new Map();
+  step('licences', 'Licences', async () => {
+    const skus = await graph.all('subscribedSkus');
+    for (const s of skus) {
+      skuById.set(s.skuId, s.skuPartNumber);
+      const total = (s.prepaidUnits && s.prepaidUnits.enabled) || 0;
+      const warning = (s.prepaidUnits && s.prepaidUnits.warning) || 0;
+      const suspended = (s.prepaidUnits && s.prepaidUnits.suspended) || 0;
+      if (s.appliesTo && s.appliesTo !== 'User' && !total && !s.consumedUnits) continue;
+      data.licences.push({
+        code: s.skuPartNumber,
+        name: skuName(s.skuPartNumber),
+        total,
+        used: s.consumedUnits || 0,
+        warning,
+        suspended,
+        free: isFreeSku(s.skuPartNumber),
+        status: s.capabilityStatus || '',
+      });
+    }
+    data.licences.sort((a, b) => Number(a.free) - Number(b.free) || b.total - a.total);
+  });
+
+  step('users', 'Users', async () => {
+    const users = await graph.all(
+      'users?$top=999&$select=id,displayName,userPrincipalName,mail,accountEnabled,assignedLicenses,lastPasswordChangeDateTime,createdDateTime,userType,jobTitle,department,onPremisesSyncEnabled'
+    );
+    data.users = users.map((u) => ({
+      id: u.id,
+      name: u.displayName || u.userPrincipalName,
+      upn: u.userPrincipalName || '',
+      mail: u.mail || '',
+      enabled: u.accountEnabled !== false,
+      guest: u.userType === 'Guest',
+      synced: !!u.onPremisesSyncEnabled,
+      jobTitle: u.jobTitle || '',
+      department: u.department || '',
+      created: toMs(u.createdDateTime),
+      passwordChanged: toMs(u.lastPasswordChangeDateTime),
+      licences: (u.assignedLicenses || []).map((l) => skuName(skuById.get(l.skuId) || l.skuId)),
+      lastSignIn: undefined, // filled in below if the tenant allows it
+      mfa: null,
+    }));
+    data.users.sort((a, b) => a.name.localeCompare(b.name));
+  });
+
+  const userById = () => new Map(data.users.map((u) => [u.id, u]));
+
+  step('signins', 'Last sign-ins', async () => {
+    const rows = await graph.all('users?$top=999&$select=id,signInActivity');
+    const map = userById();
+    for (const r of rows) {
+      const u = map.get(r.id);
+      if (!u) continue;
+      const a = r.signInActivity || {};
+      const times = [a.lastSignInDateTime, a.lastNonInteractiveSignInDateTime, a.lastSuccessfulSignInDateTime].map(toMs).filter(Boolean);
+      u.lastSignIn = times.length ? Math.max(...times) : null;
+    }
+  });
+
+  step('roles', 'Admin roles', async () => {
+    const roles = await graph.all('directoryRoles?$expand=members');
+    data.roles = roles
+      .map((r) => ({
+        name: r.displayName,
+        members: (r.members || []).map((m) => ({
+          id: m.id,
+          name: m.displayName || m.userPrincipalName || m.appDisplayName || m.id,
+          upn: m.userPrincipalName || '',
+          kind: /servicePrincipal/i.test(m['@odata.type'] || '') ? 'app' : /group/i.test(m['@odata.type'] || '') ? 'group' : 'user',
+        })),
+      }))
+      .filter((r) => r.members.length)
+      .sort((a, b) => (a.name === 'Global Administrator' ? -1 : b.name === 'Global Administrator' ? 1 : a.name.localeCompare(b.name)));
+  });
+
+  step('mfa', 'Sign-in methods', async () => {
+    const map = userById();
+    let viaReport = false;
+    try {
+      const rows = await graph.all('reports/authenticationMethods/userRegistrationDetails');
+      for (const r of rows) {
+        const u = map.get(r.id);
+        if (!u) continue;
+        const methods = uniq((r.methodsRegistered || []).map((m) => REG_METHODS[m] || m));
+        u.mfa = { registered: !!(r.isMfaRegistered || r.isMfaCapable), methods };
+      }
+      viaReport = true;
+    } catch {
+      note('mfa', 'Sign-in methods are shown for admins only. Seeing them for everyone needs a Microsoft Entra ID P1 licence.');
+    }
+    if (viaReport) return;
+    // Without P1: ask for each admin's methods individually.
+    const adminIds = uniq(data.roles.flatMap((r) => r.members.filter((m) => m.kind === 'user').map((m) => m.id)));
+    let failed = 0;
+    await mapLimit(adminIds, 5, async (id) => {
+      const u = map.get(id);
+      if (!u) return;
+      try {
+        const list = await graph.all(`users/${encodeURIComponent(id)}/authentication/methods`);
+        const methods = uniq(list.map((m) => GRAPH_METHODS[String(m['@odata.type'] || '').split('.').pop()]));
+        u.mfa = { registered: methods.some((m) => !NOT_MFA.has(m)), methods };
+      } catch {
+        failed++;
+      }
+    });
+    if (failed && failed === adminIds.length) throw new Error('Could not read sign-in methods.');
+  });
+
+  step('groups', 'Groups', async () => {
+    const groups = await graph.all('groups?$top=999&$select=id,displayName,groupTypes,mailEnabled,securityEnabled,mail,createdDateTime,membershipRule,visibility,onPremisesSyncEnabled');
+    data.groups = groups.map((g) => {
+      const unified = (g.groupTypes || []).includes('Unified');
+      const type = unified ? 'Microsoft 365' : g.mailEnabled && g.securityEnabled ? 'Mail-enabled security' : g.mailEnabled ? 'Distribution list' : 'Security';
+      return {
+        id: g.id,
+        name: g.displayName || '',
+        type,
+        mail: g.mail || '',
+        dynamic: (g.groupTypes || []).includes('DynamicMembership'),
+        synced: !!g.onPremisesSyncEnabled,
+        visibility: g.visibility || '',
+        created: toMs(g.createdDateTime),
+        members: null,
+      };
+    });
+    data.groups.sort((a, b) => a.name.localeCompare(b.name));
+    const some = data.groups.slice(0, MAX_GROUP_COUNTS);
+    await mapLimit(some, 6, async (g) => {
+      try {
+        const r = await graph.get(`groups/${encodeURIComponent(g.id)}/members/$count`);
+        const n = Number(r.text != null ? r.text : r);
+        g.members = Number.isFinite(n) ? n : null;
+      } catch {
+        /* count stays blank */
+      }
+    });
+    if (data.groups.length > MAX_GROUP_COUNTS) note('groups', `Member counts are shown for the first ${MAX_GROUP_COUNTS} groups.`);
+  });
+
+  step('devices', 'Devices', async () => {
+    const list = await graph.all('devices?$top=999&$select=displayName,operatingSystem,operatingSystemVersion,trustType,isCompliant,isManaged,approximateLastSignInDateTime,accountEnabled,registrationDateTime');
+    data.devices = list
+      .map((d) => ({
+        name: d.displayName || '',
+        os: d.operatingSystem || '',
+        osVersion: d.operatingSystemVersion || '',
+        join: { AzureAd: 'Entra joined', ServerAd: 'Hybrid joined', Workplace: 'Registered' }[d.trustType] || d.trustType || '',
+        compliant: d.isCompliant == null ? null : !!d.isCompliant,
+        managed: !!d.isManaged,
+        enabled: d.accountEnabled !== false,
+        lastSeen: toMs(d.approximateLastSignInDateTime),
+        registered: toMs(d.registrationDateTime),
+      }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  });
+
+  step('intune', 'Intune devices', async () => {
+    const list = await graph.all('deviceManagement/managedDevices?$top=999&$select=deviceName,userPrincipalName,operatingSystem,osVersion,complianceState,lastSyncDateTime,model,manufacturer,serialNumber');
+    data.managedDevices = list
+      .map((d) => ({
+        name: d.deviceName || '',
+        user: d.userPrincipalName || '',
+        os: d.operatingSystem || '',
+        osVersion: d.osVersion || '',
+        compliance: d.complianceState || '',
+        lastSync: toMs(d.lastSyncDateTime),
+        model: [d.manufacturer, d.model].filter(Boolean).join(' '),
+        serial: d.serialNumber || '',
+      }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  });
+
+  step('security', 'Security settings', async () => {
+    const sd = await graph.get('policies/identitySecurityDefaultsEnforcementPolicy');
+    data.security.securityDefaults = sd.isEnabled == null ? null : !!sd.isEnabled;
+    try {
+      const ca = await graph.all('identity/conditionalAccess/policies');
+      data.security.caPolicies = ca.map((p) => ({
+        name: p.displayName || '',
+        state: { enabled: 'On', disabled: 'Off', enabledForReportingButNotEnforced: 'Report only' }[p.state] || p.state || '',
+        modified: toMs(p.modifiedDateTime || p.createdDateTime),
+      }));
+    } catch (e) {
+      data.security.caPolicies = null;
+      note('ca', friendlyError(e));
+    }
+  });
+
+  // ---------------------------------------------------------- Exchange Online
+  if (exchange) {
+    step('mailboxes', 'Mailboxes', async () => {
+      const list = await exchange.run(
+        'Get-Mailbox',
+        { ResultSize: 'Unlimited' },
+        'DisplayName,UserPrincipalName,PrimarySmtpAddress,RecipientTypeDetails,ForwardingSmtpAddress,ForwardingAddress,DeliverToMailboxAndForward,HiddenFromAddressListsEnabled,LitigationHoldEnabled,ArchiveStatus,ProhibitSendReceiveQuota,WhenCreated,ExternalDirectoryObjectId,EmailAddresses'
+      );
+      const TYPES = { UserMailbox: 'User', SharedMailbox: 'Shared', RoomMailbox: 'Room', EquipmentMailbox: 'Equipment', SchedulingMailbox: 'Scheduling', DiscoveryMailbox: 'Discovery' };
+      data.mailboxes = list
+        .filter((m) => m.RecipientTypeDetails !== 'DiscoveryMailbox')
+        .map((m) => ({
+          name: m.DisplayName || '',
+          address: m.PrimarySmtpAddress || m.UserPrincipalName || '',
+          upn: m.UserPrincipalName || '',
+          type: TYPES[m.RecipientTypeDetails] || m.RecipientTypeDetails || '',
+          forwardTo: String(m.ForwardingSmtpAddress || '').replace(/^smtp:/i, '') || (m.ForwardingAddress ? String(m.ForwardingAddress) : ''),
+          keepCopy: !!m.DeliverToMailboxAndForward,
+          hidden: !!m.HiddenFromAddressListsEnabled,
+          litigationHold: !!m.LitigationHoldEnabled,
+          archive: String(m.ArchiveStatus || '').toLowerCase() === 'active',
+          quota: String(m.ProhibitSendReceiveQuota || '').replace(/\s*\(.*\)$/, ''),
+          aliases: asList(m.EmailAddresses)
+            .map(String)
+            .filter((a) => /^smtp:/.test(a)) // lower-case smtp: = extra addresses
+            .map((a) => a.slice(5)),
+          created: toMs(m.WhenCreated),
+          size: null,
+          items: null,
+          lastLogon: null,
+          protocols: null,
+          fullAccess: null,
+        }))
+        .sort((a, b) => a.type.localeCompare(b.type) || a.name.localeCompare(b.name));
+    });
+
+    step('mailboxSizes', 'Mailbox sizes', async () => {
+      const some = data.mailboxes.slice(0, MAX_MAILBOX_STATS);
+      let failed = 0;
+      await mapLimit(some, 6, async (m) => {
+        try {
+          const [s] = await exchange.run('Get-MailboxStatistics', { Identity: m.address }, 'TotalItemSize,ItemCount,LastLogonTime,LastUserActionTime');
+          if (!s) return;
+          m.size = toBytes(s.TotalItemSize);
+          m.items = s.ItemCount != null ? Number(s.ItemCount) : null;
+          m.lastLogon = toMs(s.LastUserActionTime) || toMs(s.LastLogonTime);
+        } catch {
+          failed++;
+        }
+      });
+      if (failed && failed === some.length) throw new Error('Mailbox sizes could not be read.');
+      if (failed) note('mailboxSizes', `Sizes could not be read for ${failed} mailbox${failed === 1 ? '' : 'es'}.`);
+      if (data.mailboxes.length > MAX_MAILBOX_STATS) note('mailboxSizes', `Sizes are shown for the first ${MAX_MAILBOX_STATS} mailboxes.`);
+    });
+
+    step('protocols', 'Mail apps and protocols', async () => {
+      const list = await exchange.run('Get-CASMailbox', { ResultSize: 'Unlimited' }, 'PrimarySmtpAddress,PopEnabled,ImapEnabled,ActiveSyncEnabled,OWAEnabled,MAPIEnabled,SmtpClientAuthenticationDisabled');
+      const by = new Map(list.map((c) => [String(c.PrimarySmtpAddress || '').toLowerCase(), c]));
+      for (const m of data.mailboxes) {
+        const c = by.get(m.address.toLowerCase());
+        if (!c) continue;
+        m.protocols = {
+          outlook: c.MAPIEnabled !== false,
+          web: c.OWAEnabled !== false,
+          mobile: c.ActiveSyncEnabled !== false,
+          pop: !!c.PopEnabled,
+          imap: !!c.ImapEnabled,
+          smtpAuth: c.SmtpClientAuthenticationDisabled == null ? null : !c.SmtpClientAuthenticationDisabled,
+        };
+      }
+    });
+
+    step('permissions', 'Shared mailbox access', async () => {
+      const shared = data.mailboxes.filter((m) => m.type === 'Shared');
+      await mapLimit(shared, 5, async (m) => {
+        try {
+          const perms = await exchange.run('Get-MailboxPermission', { Identity: m.address });
+          m.fullAccess = uniq(
+            perms
+              .filter((p) => !p.IsInherited && !p.Deny && asList(p.AccessRights).join(',').includes('FullAccess'))
+              .map((p) => String(p.User || ''))
+              .filter((u) => u && !/^NT AUTHORITY\\|^S-1-5-/i.test(u))
+          );
+        } catch {
+          /* left blank */
+        }
+      });
+    });
+
+    step('contacts', 'Contacts', async () => {
+      const c = await exchange.run('Get-MailContact', { ResultSize: 'Unlimited' }, 'DisplayName,ExternalEmailAddress,HiddenFromAddressListsEnabled');
+      data.contacts = c.map((x) => ({ name: x.DisplayName || '', address: String(x.ExternalEmailAddress || '').replace(/^smtp:/i, ''), hidden: !!x.HiddenFromAddressListsEnabled })).sort((a, b) => a.name.localeCompare(b.name));
+      const u = await exchange.run('Get-MailUser', { ResultSize: 'Unlimited' }, 'DisplayName,ExternalEmailAddress,UserPrincipalName,RecipientTypeDetails');
+      data.mailUsers = u
+        .filter((x) => x.RecipientTypeDetails !== 'GuestMailUser')
+        .map((x) => ({ name: x.DisplayName || '', address: String(x.ExternalEmailAddress || '').replace(/^smtp:/i, ''), upn: x.UserPrincipalName || '' }))
+        .sort((a, b) => a.name.localeCompare(b.name));
+    });
+
+    step('mobile', 'Phones and tablets', async () => {
+      const list = await exchange.run('Get-MobileDevice', { ResultSize: 'Unlimited' }, 'FriendlyName,DeviceModel,DeviceOS,UserDisplayName,FirstSyncTime,DeviceAccessState,ClientType');
+      data.mobileDevices = list
+        .map((d) => ({
+          name: d.FriendlyName || d.DeviceModel || '',
+          model: d.DeviceModel || '',
+          os: d.DeviceOS || '',
+          user: String(d.UserDisplayName || '').split('/').pop().split('\\').pop(),
+          firstSync: toMs(d.FirstSyncTime),
+          access: d.DeviceAccessState || '',
+          app: d.ClientType || '',
+        }))
+        .sort((a, b) => a.user.localeCompare(b.user));
+    });
+
+    step('mailflow', 'Mail flow settings', async () => {
+      const rules = await exchange.run('Get-TransportRule', {}, 'Name,State,Priority,Mode,Description,WhenChanged');
+      data.transportRules = rules
+        .map((r) => ({ name: r.Name || '', on: String(r.State) === 'Enabled', priority: Number(r.Priority) || 0, mode: r.Mode || '', description: String(r.Description || '').trim(), changed: toMs(r.WhenChanged) }))
+        .sort((a, b) => a.priority - b.priority);
+      const inbound = await exchange.run('Get-InboundConnector', {}, 'Name,Enabled,ConnectorType,SenderDomains,SenderIPAddresses,RequireTls');
+      data.inboundConnectors = inbound.map((c) => ({ name: c.Name || '', on: c.Enabled !== false, type: c.ConnectorType || '', from: [...asList(c.SenderDomains), ...asList(c.SenderIPAddresses)].map(String).join(', '), tls: !!c.RequireTls }));
+      const outbound = await exchange.run('Get-OutboundConnector', {}, 'Name,Enabled,ConnectorType,RecipientDomains,SmartHosts,TlsSettings');
+      data.outboundConnectors = outbound.map((c) => ({ name: c.Name || '', on: c.Enabled !== false, type: c.ConnectorType || '', to: asList(c.RecipientDomains).map(String).join(', '), via: asList(c.SmartHosts).map(String).join(', '), tls: c.TlsSettings || '' }));
+    });
+
+    step('dkim', 'DKIM signing', async () => {
+      const list = await exchange.run('Get-DkimSigningConfig', {}, 'Domain,Enabled,Status');
+      data.dkim = list.map((d) => ({ domain: d.Domain || '', on: !!d.Enabled, status: d.Status || '' })).sort((a, b) => a.domain.localeCompare(b.domain));
+    });
+
+    step('mailSettings', 'Exchange settings', async () => {
+      const [org] = await exchange.run('Get-OrganizationConfig', {}, 'AuditDisabled,OAuth2ClientProfileEnabled,IsDehydrated');
+      const [transport] = await exchange.run('Get-TransportConfig', {}, 'SmtpClientAuthenticationDisabled');
+      data.mailSettings = {
+        auditOn: org ? !org.AuditDisabled : null,
+        modernAuth: org && org.OAuth2ClientProfileEnabled != null ? !!org.OAuth2ClientProfileEnabled : null,
+        smtpAuthOff: transport && transport.SmtpClientAuthenticationDisabled != null ? !!transport.SmtpClientAuthenticationDisabled : null,
+      };
+    });
+
+    step('recentMail', 'Recent mail', async () => {
+      const end = new Date(now);
+      const start = new Date(now - DAY);
+      let list;
+      try {
+        list = await exchange.run('Get-MessageTraceV2', { StartDate: start.toISOString(), EndDate: end.toISOString(), ResultSize: 1000 });
+      } catch {
+        list = await exchange.run('Get-MessageTrace', { StartDate: start.toISOString(), EndDate: end.toISOString(), PageSize: 1000 });
+      }
+      data.recentMail = list
+        .map((m) => ({ when: toMs(m.Received), from: m.SenderAddress || '', to: m.RecipientAddress || '', subject: m.Subject || '', status: m.Status || '', size: Number(m.Size) || null }))
+        .sort((a, b) => (b.when || 0) - (a.when || 0))
+        .slice(0, 1000);
+      if (list.length >= 1000) note('recentMail', 'Showing the newest 1,000 messages from the last 24 hours.');
+    });
+  } else {
+    note('exchange', exchangeError || 'Exchange Online could not be reached, so mailboxes and mail settings are not included.');
+  }
+
+  // ---------------------------------------------------------- run
+  for (let i = 0; i < steps.length; i++) {
+    const s = steps[i];
+    onProgress({ step: s.label, done: i, total: steps.length });
+    try {
+      await s.fn();
+    } catch (e) {
+      note(s.key, friendlyError(e));
+    }
+  }
+  onProgress({ step: 'Building the report', done: steps.length, total: steps.length });
+  data.checks = findings(data, now);
+  return data;
+}
+
+// Things worth a look, worst first. Only facts the report itself shows.
+function findings(d, now = Date.now()) {
+  const out = [];
+  const add = (level, text, tab) => out.push({ level, text, tab });
+  const ga = d.roles.find((r) => r.name === 'Global Administrator');
+  const gaUsers = ga ? ga.members.filter((m) => m.kind === 'user') : [];
+  const userById = new Map(d.users.map((u) => [u.id, u]));
+
+  const adminIds = new Set(d.roles.flatMap((r) => r.members.filter((m) => m.kind === 'user').map((m) => m.id)));
+  const noMfa = [...adminIds].map((id) => userById.get(id)).filter((u) => u && u.enabled && u.mfa && !u.mfa.registered);
+  if (noMfa.length) add('bad', `${noMfa.length} admin${noMfa.length === 1 ? ' has' : 's have'} no MFA method set up: ${noMfa.map((u) => u.name).join(', ')}.`, 'admins');
+
+  const caOn = d.security.caPolicies ? d.security.caPolicies.filter((p) => p.state === 'On').length : 0;
+  if (d.security.securityDefaults === false && !caOn) add('bad', 'Security defaults are off and no Conditional Access policy is on, so nothing in the tenant requires MFA.', 'overview');
+
+  if (gaUsers.length > 4) add('warn', `${gaUsers.length} accounts are Global Administrators. Microsoft recommends fewer than 5.`, 'admins');
+  if (gaUsers.length === 1) add('info', 'Only one account is a Global Administrator. A second (break-glass) account avoids being locked out.', 'admins');
+
+  const blockedLicensed = d.users.filter((u) => !u.enabled && u.licences.length);
+  if (blockedLicensed.length) add('warn', `${blockedLicensed.length} blocked account${blockedLicensed.length === 1 ? ' still has' : 's still have'} a licence.`, 'users');
+
+  const spare = d.licences.filter((l) => !l.free && l.total - l.used > 0);
+  if (spare.length) add('info', `Unassigned paid licences: ${spare.map((l) => `${l.total - l.used} × ${l.name}`).join(', ')}.`, 'licences');
+  const over = d.licences.filter((l) => l.used > l.total && l.total > 0);
+  if (over.length) add('warn', `More licences assigned than owned: ${over.map((l) => l.name).join(', ')}.`, 'licences');
+  const expiring = d.licences.filter((l) => l.warning > 0 || /warning|suspended/i.test(l.status));
+  if (expiring.length) add('warn', `Licences expiring or suspended: ${expiring.map((l) => l.name).join(', ')}.`, 'licences');
+
+  const forwarding = d.mailboxes.filter((m) => m.forwardTo);
+  if (forwarding.length) add('warn', `${forwarding.length} mailbox${forwarding.length === 1 ? ' forwards' : 'es forward'} mail: ${forwarding.map((m) => `${m.name} → ${m.forwardTo}`).join(', ')}.`, 'mailboxes');
+
+  if (d.mailSettings && d.mailSettings.smtpAuthOff === false) add('info', 'SMTP AUTH is allowed for the whole organisation. Turn it off unless a printer or app needs it.', 'mail');
+  if (d.mailSettings && d.mailSettings.auditOn === false) add('warn', 'Mailbox auditing is turned off.', 'mail');
+
+  const mailDomains = new Set(d.domains.filter((x) => x.verified && x.services.includes('Email') && !x.isInitial).map((x) => x.name.toLowerCase()));
+  const dkimOff = d.dkim.filter((x) => !x.on && mailDomains.has(x.domain.toLowerCase()));
+  if (dkimOff.length) add('warn', `DKIM signing is off for ${dkimOff.map((x) => x.domain).join(', ')}.`, 'mail');
+
+  if (d.users.some((u) => u.lastSignIn !== undefined)) {
+    const stale = d.users.filter((u) => u.enabled && !u.guest && u.licences.length && u.lastSignIn !== undefined && (!u.lastSignIn || now - u.lastSignIn > STALE_DAYS * DAY));
+    if (stale.length) add('info', `${stale.length} licensed account${stale.length === 1 ? " hasn't" : "s haven't"} signed in for ${STALE_DAYS} days.`, 'users');
+  }
+
+  const full = d.mailboxes.filter((m) => m.size && /GB/.test(m.quota) && m.size > 0.9 * parseFloat(m.quota) * 1024 ** 3);
+  if (full.length) add('warn', `${full.length} mailbox${full.length === 1 ? ' is' : 'es are'} over 90% full: ${full.map((m) => m.name).join(', ')}.`, 'mailboxes');
+
+  if (d.org && d.org.dirSync && d.org.lastDirSync && now - d.org.lastDirSync > DAY) add('warn', "Directory sync from the on-premises server hasn't run in over a day.", 'overview');
+
+  const rank = { bad: 0, warn: 1, info: 2 };
+  return out.sort((a, b) => rank[a.level] - rank[b.level]);
+}
+
+module.exports = { collect, findings, toMs, toBytes, friendlyError };

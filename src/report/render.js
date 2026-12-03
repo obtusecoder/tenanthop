@@ -1,0 +1,497 @@
+'use strict';
+// Turns collected tenant data into one self-contained HTML page: no web fonts,
+// no outside files, so a saved copy opens the same anywhere, offline.
+
+const DAY = 864e5;
+
+function esc(s) {
+  return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+}
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const pad = (n) => String(n).padStart(2, '0');
+function date(ms) {
+  if (!ms) return '';
+  const d = new Date(ms);
+  return `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}`;
+}
+function dateTime(ms) {
+  if (!ms) return '';
+  const d = new Date(ms);
+  return `${date(ms)} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+function size(bytes) {
+  if (bytes == null) return '';
+  if (bytes >= 1024 ** 3) return `${(bytes / 1024 ** 3).toFixed(bytes >= 10 * 1024 ** 3 ? 0 : 1)} GB`;
+  if (bytes >= 1024 ** 2) return `${Math.round(bytes / 1024 ** 2)} MB`;
+  return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+}
+const num = (n) => (n == null ? '' : Number(n).toLocaleString('en-GB'));
+const plural = (n, one, many = `${one}s`) => `${num(n)} ${n === 1 ? one : many}`;
+
+// A table cell: shown text plus the value it sorts by.
+const cell = (html, sort) => ({ html, sort: sort == null ? '' : sort });
+const text = (s) => cell(esc(s), String(s ?? '').toLowerCase());
+const when = (ms, withTime) => cell(ms ? `<span class="nw">${esc(withTime ? dateTime(ms) : date(ms))}</span>` : '<span class="dim">Never</span>', ms || 0);
+const maybeWhen = (ms) => cell(ms ? `<span class="nw">${esc(date(ms))}</span>` : '', ms || 0);
+const tag = (label, kind = '') => `<span class="tag ${kind}">${esc(label)}</span>`;
+
+/**
+ * cols: [{label, num?, wide?}], rows: [[cell...]]
+ * Tables sort by clicking a heading and filter with the box above them.
+ */
+function table(id, cols, rows, { empty = 'Nothing to show.', filter = true } = {}) {
+  if (!rows.length) return `<p class="empty">${esc(empty)}</p>`;
+  const head = cols.map((c, i) => `<th data-col="${i}" class="${c.num ? 'num' : ''}${c.wide ? ' wide' : ''}"><button type="button">${esc(c.label)}</button></th>`).join('');
+  const body = rows
+    .map((r) => `<tr>${r.map((c, i) => `<td class="${cols[i].num ? 'num' : ''}" data-v="${esc(c.sort)}">${c.html}</td>`).join('')}</tr>`)
+    .join('');
+  const tools = filter && rows.length > 8 ? `<div class="tools"><input type="search" placeholder="Filter" data-filter="${id}" aria-label="Filter this table"><span class="count" data-count="${id}">${num(rows.length)}</span></div>` : '';
+  return `${tools}<div class="tw"><table id="${id}"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`;
+}
+
+function note(d, ...keys) {
+  return keys
+    .map((k) => d.notes[k])
+    .filter(Boolean)
+    .map((n) => `<p class="note">${esc(n)}</p>`)
+    .join('');
+}
+
+function facts(list) {
+  return `<dl class="facts">${list
+    .filter(([, v]) => v !== '' && v != null)
+    .map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${v}</dd></div>`)
+    .join('')}</dl>`;
+}
+
+function bar(used, total) {
+  if (!total) return '';
+  const pct = Math.min(100, Math.round((used / total) * 100));
+  return `<span class="bar${used > total ? ' over' : pct >= 100 ? ' full' : ''}"><i style="width:${pct}%"></i></span>`;
+}
+
+function mfaCell(u) {
+  if (!u || !u.mfa) return cell('<span class="dim">Unknown</span>', 'zz');
+  if (!u.mfa.registered) return cell(tag('None set up', 'bad'), '0');
+  const list = u.mfa.methods.filter((m) => !/password reset only|App password/.test(m));
+  return cell(esc(list.join(', ')), `1${list.join(',')}`);
+}
+
+// ------------------------------------------------------------------ sections
+
+function overview(d, meta) {
+  const users = d.users.filter((u) => !u.guest);
+  const licensed = users.filter((u) => u.licences.length).length;
+  const guests = d.users.length - users.length;
+  const blocked = users.filter((u) => !u.enabled).length;
+  const byType = (t) => d.mailboxes.filter((m) => m.type === t).length;
+  const ga = d.roles.find((r) => r.name === 'Global Administrator');
+  const o = d.org || {};
+  const domains = d.domains
+    .filter((x) => x.verified)
+    .sort((a, b) => Number(b.isDefault) - Number(a.isDefault) || Number(a.isInitial) - Number(b.isInitial) || a.name.localeCompare(b.name))
+    .map((x) => `${esc(x.name)}${x.isDefault ? ' <span class="dim">(default)</span>' : ''}${x.type === 'Federated' ? ' <span class="dim">(federated)</span>' : ''}`)
+    .join('<br>');
+  const caOn = d.security.caPolicies ? d.security.caPolicies.filter((p) => p.state === 'On').length : null;
+
+  const figures = [
+    ['Users', num(users.length), `${num(licensed)} licensed${blocked ? `, ${num(blocked)} blocked` : ''}`, 'users'],
+    ['Guests', num(guests), '', 'users'],
+    ['Admins', num(new Set(d.roles.flatMap((r) => r.members.filter((m) => m.kind === 'user').map((m) => m.id))).size), ga ? `${ga.members.length} Global` : '', 'admins'],
+    ['Mailboxes', d.notes.mailboxes || d.notes.exchange ? '—' : num(d.mailboxes.length), d.mailboxes.length ? `${byType('User')} user, ${byType('Shared')} shared` : '', 'mailboxes'],
+    ['Groups', num(d.groups.length), '', 'groups'],
+    ['Devices', num(d.devices.length), d.managedDevices.length ? `${num(d.managedDevices.length)} in Intune` : '', 'devices'],
+  ];
+
+  const checks = d.checks.length
+    ? `<ul class="checks">${d.checks.map((c) => `<li class="${c.level}"><a href="#${c.tab}">${esc(c.text)}</a></li>`).join('')}</ul>`
+    : '<p class="empty">Nothing stood out.</p>';
+
+  const lic = d.licences.filter((l) => !l.free);
+  return `
+    <div class="figures">${figures.map(([k, v, sub, t]) => `<a class="fig" href="#${t}"><b>${v}</b><span>${esc(k)}</span>${sub ? `<em>${esc(sub)}</em>` : ''}</a>`).join('')}</div>
+    <div class="cols">
+      <section><h2>Things to check</h2>${checks}</section>
+      <section><h2>Company</h2>${note(d, 'org')}${facts([
+        ['Name', esc(o.name || meta.tenantName)],
+        ['Tenant ID', o.id ? `<span class="mono">${esc(o.id)}</span>` : ''],
+        ['Domains', domains],
+        ['Created', esc(date(o.created))],
+        ['Country', esc(o.country)],
+        ['Address', esc(o.address)],
+        ['Technical contacts', esc((o.techContacts || []).join(', '))],
+        ['Directory sync', o.dirSync ? `On${o.lastDirSync ? `, last ran ${esc(dateTime(o.lastDirSync))}` : ''}` : 'Off (cloud only)'],
+        ['Security defaults', d.security.securityDefaults == null ? '' : d.security.securityDefaults ? 'On' : 'Off'],
+        ['Conditional Access', caOn == null ? `<span class="dim">${esc(d.notes.ca || 'Not available')}</span>` : `${plural(caOn, 'policy', 'policies')} on${d.security.caPolicies.length > caOn ? `, ${d.security.caPolicies.length - caOn} off or report-only` : ''}`],
+      ])}</section>
+    </div>
+    ${lic.length ? `<section><h2>Paid licences</h2>${licenceTable(lic, 'ov-lic', false)}</section>` : ''}
+    ${
+      d.security.caPolicies && d.security.caPolicies.length
+        ? `<section><h2>Conditional Access policies</h2>${table('ca', [{ label: 'Policy', wide: true }, { label: 'State' }, { label: 'Changed' }], d.security.caPolicies.map((p) => [text(p.name), cell(p.state === 'On' ? tag('On', 'good') : p.state === 'Off' ? tag('Off') : tag(p.state, 'warn'), p.state), maybeWhen(p.modified)]), { filter: false })}</section>`
+        : ''
+    }`;
+}
+
+function licenceTable(list, id, filter = true) {
+  return table(
+    id,
+    [{ label: 'Licence', wide: true }, { label: 'Assigned', num: true }, { label: 'Owned', num: true }, { label: '' }, { label: 'Spare', num: true }, { label: 'Status' }],
+    list.map((l) => [
+      cell(`${esc(l.name)}${l.name !== l.code ? `<span class="sub">${esc(l.code)}</span>` : ''}`, l.name.toLowerCase()),
+      cell(num(l.used), l.used),
+      cell(num(l.total), l.total),
+      cell(bar(l.used, l.total), l.total ? l.used / l.total : 0),
+      cell(l.total - l.used > 0 && !l.free ? `<b>${num(l.total - l.used)}</b>` : num(Math.max(0, l.total - l.used)), l.total - l.used),
+      cell(l.warning ? tag(`${l.warning} expiring`, 'warn') : l.suspended ? tag(`${l.suspended} suspended`, 'bad') : /Enabled/i.test(l.status) || !l.status ? '' : tag(l.status, 'warn'), l.status),
+    ]),
+    { filter }
+  );
+}
+
+function admins(d) {
+  const byId = new Map(d.users.map((u) => [u.id, u]));
+  if (!d.roles.length) return note(d, 'roles') || '<p class="empty">No admin roles found.</p>';
+  return (
+    note(d, 'roles', 'mfa') +
+    d.roles
+      .map(
+        (r, i) => `<section><h2>${esc(r.name)} <span class="dim">${r.members.length}</span></h2>${table(
+          `role${i}`,
+          [{ label: 'Name', wide: true }, { label: 'Username' }, { label: 'MFA methods' }, { label: 'Sign-in' }, { label: 'Password changed' }],
+          r.members.map((m) => {
+            const u = byId.get(m.id);
+            return [
+              cell(`${esc(m.name)}${m.kind === 'app' ? ' ' + tag('App') : m.kind === 'group' ? ' ' + tag('Group') : ''}`, m.name.toLowerCase()),
+              text(m.upn),
+              m.kind === 'user' ? mfaCell(u) : cell('', ''),
+              cell(u ? (u.enabled ? 'Allowed' : tag('Blocked', 'bad')) : '', u ? Number(u.enabled) : ''),
+              u ? maybeWhen(u.passwordChanged) : cell('', ''),
+            ];
+          }),
+          { filter: false }
+        )}</section>`
+      )
+      .join('')
+  );
+}
+
+function users(d, now) {
+  const hasSignIn = d.users.some((u) => u.lastSignIn !== undefined);
+  const hasMfa = d.users.some((u) => u.mfa && !u.guest && !isAdmin(d, u.id));
+  const cols = [{ label: 'Name', wide: true }, { label: 'Username' }, { label: 'Licences' }, { label: 'Sign-in' }];
+  if (hasMfa) cols.push({ label: 'MFA methods' });
+  if (hasSignIn) cols.push({ label: 'Last sign-in' });
+  cols.push({ label: 'Password changed' }, { label: 'Created' });
+  const rows = d.users.map((u) => {
+    const r = [
+      cell(`${esc(u.name)}${u.guest ? ' ' + tag('Guest') : ''}${u.synced ? ' ' + tag('Synced') : ''}${u.jobTitle ? `<span class="sub">${esc(u.jobTitle)}</span>` : ''}`, u.name.toLowerCase()),
+      text(u.upn),
+      cell(u.licences.length ? esc(u.licences.join(', ')) : '<span class="dim">None</span>', u.licences.join(',').toLowerCase() || '~'),
+      cell(u.enabled ? 'Allowed' : tag('Blocked', 'bad'), Number(u.enabled)),
+    ];
+    if (hasMfa) r.push(mfaCell(u));
+    if (hasSignIn) {
+      const stale = u.lastSignIn !== undefined && u.enabled && (!u.lastSignIn || now - u.lastSignIn > 90 * DAY);
+      r.push(cell(u.lastSignIn ? `<span class="nw${stale ? ' warn-t' : ''}">${esc(date(u.lastSignIn))}</span>` : '<span class="dim">Never</span>', u.lastSignIn || 0));
+    }
+    r.push(maybeWhen(u.passwordChanged), maybeWhen(u.created));
+    return r;
+  });
+  const n = (fn) => d.users.filter(fn).length;
+  return `${note(d, 'users', 'signins', 'mfa')}
+    <p class="lead">${plural(n((u) => !u.guest), 'member')}, ${plural(n((u) => u.guest), 'guest')}. ${num(n((u) => u.licences.length))} licensed, ${num(n((u) => !u.licences.length && !u.guest))} unlicensed, ${num(n((u) => !u.enabled))} blocked.</p>
+    ${table('users', cols, rows, { empty: 'No users found.' })}`;
+}
+
+function isAdmin(d, id) {
+  return d.roles.some((r) => r.members.some((m) => m.id === id));
+}
+
+function groups(d) {
+  const counts = {};
+  for (const g of d.groups) counts[g.type] = (counts[g.type] || 0) + 1;
+  return `${note(d, 'groups')}
+    <p class="lead">${Object.entries(counts).map(([k, v]) => `${num(v)} ${esc(k)}`).join(', ') || 'No groups.'}</p>
+    ${table(
+      'groups',
+      [{ label: 'Name', wide: true }, { label: 'Type' }, { label: 'Email' }, { label: 'Members', num: true }, { label: 'Created' }],
+      d.groups.map((g) => [
+        cell(`${esc(g.name)}${g.dynamic ? ' ' + tag('Dynamic') : ''}${g.synced ? ' ' + tag('Synced') : ''}`, g.name.toLowerCase()),
+        text(g.type),
+        text(g.mail),
+        cell(g.members == null ? '' : num(g.members), g.members ?? -1),
+        maybeWhen(g.created),
+      ]),
+      { empty: 'No groups found.' }
+    )}`;
+}
+
+function licences(d) {
+  return `${note(d, 'licences')}${licenceTable(d.licences, 'lic')}`;
+}
+
+function mailboxes(d) {
+  if (d.notes.exchange) return note(d, 'exchange');
+  if (d.notes.mailboxes) return note(d, 'mailboxes');
+  const legacy = (p) => {
+    if (!p) return cell('', '');
+    const on = [p.pop && 'POP', p.imap && 'IMAP', p.smtpAuth && 'SMTP AUTH'].filter(Boolean);
+    const off = [!p.outlook && 'Outlook', !p.web && 'Web', !p.mobile && 'Mobile'].filter(Boolean);
+    return cell([...on.map((x) => tag(x, 'warn')), ...off.map((x) => tag(`No ${x}`))].join(' '), on.join() + off.join());
+  };
+  const sizeCell = (m) => {
+    if (m.size == null) return cell('', -1);
+    const q = /GB/.test(m.quota) ? parseFloat(m.quota) * 1024 ** 3 : 0;
+    return cell(`${esc(size(m.size))}${q ? bar(m.size, q) : ''}`, m.size);
+  };
+  const section = (type, title, extra = []) => {
+    const list = d.mailboxes.filter((m) => m.type === type);
+    if (!list.length) return '';
+    const cols = [{ label: 'Name', wide: true }, { label: 'Address' }, { label: 'Size', num: true }, { label: 'Items', num: true }, { label: 'Last used' }, ...extra.map((e) => ({ label: e.label })), { label: 'Forwards to' }, { label: 'Notes' }];
+    return `<section><h2>${esc(title)} <span class="dim">${list.length}</span></h2>${table(
+      `mb-${type}`,
+      cols,
+      list.map((m) => [
+        cell(`${esc(m.name)}${m.aliases.length ? `<span class="sub">${esc(m.aliases.slice(0, 3).join(', '))}${m.aliases.length > 3 ? ` +${m.aliases.length - 3}` : ''}</span>` : ''}`, m.name.toLowerCase()),
+        text(m.address),
+        sizeCell(m),
+        cell(num(m.items), m.items ?? -1),
+        maybeWhen(m.lastLogon),
+        ...extra.map((e) => e.cell(m)),
+        cell(m.forwardTo ? `<span class="warn-t">${esc(m.forwardTo)}</span>${m.keepCopy ? '<span class="sub">keeps a copy</span>' : ''}` : '', m.forwardTo),
+        cell(
+          [m.archive && tag('Archive'), m.litigationHold && tag('Litigation hold'), m.hidden && tag('Hidden'), legacy(m.protocols).html].filter(Boolean).join(' '),
+          ''
+        ),
+      ])
+    )}</section>`;
+  };
+  return `${note(d, 'mailboxSizes', 'protocols')}
+    ${section('User', 'User mailboxes')}
+    ${section('Shared', 'Shared mailboxes', [{ label: 'Full access', cell: (m) => cell(m.fullAccess ? esc(m.fullAccess.join(', ')) || '<span class="dim">Nobody</span>' : '', (m.fullAccess || []).join()) }])}
+    ${section('Room', 'Room mailboxes')}
+    ${section('Equipment', 'Equipment mailboxes')}
+    ${section('Scheduling', 'Scheduling mailboxes')}`;
+}
+
+function contacts(d) {
+  if (d.notes.exchange) return note(d, 'exchange');
+  return `${note(d, 'contacts')}
+    <section><h2>Contacts <span class="dim">${d.contacts.length}</span></h2>${table('contacts', [{ label: 'Name', wide: true }, { label: 'Email' }, { label: '' }], d.contacts.map((c) => [text(c.name), text(c.address), cell(c.hidden ? tag('Hidden') : '', Number(c.hidden))]), { empty: 'No contacts.' })}</section>
+    <section><h2>Mail users <span class="dim">${d.mailUsers.length}</span></h2>${table('mailusers', [{ label: 'Name', wide: true }, { label: 'Email' }, { label: 'Username' }], d.mailUsers.map((c) => [text(c.name), text(c.address), text(c.upn)]), { empty: 'No mail users.' })}</section>`;
+}
+
+function devices(d, now) {
+  const stale = (ms) => ms && now - ms > 90 * DAY;
+  return `${note(d, 'devices')}
+    <section><h2>Devices in Entra ID <span class="dim">${d.devices.length}</span></h2>${table(
+      'dev',
+      [{ label: 'Name', wide: true }, { label: 'System' }, { label: 'Joined' }, { label: 'Compliant' }, { label: 'Last seen' }, { label: 'Registered' }],
+      d.devices.map((x) => [
+        cell(`${esc(x.name)}${x.enabled ? '' : ' ' + tag('Disabled')}`, x.name.toLowerCase()),
+        cell(`${esc(x.os)} <span class="dim">${esc(x.osVersion)}</span>`, `${x.os} ${x.osVersion}`.toLowerCase()),
+        text(x.join),
+        cell(x.compliant == null ? '' : x.compliant ? 'Yes' : tag('No', 'warn'), x.compliant == null ? '' : Number(x.compliant)),
+        cell(x.lastSeen ? `<span class="${stale(x.lastSeen) ? 'warn-t' : ''}">${esc(date(x.lastSeen))}</span>` : '', x.lastSeen || 0),
+        maybeWhen(x.registered),
+      ]),
+      { empty: 'No devices.' }
+    )}</section>
+    <section><h2>Managed by Intune <span class="dim">${d.managedDevices.length}</span></h2>${note(d, 'intune')}${
+      d.notes.intune
+        ? ''
+        : table(
+            'intune',
+            [{ label: 'Name', wide: true }, { label: 'User' }, { label: 'System' }, { label: 'Model' }, { label: 'Serial' }, { label: 'Compliance' }, { label: 'Last check-in' }],
+            d.managedDevices.map((x) => [
+              text(x.name),
+              text(x.user),
+              cell(`${esc(x.os)} <span class="dim">${esc(x.osVersion)}</span>`, x.os.toLowerCase()),
+              text(x.model),
+              cell(`<span class="mono">${esc(x.serial)}</span>`, x.serial),
+              cell(x.compliance === 'compliant' ? 'Compliant' : x.compliance ? tag(x.compliance.replace(/([A-Z])/g, ' $1').toLowerCase().replace(/^./, (c) => c.toUpperCase()), x.compliance === 'noncompliant' ? 'bad' : 'warn') : '', x.compliance),
+              cell(x.lastSync ? `<span class="${stale(x.lastSync) ? 'warn-t' : ''}">${esc(date(x.lastSync))}</span>` : '', x.lastSync || 0),
+            ]),
+            { empty: 'No devices are managed by Intune.' }
+          )
+    }</section>
+    ${
+      d.notes.exchange
+        ? ''
+        : `<section><h2>Phones and tablets using mail <span class="dim">${d.mobileDevices.length}</span></h2>${note(d, 'mobile')}${table(
+            'mobile',
+            [{ label: 'User', wide: true }, { label: 'Device' }, { label: 'System' }, { label: 'App' }, { label: 'Access' }, { label: 'First synced' }],
+            d.mobileDevices.map((x) => [text(x.user), cell(`${esc(x.name)}${x.model && x.model !== x.name ? `<span class="sub">${esc(x.model)}</span>` : ''}`, x.name.toLowerCase()), text(x.os), text(x.app), cell(x.access === 'Allowed' ? 'Allowed' : tag(x.access || 'Unknown', 'warn'), x.access), maybeWhen(x.firstSync)]),
+            { empty: 'No phones or tablets.' }
+          )}</section>`
+    }`;
+}
+
+function mail(d) {
+  if (d.notes.exchange) return note(d, 'exchange');
+  const s = d.mailSettings || {};
+  const onOff = (v, good) => (v == null ? '' : v === good ? (v ? 'On' : 'Off') : tag(v ? 'On' : 'Off', 'warn'));
+  return `${note(d, 'mailSettings', 'mailflow', 'dkim')}
+    <section><h2>Settings</h2>${facts([
+      ['Modern authentication', onOff(s.modernAuth, true)],
+      ['SMTP AUTH (organisation)', s.smtpAuthOff == null ? '' : s.smtpAuthOff ? 'Off' : tag('Allowed', 'warn')],
+      ['Mailbox auditing', onOff(s.auditOn, true)],
+    ])}</section>
+    <section><h2>DKIM signing</h2>${table('dkim', [{ label: 'Domain', wide: true }, { label: 'Signing' }, { label: 'Status' }], d.dkim.map((x) => [text(x.domain), cell(x.on ? tag('On', 'good') : tag('Off', 'warn'), Number(x.on)), text(x.status)]), { filter: false, empty: 'No DKIM settings found.' })}</section>
+    <section><h2>Mail flow rules <span class="dim">${d.transportRules.length}</span></h2>${table(
+      'rules',
+      [{ label: 'Order' }, { label: 'Rule', wide: true }, { label: 'State' }, { label: 'Changed' }],
+      d.transportRules.map((r) => [cell(num(r.priority + 1), r.priority), cell(`${esc(r.name)}${r.description ? `<span class="sub pre">${esc(r.description)}</span>` : ''}`, r.name.toLowerCase()), cell(r.on ? (r.mode && r.mode !== 'Enforce' ? tag('Testing', 'warn') : 'On') : tag('Off'), Number(r.on)), maybeWhen(r.changed)]),
+      { empty: 'No mail flow rules.' }
+    )}</section>
+    <section><h2>Connectors</h2>${table(
+      'conn',
+      [{ label: 'Name', wide: true }, { label: 'Direction' }, { label: 'State' }, { label: 'Type' }, { label: 'Domains or addresses' }, { label: 'Through' }],
+      [
+        ...d.inboundConnectors.map((c) => [text(c.name), text('Incoming'), cell(c.on ? 'On' : tag('Off'), Number(c.on)), text(c.type), text(c.from), text('')]),
+        ...d.outboundConnectors.map((c) => [text(c.name), text('Outgoing'), cell(c.on ? 'On' : tag('Off'), Number(c.on)), text(c.type), text(c.to), text(c.via)]),
+      ],
+      { filter: false, empty: 'No connectors.' }
+    )}</section>`;
+}
+
+function recent(d) {
+  if (d.notes.exchange) return note(d, 'exchange');
+  const statusTag = (s) => (/Delivered|Expanded/i.test(s) ? esc(s) : /Failed|Quarantined|FilteredAsSpam/i.test(s) ? tag(s, 'bad') : tag(s, 'warn'));
+  return `${note(d, 'recentMail')}<p class="lead">Messages sent and received in the 24 hours before the report was made.</p>${table(
+    'mail',
+    [{ label: 'Time' }, { label: 'From' }, { label: 'To' }, { label: 'Subject', wide: true }, { label: 'Status' }, { label: 'Size', num: true }],
+    d.recentMail.map((m) => [when(m.when, true), text(m.from), text(m.to), text(m.subject), cell(statusTag(m.status), m.status), cell(esc(size(m.size)), m.size || 0)]),
+    { empty: 'No mail in the last 24 hours.' }
+  )}`;
+}
+
+// ------------------------------------------------------------------ page
+
+const CSS = `
+:root{--bg:#eceeef;--panel:#f8f9f9;--line:#d3d7da;--text:#23282d;--mute:#5d646b;--dim:#868d94;--acc:#59626b;--good:#4c7a63;--warn:#85703f;--bad:#a4473f;--tag:#e1e4e6;color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--bg:#0e1012;--panel:#131619;--line:#21262b;--text:#c3c9cf;--mute:#7d868f;--dim:#5b636b;--acc:#8d99a6;--good:#6e9c84;--warn:#a8925f;--bad:#c0675e;--tag:#1a1e22;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:13px/1.45 "Segoe UI",Roboto,system-ui,-apple-system,sans-serif}
+header{display:flex;align-items:flex-end;gap:24px;padding:20px 28px 0;flex-wrap:wrap}
+header h1{margin:0;font-size:20px;font-weight:600;letter-spacing:-.01em}
+header .meta{color:var(--mute);font-size:12px;margin-left:auto;text-align:right}
+nav{display:flex;gap:2px;padding:14px 28px 0;border-bottom:1px solid var(--line);overflow-x:auto;position:sticky;top:0;background:var(--bg);z-index:2}
+nav a{padding:8px 12px;color:var(--mute);text-decoration:none;border-bottom:2px solid transparent;white-space:nowrap}
+nav a:hover{color:var(--text)}
+nav a.on{color:var(--text);border-bottom-color:var(--acc)}
+main{padding:20px 28px 48px}
+.tab{display:none}.tab.on{display:block}
+section{margin:0 0 28px}
+h2{font-size:14px;font-weight:600;margin:0 0 10px}
+h2 .dim{font-weight:400}
+.dim{color:var(--dim)}.mono{font-family:Consolas,"Roboto Mono",monospace;font-size:12px}
+.lead{color:var(--mute);margin:0 0 12px}
+.note{margin:0 0 12px;padding:8px 12px;border-left:3px solid var(--warn);background:var(--panel);color:var(--mute)}
+.empty{color:var(--dim)}
+.figures{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:1px;background:var(--line);border:1px solid var(--line);margin:0 0 28px}
+.fig{background:var(--panel);padding:12px 14px;color:inherit;text-decoration:none;display:flex;flex-direction:column}
+.fig:hover{background:var(--bg)}
+.fig b{font-size:22px;font-weight:500;line-height:1.1}
+.fig span{color:var(--mute);margin-top:2px}
+.fig em{font-style:normal;color:var(--dim);font-size:12px}
+.cols{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:32px}
+@media (max-width:900px){.cols{grid-template-columns:1fr}}
+.checks{list-style:none;margin:0;padding:0}
+.checks li{padding:7px 0 7px 14px;border-bottom:1px solid var(--line);position:relative}
+.checks li::before{content:"";position:absolute;left:0;top:13px;width:6px;height:6px;border-radius:50%;background:var(--dim)}
+.checks li.bad::before{background:var(--bad)}.checks li.warn::before{background:var(--warn)}
+.checks a{color:inherit;text-decoration:none}.checks a:hover{text-decoration:underline}
+.facts{margin:0}
+.facts div{display:grid;grid-template-columns:190px 1fr;gap:12px;padding:6px 0;border-bottom:1px solid var(--line)}
+.facts dt{color:var(--mute)}.facts dd{margin:0;overflow-wrap:anywhere}
+.tools{display:flex;align-items:center;gap:10px;margin:0 0 8px}
+.tools input{background:var(--panel);border:1px solid var(--line);color:var(--text);padding:5px 8px;width:260px;font:inherit;border-radius:3px}
+.tools input:focus{outline:2px solid var(--acc);outline-offset:-1px}
+.count{color:var(--dim)}
+.tw{overflow-x:auto;border:1px solid var(--line);background:var(--panel)}
+table{border-collapse:collapse;width:100%}
+th{position:sticky;top:0;background:var(--panel);text-align:left;font-weight:500;border-bottom:1px solid var(--line);padding:0;white-space:nowrap}
+th button{all:unset;cursor:pointer;display:block;width:100%;box-sizing:border-box;padding:7px 10px;color:var(--mute)}
+th button:hover,th.asc button,th.desc button{color:var(--text)}
+th.asc button::after{content:" ▲";font-size:9px}th.desc button::after{content:" ▼";font-size:9px}
+th button:focus-visible{outline:2px solid var(--acc)}
+td{padding:6px 10px;border-bottom:1px solid var(--line);vertical-align:top;overflow-wrap:anywhere}
+tr:last-child td{border-bottom:0}
+th.wide{min-width:200px}
+.num{text-align:right;font-variant-numeric:tabular-nums}th.num button{text-align:right}
+.sub{display:block;color:var(--dim);font-size:12px}.sub.pre{white-space:pre-line;max-width:640px}
+.tag{display:inline-block;padding:0 6px;border-radius:3px;background:var(--tag);color:var(--mute);font-size:11.5px;line-height:18px;white-space:nowrap}
+.tag.good{color:var(--good)}.tag.warn{color:var(--warn)}.tag.bad{color:var(--bad)}
+.warn-t{color:var(--warn)}.nw{white-space:nowrap}
+.bar{display:block;height:4px;background:var(--tag);margin-top:5px;min-width:80px}
+.bar i{display:block;height:100%;background:var(--acc)}
+.bar.full i{background:var(--warn)}.bar.over i{background:var(--bad)}
+td .bar{display:inline-block;width:100px;vertical-align:middle;margin:0 0 0 8px}
+@media print{nav,.tools{display:none}.tab{display:block!important;break-before:page}.tab:first-of-type{break-before:auto}body{background:#fff;color:#000}.tw{overflow:visible}th{position:static}}
+`;
+
+const SCRIPT = `
+(function(){
+var tabs=[].slice.call(document.querySelectorAll('nav a'));
+function show(id){var t=document.getElementById('t-'+id)?id:'overview';tabs.forEach(function(a){a.classList.toggle('on',a.getAttribute('href')==='#'+t)});[].forEach.call(document.querySelectorAll('.tab'),function(s){s.classList.toggle('on',s.id==='t-'+t)});}
+window.addEventListener('hashchange',function(){show(location.hash.slice(1));window.scrollTo(0,0)});
+show(location.hash.slice(1));
+[].forEach.call(document.querySelectorAll('th button'),function(b){b.addEventListener('click',function(){
+ var th=b.parentNode,table=th.closest('table'),col=+th.dataset.col,asc=!th.classList.contains('asc');
+ [].forEach.call(table.querySelectorAll('th'),function(x){x.classList.remove('asc','desc')});th.classList.add(asc?'asc':'desc');
+ var tb=table.tBodies[0],rows=[].slice.call(tb.rows);
+ rows.sort(function(a,b){var x=a.cells[col].dataset.v,y=b.cells[col].dataset.v,nx=parseFloat(x),ny=parseFloat(y);
+  var r=(!isNaN(nx)&&!isNaN(ny)&&String(nx)===x&&String(ny)===y)?nx-ny:x.localeCompare(y);return asc?r:-r});
+ rows.forEach(function(r){tb.appendChild(r)});});});
+[].forEach.call(document.querySelectorAll('[data-filter]'),function(inp){inp.addEventListener('input',function(){
+ var id=inp.dataset.filter,q=inp.value.trim().toLowerCase(),n=0;
+ [].forEach.call(document.getElementById(id).tBodies[0].rows,function(r){var hit=!q||r.textContent.toLowerCase().indexOf(q)>=0;r.hidden=!hit;if(hit)n++});
+ document.querySelector('[data-count="'+id+'"]').textContent=n.toLocaleString('en-GB');});});
+})();`;
+
+/**
+ * @param {object} d  output of collect()
+ * @param {{tenantName, adminUpn, appVersion}} meta
+ */
+function render(d, meta) {
+  const now = d.generatedAt;
+  const hasExchange = !d.notes.exchange;
+  const tabs = [
+    ['overview', 'Overview', overview(d, meta)],
+    ['admins', 'Admins', admins(d)],
+    ['users', `Users`, users(d, now)],
+    ['groups', 'Groups', groups(d)],
+    ['licences', 'Licences', licences(d)],
+    ['mailboxes', 'Mailboxes', mailboxes(d)],
+    ['contacts', 'Contacts', contacts(d)],
+    ['devices', 'Devices', devices(d, now)],
+    ['mail', 'Mail settings', mail(d)],
+    ['recent', 'Recent mail', recent(d)],
+  ].filter(([key]) => hasExchange || !['contacts', 'recent'].includes(key));
+  const title = `${meta.tenantName} – Microsoft 365 report – ${date(now)}`;
+  return `<!doctype html>
+<html lang="en-GB"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="generator" content="TenantHop ${esc(meta.appVersion || '')}">
+<title>${esc(title)}</title><style>${CSS}</style></head>
+<body>
+<header><h1>${esc(meta.tenantName)}</h1><div class="meta">Microsoft 365 report, ${esc(dateTime(now))}${meta.adminUpn ? `<br>Signed in as ${esc(meta.adminUpn)}` : ''}</div></header>
+<nav>${tabs.map(([k, label]) => `<a href="#${k}">${esc(label)}</a>`).join('')}</nav>
+<main>${tabs.map(([k, label, html]) => `<div class="tab" id="t-${k}" aria-label="${esc(label)}">${html}</div>`).join('')}</main>
+<script>${SCRIPT}</script>
+</body></html>`;
+}
+
+// A short summary kept alongside the report for the reports list.
+function summary(d) {
+  return {
+    users: d.users.filter((u) => !u.guest).length,
+    mailboxes: d.notes.exchange || d.notes.mailboxes ? null : d.mailboxes.length,
+    issues: d.checks.filter((c) => c.level !== 'info').length,
+    partial: Object.keys(d.notes).filter((k) => !['groups', 'recentMail', 'mfa', 'ca', 'mailboxSizes'].includes(k)).length > 0,
+  };
+}
+
+module.exports = { render, summary, esc };

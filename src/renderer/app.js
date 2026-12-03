@@ -33,6 +33,14 @@
     UPDATE_INSTALL_FAILED: "The update couldn't be installed. You can download it from the Releases page instead.",
     NO_UPDATE: 'There is no update to install.',
     UPDATE_CHECK_FAILED: "Couldn't reach GitHub to check for updates. Check your internet connection and try again.",
+    REPORT_TAB_CLOSED: 'The tenant tab was closed before sign-in finished, so the report was stopped.',
+    REPORT_SIGNIN_TIMEOUT: 'Signing in for the report took too long. Try again.',
+    REPORT_SIGNIN_CANCELLED: 'The report was cancelled.',
+    REPORT_CANCELLED: 'The report was cancelled.',
+    REPORT_SIGNIN_FAILED: "Microsoft didn't accept the sign-in for the report.",
+    REPORT_SIGNIN_REFUSED: 'Microsoft refused the sign-in for the report.',
+    REPORT_MISSING: "That report can't be opened. It is missing, or was made before a backup was restored.",
+    REPORT_FAILED: "The report couldn't be made.",
   };
 
   class AppError extends Error {}
@@ -153,7 +161,10 @@
     deleted: [],
     tabs: [],
     activeTabId: null,
-    page: 'tenants', // tenants | activity | backups | settings | bin
+    page: 'tenants', // tenants | reports | activity | settings | bin
+    reports: [], // saved reports, newest first
+    reportJobs: {}, // tenantId -> progress of a report being made
+    reportQuery: '',
     query: '',
     tag: '',
     sort: { key: 'name', dir: 1 },
@@ -328,7 +339,7 @@
     renderThemeButton();
     renderUpdate();
     maybeShowWhatsNew();
-    Promise.all([loadTenants(), call('portals:list', null).then((p) => (state.portals = p))])
+    Promise.all([loadTenants(), loadReports(), call('portals:list', null).then((p) => (state.portals = p))])
       .then(() => {
         renderAll();
         sendBounds();
@@ -615,6 +626,8 @@
         .filter((p) => p.key !== 'm365')
         .map((p) => `<button data-portal="${esc(p.key)}" title="${esc(p.label)}">${esc(p.short)}</button>`)
         .join('')}</div>
+      <div class="dsec">Report</div>
+      <div id="detail-report">${detailReportHtml(t)}</div>
       ${t.notes ? `<div class="dsec">Notes</div><div class="dnotes">${esc(t.notes)}</div>` : ''}
       <div class="dfoot"><button class="btn small" data-edit>Edit</button><button class="btn small danger" data-delete>Delete</button></div>`;
     paint(box);
@@ -625,6 +638,8 @@
     $('[data-delete]', box).onclick = () => deleteTenant(t.id);
     const lk = $('[data-lookup]', box);
     if (lk) lk.onclick = () => lookupAndSave(t);
+    paintMeters(box);
+    wireReportButtons(box);
   }
 
   async function lookupAndSave(t) {
@@ -830,7 +845,7 @@
     return state.tabs.find((t) => t.id === state.activeTabId) || null;
   }
 
-  const PAGE_TITLES = { tenants: 'All tenants', activity: 'Activity', backups: 'Backups', settings: 'Settings', bin: 'Recycle bin' };
+  const PAGE_TITLES = { tenants: 'All tenants', reports: 'Reports', activity: 'Activity', settings: 'Settings', bin: 'Recycle bin' };
 
   function renderTabs() {
     const strip = $('#tabstrip');
@@ -1080,6 +1095,9 @@
       const open = new Set(state.tabs.map((x) => x.tenantId)).size;
       if (open) segs.push(`${open} open`);
     }
+    const jobs = Object.values(state.reportJobs);
+    if (jobs.length === 1) segs.unshift(`<span class="spinner"></span>Report for ${esc(jobs[0].name)}: ${esc(jobs[0].step || 'starting')}`);
+    else if (jobs.length > 1) segs.unshift(`<span class="spinner"></span>${jobs.length} reports running`);
     box.innerHTML = segs.map((s) => `<span class="seg">${s}</span>`).join('');
   }
 
@@ -1155,6 +1173,7 @@
   // ------------------------------------------------------------ pages
 
   function goPage(page) {
+    if (page === 'backups') page = 'settings'; // Backups are a section of Settings
     state.page = page;
     if (state.activeTabId) selectTab(null); // tabs:changed will draw the page
     else {
@@ -1168,7 +1187,7 @@
     const el = $('#page');
     if (state.page !== 'tenants') el.innerHTML = '';
     if (state.page === 'activity') return renderActivity(el);
-    if (state.page === 'backups') return renderBackups(el);
+    if (state.page === 'reports') return renderReports(el);
     if (state.page === 'settings') return renderSettings(el);
     if (state.page === 'bin') return renderBin(el);
     if (!$('.tenants', el)) el.innerHTML = '';
@@ -1200,24 +1219,28 @@
     const sum = [...totals.values()].sort((a, b) => b.ms - a.ms);
     el.innerHTML = `
       <div class="doc">
-        <div class="doc-head"><h2>Activity</h2>
+        <div class="doc-head">
+          <div class="dt"><h2>Activity</h2><p class="muted">Time runs from opening a tenant until its last tab closes. Kept for a year, encrypted with your logins, and never sent anywhere.</p></div>
           <div class="seg">${[7, 30, 90].map((d) => `<button data-days="${d}" class="${state.activityDays === d ? 'on' : ''}">${d} days</button>`).join('')}</div>
           <button class="btn" data-export ${list.length ? '' : 'disabled'}>Export CSV…</button>
           <button class="btn danger" data-clear ${list.length ? '' : 'disabled'}>Clear history</button>
         </div>
-        <p class="muted">Time runs from opening a tenant until its last tab closes. Kept for a year, encrypted with your logins, and never sent anywhere.</p>
         ${
           list.length
-            ? `<h3 class="mt10">Time per tenant</h3>
+            ? `<h3>Time per tenant</h3>
                <div class="totals">${sum
-                 .map((t) => `<div class="total">${markEl(t.name)}<b>${esc(t.name)}</b><span>${t.sessions} session${t.sessions === 1 ? '' : 's'}, ${t.finished ? esc(fmtDuration(t.ms)) : t.open ? 'open now' : 'time unknown'}</span></div>`)
+                 .map(
+                   (t) => `<div class="total">${markEl(t.name)}<div class="tx"><b>${esc(t.name)}</b>
+                   <span>${t.finished ? esc(fmtDuration(t.ms)) : t.open ? 'Open now' : 'Time unknown'} in ${t.sessions} session${t.sessions === 1 ? '' : 's'}</span></div></div>`
+                 )
                  .join('')}</div>
                <h3>Sessions</h3>
-               <table><thead><tr><th>Tenant</th><th>Opened</th><th>Closed</th><th class="num">Time</th></tr></thead><tbody>${list
+               <table class="list"><colgroup><col class="c-name" /><col class="c-date" /><col class="c-date" /><col /></colgroup>
+               <thead><tr><th>Tenant</th><th>Opened</th><th>Closed</th><th>Time</th></tr></thead><tbody>${list
                  .map(
                    (e) => `<tr><td><span class="nm">${markEl(e.name)}${esc(e.name)}</span></td><td>${esc(fmtDate(e.start))}</td>
                    <td class="muted">${e.end ? esc(fmtTime(e.end)) : e.unknownEnd ? 'Unknown' : 'Still open'}</td>
-                   <td class="num">${e.end ? esc(fmtDuration(e.durationMs)) : '—'}</td></tr>`
+                   <td>${e.end ? esc(fmtDuration(e.durationMs)) : '<span class="muted">—</span>'}</td></tr>`
                  )
                  .join('')}</tbody></table>`
             : `<p class="empty">No tenants opened in the last ${state.activityDays} days.</p>`
@@ -1298,52 +1321,24 @@
     };
   }
 
-  // ---- backups
-  async function renderBackups(el) {
+  // ---- backups (a section of Settings)
+  async function renderBackupList() {
+    const box = $('#bk-list');
+    if (!box) return;
     let backups = { dir: state.app.backupDir, items: [] };
     try {
       backups = await call('backups:list');
     } catch (ex) {
       showError(ex);
     }
-    if (state.page !== 'backups' || state.activeTabId) return;
-    el.innerHTML = `
-      <div class="doc">
-        <div class="doc-head"><h2>Backups</h2>
-          <button class="btn" data-bk-open>Open folder</button><button class="btn" data-bk-change>Change folder…</button><button class="btn primary" data-bk-now>Back up now</button></div>
-        <p class="muted">A backup is made after setup and then once a week, and the 6 newest are kept. Backups stay encrypted and can only be restored on this computer and user account. To move to another computer, use an encrypted export in Settings.</p>
-        <p class="mono small">${esc(backups.dir)}</p>
-        ${
-          backups.items.length
-            ? `<table class="mt10"><thead><tr><th>Made</th><th>Type</th><th></th></tr></thead><tbody>${backups.items
-                .map((b) => `<tr><td>${esc(fmtDate(b.created))}</td><td class="muted">${esc(b.reason || '')}</td><td class="actions"><button class="btn small" data-bk-restore="${esc(b.file)}">Restore</button></td></tr>`)
-                .join('')}</tbody></table>`
-            : '<p class="empty">No backups yet.</p>'
-        }
-      </div>`;
-    $('[data-bk-now]', el).onclick = async () => {
-      try {
-        await call('backups:now');
-        toast('Backup made.');
-        renderPage();
-      } catch (ex) {
-        showError(ex);
-      }
-    };
-    $('[data-bk-open]', el).onclick = () => call('backups:openFolder').catch(showError);
-    $('[data-bk-change]', el).onclick = async () => {
-      try {
-        const dir = await call('backups:changeFolder');
-        if (dir) {
-          state.app.backupDir = dir;
-          toast('Backup folder changed.');
-          renderPage();
-        }
-      } catch (ex) {
-        showError(ex);
-      }
-    };
-    $$('[data-bk-restore]', el).forEach(
+    if (!$('#bk-list')) return;
+    $('#bk-dir').textContent = backups.dir;
+    box.innerHTML = backups.items.length
+      ? `<table class="list compact"><thead><tr><th>Made</th><th>Type</th><th></th></tr></thead><tbody>${backups.items
+          .map((b) => `<tr><td>${esc(fmtDate(b.created))}</td><td class="muted">${esc(b.reason === 'first' ? 'After setup' : b.reason === 'weekly' ? 'Weekly' : b.reason === 'manual' ? 'Made by you' : b.reason || '')}</td><td class="actions"><button class="btn small" data-bk-restore="${esc(b.file)}">Restore</button></td></tr>`)
+          .join('')}</tbody></table>`
+      : '<p class="muted">No backups yet.</p>';
+    $$('[data-bk-restore]', box).forEach(
       (b) =>
         (b.onclick = async () => {
           const ok = await confirmBox('Restore this backup?', 'All open tenant tabs will close and your current saved logins will be replaced by the ones in this backup. A copy of the current data is kept as "before-restore.json" in the data folder.', 'Restore', true);
@@ -1361,58 +1356,260 @@
     );
   }
 
-  // ---- settings
-  function renderSettings(el) {
-    const a = state.app;
+  function wireBackupSection(el) {
+    $('[data-bk-now]', el).onclick = async () => {
+      try {
+        await call('backups:now');
+        toast('Backup made.');
+        renderBackupList();
+      } catch (ex) {
+        showError(ex);
+      }
+    };
+    $('[data-bk-open]', el).onclick = () => call('backups:openFolder').catch(showError);
+    $('[data-bk-change]', el).onclick = async () => {
+      try {
+        const dir = await call('backups:changeFolder');
+        if (dir) {
+          state.app.backupDir = dir;
+          toast('Backup folder changed.');
+          renderBackupList();
+        }
+      } catch (ex) {
+        showError(ex);
+      }
+    };
+    renderBackupList();
+  }
+
+  // ---- reports
+  function reportWhen(ms) {
+    return fmtDate(ms);
+  }
+
+  function reportJobLine(j, { compact = false } = {}) {
+    const pct = j.total ? Math.round((j.done / j.total) * 100) : 0;
+    return `<div class="job">${compact ? '' : markEl(j.name)}<div class="tx">${compact ? '' : `<b>${esc(j.name)}</b>`}<span>${esc(j.step || 'Starting')}${j.state === 'running' && j.total ? ` (${j.done + 1} of ${j.total})` : ''}</span>
+      <span class="meter"><i data-pct="${pct}"></i></span></div><button class="btn small" data-cancel-report="${esc(j.tenantId)}">Cancel</button></div>`;
+  }
+
+  function paintMeters(root) {
+    $$('.meter i', root).forEach((i) => i.style.setProperty('width', `${i.dataset.pct}%`));
+  }
+
+  function renderReports(el) {
+    const jobs = Object.values(state.reportJobs);
+    const q = state.reportQuery.trim().toLowerCase();
+    const list = state.reports.filter((r) => !q || String(r.tenantName).toLowerCase().includes(q));
     el.innerHTML = `
       <div class="doc">
-        <div class="doc-head"><h2>Settings</h2></div>
-
-        <div class="section"><h3>Appearance</h3>
-          <div class="seg">${['system', 'light', 'dark'].map((t) => `<button data-theme="${t}" class="${a.theme === t ? 'on' : ''}">${t === 'system' ? 'Match system' : t[0].toUpperCase() + t.slice(1)}</button>`).join('')}</div>
+        <div class="doc-head">
+          <div class="dt"><h2>Reports</h2><p class="muted">A report shows a tenant's users, admins and their MFA, licences, groups, mailboxes, devices and mail settings, with a list of things worth checking. To make one, right-click a tenant and choose Run report. Reports are saved encrypted on this computer.</p></div>
+          ${state.reports.length > 6 ? `<div class="q small">${icon('search')}<input type="search" id="rsearch" placeholder="Filter by tenant" value="${esc(state.reportQuery)}" autocomplete="off" spellcheck="false" /></div>` : ''}
         </div>
+        ${jobs.length ? `<h3>Running</h3><div class="jobs">${jobs.map(reportJobLine).join('')}</div>` : ''}
+        ${
+          list.length
+            ? `${jobs.length ? '<h3>Saved</h3>' : ''}<table class="list"><colgroup><col class="c-name" /><col class="c-date" /><col /><col /><col /><col class="c-act" /></colgroup>
+            <thead><tr><th>Tenant</th><th>Made</th><th>Users</th><th>Mailboxes</th><th>To check</th><th></th></tr></thead><tbody>${list
+              .map((r) => {
+                const s = r.summary || {};
+                return r.unreadable
+                  ? `<tr><td class="muted">Unknown tenant</td><td>${esc(reportWhen(r.createdAt))}</td><td colspan="3" class="muted">Can't be opened (made before a backup was restored)</td>
+                     <td class="actions"><button class="btn small danger" data-rdel="${esc(r.id)}">Delete</button></td></tr>`
+                  : `<tr data-rid="${esc(r.id)}"><td><span class="nm">${markEl(r.tenantName)}${esc(r.tenantName)}</span></td><td>${esc(reportWhen(r.createdAt))}</td>
+                     <td>${s.users ?? '—'}</td><td>${s.mailboxes ?? '<span class="muted">—</span>'}</td>
+                     <td>${s.issues ? `<span class="warn-text">${s.issues}</span>` : '<span class="muted">None</span>'}${s.partial ? ' <span class="muted">(some parts missing)</span>' : ''}</td>
+                     <td class="actions"><button class="btn small" data-ropen="${esc(r.id)}">Open</button><button class="btn small" data-rsave="${esc(r.id)}">Save a copy…</button><button class="btn small danger" data-rdel="${esc(r.id)}">Delete</button></td></tr>`;
+              })
+              .join('')}</tbody></table>`
+            : jobs.length
+              ? ''
+              : `<p class="empty">${q ? 'No reports for that tenant.' : 'No reports yet. Right-click a tenant and choose Run report.'}</p>`
+        }
+      </div>`;
+    paint(el);
+    paintMeters(el);
+    wireReportButtons(el);
+    const rs = $('#rsearch', el);
+    if (rs) {
+      rs.oninput = () => {
+        state.reportQuery = rs.value;
+        renderReports(el);
+        const again = $('#rsearch', el);
+        again.focus();
+        again.setSelectionRange(again.value.length, again.value.length);
+      };
+    }
+    $$('tr[data-rid]', el).forEach((tr) => (tr.ondblclick = () => openReport(tr.dataset.rid)));
+  }
 
-        <div class="section"><h3>Security</h3>
-          ${
-            a.needsPassword
-              ? `<p>TenantHop asks for your app password when it opens.</p>
-                 <div class="row"><button class="btn" data-pw-change>Change app password</button>
-                 ${a.osProtection ? '<button class="btn" data-pw-remove>Stop asking for a password</button>' : ''}</div>
-                 <div class="row"><label class="check flat">Lock after
-                   <select data-autolock class="autow">${[0, 5, 10, 15, 30, 60]
-                     .map((m) => `<option value="${m}" ${Number(a.autoLockMinutes) === m ? 'selected' : ''}>${m ? m + ' minutes idle' : 'Never'}</option>`)
-                     .join('')}</select></label></div>`
-              : `<p>Your logins are encrypted and locked to this ${a.platform === 'win32' ? 'Windows' : ''} user account. Anyone signed in as you can open TenantHop.</p>
-                 <button class="btn" data-pw-set>Also require an app password</button>`
+  function wireReportButtons(root) {
+    $$('[data-ropen]', root).forEach((b) => (b.onclick = () => openReport(b.dataset.ropen)));
+    $$('[data-rsave]', root).forEach(
+      (b) =>
+        (b.onclick = async () => {
+          try {
+            if (await call('reports:save', b.dataset.rsave)) toast('Report saved.');
+          } catch (ex) {
+            showError(ex);
           }
-          <div class="row mt10"><label class="check flat">Close tenant tabs left unused for
-            <select data-idle class="autow">${[0, 1, 2, 4, 8]
-              .map((h) => `<option value="${h}" ${Number(a.idleCloseHours) === h ? 'selected' : ''}>${h ? h + (h === 1 ? ' hour' : ' hours') : 'Never close them'}</option>`)
-              .join('')}</select></label></div>
-          <p class="hint mt8">Closing a forgotten tab also clears its sign-in. A tenant only closes when none of its tabs has been used for that long.</p>
-        </div>
+        })
+    );
+    $$('[data-rdel]', root).forEach(
+      (b) =>
+        (b.onclick = async () => {
+          if (!(await confirmBox('Delete this report?', 'The saved report will be removed from this computer. Copies you saved elsewhere are not affected.', 'Delete', true))) return;
+          try {
+            await call('reports:remove', b.dataset.rdel);
+            await loadReports();
+            refreshReportViews();
+          } catch (ex) {
+            showError(ex);
+          }
+        })
+    );
+    $$('[data-cancel-report]', root).forEach((b) => (b.onclick = () => call('reports:cancel', b.dataset.cancelReport).catch(showError)));
+    $$('[data-run-report]', root).forEach((b) => (b.onclick = () => runReport(b.dataset.runReport)));
+  }
 
-        <div class="section"><h3>Import and export</h3>
-          <div class="row">
+  async function openReport(id) {
+    try {
+      await call('reports:open', id);
+    } catch (ex) {
+      showError(ex);
+    }
+  }
+
+  async function runReport(tenantId) {
+    try {
+      await call('reports:run', tenantId);
+    } catch (ex) {
+      showError(ex);
+    }
+  }
+
+  async function loadReports() {
+    try {
+      state.reports = await call('reports:list');
+      const running = await call('reports:running');
+      state.reportJobs = {};
+      for (const j of running) state.reportJobs[j.tenantId] = j;
+    } catch {
+      /* locked: lists stay empty */
+    }
+  }
+
+  // Redraws only what shows reports, so typing elsewhere isn't interrupted.
+  function refreshReportViews() {
+    if (!state.activeTabId && state.page === 'reports') renderReports($('#page'));
+    if (!state.activeTabId && state.page === 'tenants') renderDetail();
+    renderStatus();
+  }
+
+  async function onReportProgress(j) {
+    if (['done', 'failed', 'cancelled'].includes(j.state)) {
+      delete state.reportJobs[j.tenantId];
+      if (j.state === 'done') {
+        await loadReports();
+        toast(`The report for ${j.name} is ready.`);
+      } else if (j.state === 'failed') {
+        const msg = friendly({ message: j.error });
+        toast(j.detail ? `${msg} ${j.detail}` : msg, { kind: 'error', ms: 12000 });
+      } else toast('The report was cancelled.');
+      refreshReportViews();
+      return;
+    }
+    const isNew = !state.reportJobs[j.tenantId];
+    state.reportJobs[j.tenantId] = j;
+    if (!state.activeTabId && state.page === 'reports') {
+      const box = $('.jobs');
+      if (box && !isNew) {
+        box.innerHTML = Object.values(state.reportJobs).map(reportJobLine).join('');
+        paint(box);
+        paintMeters(box);
+        wireReportButtons(box);
+      } else renderReports($('#page'));
+    }
+    if (!state.activeTabId && state.page === 'tenants' && state.selectedId === j.tenantId) {
+      const box = $('#detail-report');
+      if (box && !isNew) {
+        box.innerHTML = detailReportHtml(tenantById(j.tenantId));
+        paint(box);
+        paintMeters(box);
+        wireReportButtons(box);
+      } else renderDetail();
+    }
+    renderStatus();
+  }
+
+  function detailReportHtml(t) {
+    if (!t) return '';
+    const job = state.reportJobs[t.id];
+    if (job) return reportJobLine(job, { compact: true });
+    const mine = state.reports.filter((r) => r.tenantId === t.id).slice(0, 3);
+    return `<button class="btn small" data-run-report="${esc(t.id)}">Run report</button>
+      ${mine.length ? `<ul class="rlist">${mine.map((r) => `<li><button class="link-btn" data-ropen="${esc(r.id)}">${esc(reportWhen(r.createdAt))}</button>${r.summary && r.summary.issues ? `<span class="warn-text">${r.summary.issues} to check</span>` : ''}</li>`).join('')}</ul>` : ''}`;
+  }
+
+  function renderSettings(el) {
+    const a = state.app;
+    const sec = (title, hint, body) => `<div class="section"><div class="sl"><h3>${title}</h3>${hint ? `<p class="hint">${hint}</p>` : ''}</div><div class="sr">${body}</div></div>`;
+    el.innerHTML = `
+      <div class="doc">
+        <div class="doc-head"><div class="dt"><h2>Settings</h2></div></div>
+        ${sec('Appearance', '', `<div class="seg">${['system', 'light', 'dark'].map((t) => `<button data-theme="${t}" class="${a.theme === t ? 'on' : ''}">${t === 'system' ? 'Match system' : t[0].toUpperCase() + t.slice(1)}</button>`).join('')}</div>`)}
+        ${sec(
+          'Security',
+          a.needsPassword
+            ? 'TenantHop asks for your app password when it opens.'
+            : `Your logins are encrypted and locked to this ${a.platform === 'win32' ? 'Windows ' : ''}user account. Anyone signed in as you can open TenantHop.`,
+          (a.needsPassword
+            ? `<div class="row"><button class="btn" data-pw-change>Change app password</button>
+               ${a.osProtection ? '<button class="btn" data-pw-remove>Stop asking for a password</button>' : ''}</div>
+               <div class="row"><label class="check flat">Lock after
+                 <select data-autolock class="autow">${[0, 5, 10, 15, 30, 60]
+                   .map((m) => `<option value="${m}" ${Number(a.autoLockMinutes) === m ? 'selected' : ''}>${m ? m + ' minutes idle' : 'Never'}</option>`)
+                   .join('')}</select></label></div>`
+            : '<div class="row"><button class="btn" data-pw-set>Also require an app password</button></div>') +
+            `<div class="row"><label class="check flat">Close tenant tabs left unused for
+              <select data-idle class="autow">${[0, 1, 2, 4, 8]
+                .map((h) => `<option value="${h}" ${Number(a.idleCloseHours) === h ? 'selected' : ''}>${h ? h + (h === 1 ? ' hour' : ' hours') : 'Never close them'}</option>`)
+                .join('')}</select></label></div>
+             <p class="hint">Closing a forgotten tab also clears its sign-in. A tenant only closes when none of its tabs has been used for that long.</p>`
+        )}
+        ${sec(
+          'Backups',
+          'A backup is made after setup and then once a week, and the 6 newest are kept. Backups stay encrypted and can only be restored on this computer and user account. To move to another computer, use an encrypted export.',
+          `<div class="row"><button class="btn" data-bk-now>Back up now</button><button class="btn" data-bk-open>Open folder</button><button class="btn" data-bk-change>Change folder…</button></div>
+           <p class="mono small" id="bk-dir">${esc(a.backupDir)}</p>
+           <div id="bk-list"></div>`
+        )}
+        ${sec(
+          'Import and export',
+          'Import accepts TenantHop exports and CSV files with columns such as name, email, password, domain, tags and notes. Tenants already saved are skipped.',
+          `<div class="row">
             <button class="btn" data-import>Import…</button>
             <button class="btn" data-export-enc>Export (encrypted)…</button>
             <button class="btn" data-export-csv>Export as spreadsheet (CSV)…</button>
-          </div>
-          <p class="hint mt8">Import accepts TenantHop exports and CSV files with columns such as name, email, password, domain, tags and notes. Tenants already saved are skipped.</p>
-        </div>
-
-        <div class="section"><h3>Updates</h3>
-          <p>TenantHop ${esc(a.version)}${a.update ? `. Version ${esc(a.update.version)} is available.` : ''}</p>
-          <p class="muted small" data-last-check>${lastCheckText()}</p>
-          <div class="row"><label class="check flat"><input type="checkbox" data-upd ${a.checkUpdates ? 'checked' : ''} /> Check for new versions automatically</label></div>
-          <div class="row"><button class="btn small" data-upd-now>Check now</button><button class="btn small" data-changelog>What's new</button></div>
-        </div>
-
-        <div class="section"><h3>Privacy</h3>
-          <p class="muted">Everything stays on this computer. TenantHop only connects to Microsoft's sign-in and admin pages, Microsoft's public tenant lookup when you use Look up, and, if update checks are on, GitHub's public release list.</p>
-          <p class="mono small">Data folder: ${esc(a.dataDir)}</p>
-        </div>
+          </div>`
+        )}
+        ${sec(
+          'Updates',
+          '',
+          `<p>TenantHop ${esc(a.version)}${a.update ? `. Version ${esc(a.update.version)} is available.` : ''}</p>
+           <p class="muted small" data-last-check>${lastCheckText()}</p>
+           <div class="row"><label class="check flat"><input type="checkbox" data-upd ${a.checkUpdates ? 'checked' : ''} /> Check for new versions automatically</label></div>
+           <div class="row"><button class="btn small" data-upd-now>Check now</button><button class="btn small" data-changelog>What's new</button></div>`
+        )}
+        ${sec(
+          'Privacy',
+          'Everything stays on this computer.',
+          `<p class="muted">TenantHop only connects to Microsoft's sign-in and admin pages, Microsoft Graph and Exchange Online when you run a report, Microsoft's public tenant lookup when you use Look up, and, if update checks are on, GitHub's public release list.</p>
+           <p class="mono small">Data folder: ${esc(a.dataDir)}</p>`
+        )}
       </div>`;
+    wireBackupSection(el);
 
     $$('[data-theme]', el).forEach((b) => (b.onclick = () => setTheme(b.dataset.theme)));
 
@@ -1586,8 +1783,9 @@
     const list = [
       { label: 'Add tenant', keys: 'Ctrl+N', run: () => editTenant(null) },
       { label: 'All tenants', run: () => goPage('tenants') },
+      { label: 'Reports', run: () => goPage('reports') },
       { label: 'Activity', run: () => goPage('activity') },
-      { label: 'Backups', run: () => goPage('backups') },
+      { label: 'Backups', run: () => goPage('settings') },
       { label: 'Settings', run: () => goPage('settings') },
       { label: 'Recycle bin', run: () => goPage('bin') },
       { label: 'Import tenants', run: importFlow },
@@ -1606,8 +1804,10 @@
   function paletteItems(query) {
     const words = query.toLowerCase().split(/\s+/).filter(Boolean);
     const groups = [];
-    const portal = words.length >= 2 ? portalFor(words[words.length - 1]) : null;
-    const tWords = portal ? words.slice(0, -1) : words;
+    const last = words[words.length - 1] || '';
+    const wantsReport = words.length >= 2 && last.length >= 3 && 'report'.startsWith(last);
+    const portal = words.length >= 2 && !wantsReport ? portalFor(last) : null;
+    const tWords = portal || wantsReport ? words.slice(0, -1) : words;
     const matches = state.tenants.filter((t) => {
       const hay = `${t.name} ${t.domain} ${t.email} ${t.tags.join(' ')}`.toLowerCase();
       return tWords.every((w) => hay.includes(w));
@@ -1624,6 +1824,12 @@
       };
     };
 
+    if (wantsReport) {
+      groups.push({
+        title: 'Run report',
+        items: matches.slice(0, 6).map((t) => ({ mark: t.name, label: `${esc(t.name)} <em>report</em>`, sub: state.reportJobs[t.id] ? 'Running' : '', run: () => runReport(t.id) })),
+      });
+    }
     if (portal) {
       groups.push({
         title: `Open in ${portal.short}`,
@@ -1638,7 +1844,7 @@
         });
       const recent = [...state.tenants].filter((t) => t.lastUsedAt).sort((a, b) => b.lastUsedAt - a.lastUsedAt).slice(0, 5);
       if (recent.length) groups.push({ title: 'Recent', items: recent.map(tenantItem) });
-    } else if (!portal) {
+    } else if (!portal && !wantsReport) {
       groups.push({ title: 'Tenants', items: matches.slice(0, 8).map(tenantItem) });
     }
     const cmds = paletteCommands().filter((c) => words.every((w) => c.label.toLowerCase().includes(w)));
@@ -1798,6 +2004,8 @@
     openModals = 0;
     state.tenants = [];
     state.deleted = [];
+    state.reports = [];
+    state.reportJobs = {};
     refreshState().catch(showError);
   });
   api.on('ui:toast', ({ kind, text }) => toast(text, { kind }));
@@ -1807,8 +2015,9 @@
     if (action === 'delete') deleteTenant(id);
   });
   api.on('backups:changed', () => {
-    if (state.page === 'backups' && !state.activeTabId) renderPage();
+    if (state.page === 'settings' && !state.activeTabId) renderBackupList();
   });
+  api.on('report:progress', onReportProgress);
 
   function renderAll() {
     renderTabs();

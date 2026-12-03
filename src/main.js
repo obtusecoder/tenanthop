@@ -17,6 +17,7 @@ const {
   powerMonitor,
   Menu,
   net,
+  protocol,
 } = require('electron');
 const fs = require('fs');
 const path = require('path');
@@ -28,6 +29,12 @@ const { portalLinks, portalByKey } = require('./portals');
 const { lookupTenant } = require('./lookup');
 const updates = require('./updates');
 const { idleGroupsToClose } = require('./idle');
+const reportSignIn = require('./report/signin');
+const { graphClient, exchangeClient } = require('./report/api');
+const { collect } = require('./report/collect');
+const reportPage = require('./report/render');
+const { ReportStore } = require('./report/store');
+const { authority: reportAuthority } = require('./report/oauth');
 
 const CLIPBOARD_CLEAR_MS = 30 * 1000;
 const PASSWORD_FILL_LOADS = 3; // stop re-filling after this many sign-in page loads
@@ -41,6 +48,9 @@ if (!app.requestSingleInstanceLock()) {
   app.quit();
   process.exit(0);
 }
+
+// Saved reports are shown from this private address, never from a file or the web.
+protocol.registerSchemesAsPrivileged([{ scheme: 'tenanthop-report', privileges: { standard: true, secure: true } }]);
 
 const dataDir = app.getPath('userData');
 const settingsFile = path.join(dataDir, 'settings.json');
@@ -558,6 +568,9 @@ function showTenantMenu(id, x, y) {
   const items = [
     { label: open ? 'Switch to tab' : 'Sign in', click: safely(() => openTenant(id)) },
     { label: 'Open in', submenu: portalLinks(t.domain).map((p) => ({ label: p.label, click: safely(() => openTenantAt(id, p.key)) })) },
+    reportJobs.has(id)
+      ? { label: 'Report running…', enabled: false }
+      : { label: 'Run report', click: safely(() => startReport(id)) },
     { type: 'separator' },
     { label: 'Copy email', enabled: !!t.email, click: safely(() => {
       copyTemporarily(t.email);
@@ -751,6 +764,8 @@ function runBackupIfDue(reason = 'weekly') {
 
 function lockApp() {
   if (!vault || !vault.isUnlocked || !vault.needsPassword()) return;
+  cancelReports();
+  closeReportWindows();
   vault.lock();
   viewsHidden = true;
   layoutViews();
@@ -908,6 +923,234 @@ async function installUpdate() {
   }
 }
 
+// ---------------------------------------------------------------- tenant reports
+
+const reportJobs = new Map(); // tenantId -> running job
+const reportWindows = new Set();
+let reports = null; // ReportStore, set up when the app starts
+const SIGNED_IN_WAIT_MS = 10 * 60 * 1000;
+
+function reportProgress(job, patch) {
+  Object.assign(job.status, patch);
+  send('report:progress', { ...job.status });
+}
+
+function runningReports() {
+  return [...reportJobs.values()].map((j) => ({ ...j.status }));
+}
+
+// Waits until the tenant's tab has finished signing in (you may be doing MFA).
+function waitForSignIn(tab, job) {
+  return new Promise((resolve, reject) => {
+    const started = Date.now();
+    let steady = 0;
+    const timer = setInterval(() => {
+      const wc = tab.view.webContents;
+      if (job.cancelled) return done(reject, new Error('REPORT_CANCELLED'));
+      if (!tabs.has(tab.id) || wc.isDestroyed()) return done(reject, new Error('REPORT_TAB_CLOSED'));
+      if (Date.now() - started > SIGNED_IN_WAIT_MS) return done(reject, new Error('REPORT_SIGNIN_TIMEOUT'));
+      const url = wc.getURL();
+      const ready = /^https:\/\//.test(url) && !autofill.isLoginUrl(url) && !wc.isLoading();
+      steady = ready ? steady + 1 : 0;
+      if (steady >= 3) done(resolve);
+    }, 500);
+    function done(fn, v) {
+      clearInterval(timer);
+      fn(v);
+    }
+  });
+}
+
+function startReport(tenantId) {
+  if (reportJobs.has(tenantId)) return reportJobs.get(tenantId).status;
+  const tenant = vault.get(tenantId);
+  const job = {
+    tenantId,
+    cancelled: false,
+    abort: null,
+    status: { tenantId, name: tenant.name, state: 'signin', step: 'Signing in', done: 0, total: 1, startedAt: Date.now() },
+  };
+  reportJobs.set(tenantId, job);
+  send('report:progress', { ...job.status });
+  runReport(job, tenant)
+    .then((meta) => {
+      reportProgress(job, { state: 'done', step: 'Ready', reportId: meta.id });
+      try {
+        openReportWindow(meta.id);
+      } catch {
+        /* it's saved; it can be opened from the Reports page */
+      }
+    })
+    .catch((e) => {
+      let code = e && /^REPORT_/.test(e.message) ? e.message : 'REPORT_FAILED';
+      if (code === 'REPORT_SIGNIN_CANCELLED' || job.cancelled) code = 'REPORT_CANCELLED'; // closing the sign-in window = cancel
+      reportProgress(job, { state: code === 'REPORT_CANCELLED' ? 'cancelled' : 'failed', error: code, detail: (e && e.detail) || (code === 'REPORT_FAILED' ? String(e && e.message) : '') });
+    })
+    .finally(() => {
+      job.abort = null;
+      reportJobs.delete(tenantId);
+    });
+  return job.status;
+}
+
+async function runReport(job, tenant) {
+  // Use the tenant's tab, opening it (and signing in with auto-fill) if needed.
+  let tab = mainTabFor(tenant.id);
+  if (!tab) {
+    openTenant(tenant.id);
+    tab = mainTabFor(tenant.id);
+    reportProgress(job, { step: 'Waiting for you to finish signing in' });
+  }
+  await waitForSignIn(tab, job);
+  if (job.cancelled) throw new Error('REPORT_CANCELLED');
+
+  const ses = session.fromPartition(tab.partition);
+  const authOpts = { ses, parent: win, tenantName: tenant.name, tenant: reportAuthority(tenant), loginHint: tenant.email, allowPasskeys: tenant.allowPasskeys, job };
+  reportProgress(job, { step: 'Getting permission to read the tenant' });
+  const graphToken = await reportSignIn.getToken('graph', authOpts);
+  let exoToken = null;
+  let exchangeError = null;
+  reportProgress(job, { step: 'Connecting to Exchange Online' });
+  try {
+    exoToken = await reportSignIn.getToken('exchange', { ...authOpts, tenant: graphToken.tid || authOpts.tenant });
+  } catch (e) {
+    if (e.message === 'REPORT_SIGNIN_CANCELLED' || job.cancelled) throw new Error('REPORT_CANCELLED');
+    exchangeError = `Exchange Online could not be reached, so mailboxes and mail settings are not included. ${e.detail || ''}`.trim();
+  }
+  if (job.cancelled) throw new Error('REPORT_CANCELLED');
+
+  const fetchFn = (u, o) => {
+    if (job.cancelled) return Promise.reject(new Error('REPORT_CANCELLED'));
+    return net.fetch(u, o);
+  };
+  const tid = graphToken.tid || exoToken?.tid;
+  const initial = tenant.domain && /onmicrosoft\.com$/i.test(tenant.domain) ? tenant.domain : '';
+  const graph = graphClient(graphToken.accessToken, fetchFn);
+  const exchange = exoToken
+    ? exchangeClient(exoToken.accessToken, tid, `UPN:${exoToken.upn || tenant.email}`, fetchFn, {
+        fallbackAnchor: initial ? `UPN:SystemMailbox{bb558c35-97f1-4cb9-8ff7-d53741dc928c}@${initial}` : null,
+      })
+    : null;
+  reportProgress(job, { state: 'running' });
+  const data = await collect({ graph, exchange }, { exchangeError, onProgress: (p) => reportProgress(job, p) });
+  if (job.cancelled) throw new Error('REPORT_CANCELLED');
+  const adminUpn = graphToken.upn || tenant.email;
+  const html = reportPage.render(data, { tenantName: tenant.name, adminUpn, appVersion: app.getVersion() });
+  return reports.save({ tenantId: tenant.id, tenantName: tenant.name, html, summary: reportPage.summary(data), createdAt: data.generatedAt, adminUpn });
+}
+
+function cancelReports(tenantId) {
+  for (const job of reportJobs.values()) {
+    if (tenantId && job.tenantId !== tenantId) continue;
+    job.cancelled = true;
+    if (job.abort) job.abort();
+  }
+}
+
+// Reports open in their own window, from memory, with no network access at all.
+let reportSession = null;
+function getReportSession() {
+  if (reportSession) return reportSession;
+  reportSession = session.fromPartition('tenanthop-report-viewer');
+  reportSession.protocol.handle('tenanthop-report', (req) => {
+    try {
+      const id = new URL(req.url).hostname;
+      const html = reports.read(id);
+      return new Response(html, {
+        headers: {
+          'content-type': 'text/html; charset=utf-8',
+          'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:",
+        },
+      });
+    } catch {
+      return new Response('<p style="font-family:sans-serif">This report could not be opened.</p>', { status: 404, headers: { 'content-type': 'text/html' } });
+    }
+  });
+  reportSession.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*', 'ws://*/*', 'wss://*/*'] }, (_d, cb) => cb({ cancel: true }));
+  reportSession.setPermissionRequestHandler((_wc, _p, cb) => cb(false));
+  return reportSession;
+}
+
+function reportFileName(meta) {
+  const d = new Date(meta.createdAt);
+  const stamp = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  return `${String(meta.tenantName || 'Tenant').replace(/[\\/:*?"<>|]+/g, ' ').trim()} M365 report ${stamp}.html`;
+}
+
+async function saveReportCopy(id, parent = win) {
+  const meta = reports.list().find((m) => m.id === id);
+  if (!meta || meta.unreadable) throw new Error('REPORT_MISSING');
+  const html = reports.read(id);
+  const r = await dialog.showSaveDialog(parent, {
+    title: 'Save a copy of the report',
+    defaultPath: path.join(app.getPath('documents'), reportFileName(meta)),
+    filters: [{ name: 'Web page', extensions: ['html'] }],
+  });
+  if (r.canceled || !r.filePath) return null;
+  fs.writeFileSync(r.filePath, html);
+  return r.filePath;
+}
+
+function openReportWindow(id) {
+  for (const w of reportWindows) {
+    if (w.reportId === id && !w.isDestroyed()) {
+      if (w.isMinimized()) w.restore();
+      w.focus();
+      return;
+    }
+  }
+  const meta = reports.list().find((m) => m.id === id);
+  if (!meta || meta.unreadable) throw new Error('REPORT_MISSING');
+  const bounds = win.getBounds();
+  const w = new BrowserWindow({
+    width: Math.min(1400, bounds.width),
+    height: Math.min(900, bounds.height),
+    minWidth: 640,
+    minHeight: 400,
+    title: `${meta.tenantName} – report`,
+    icon: path.join(__dirname, '..', 'build', 'icon.png'),
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#0e1012' : '#eceeef',
+    autoHideMenuBar: true,
+    webPreferences: { session: getReportSession(), sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: false },
+  });
+  w.reportId = id;
+  w.setMenu(null);
+  reportWindows.add(w);
+  w.on('closed', () => reportWindows.delete(w));
+  const wc = w.webContents;
+  wc.setWindowOpenHandler(() => ({ action: 'deny' }));
+  wc.on('will-navigate', (e, legacy) => {
+    const url = e && typeof e.url === 'string' ? e.url : legacy;
+    if (!String(url).startsWith(`tenanthop-report://${id}`)) e.preventDefault();
+  });
+  const save = () => saveReportCopy(id, w).catch(() => {});
+  wc.on('before-input-event', (e, input) => {
+    if (input.type !== 'keyDown' || !(input.control || input.meta)) return;
+    const key = input.key.toLowerCase();
+    if (key === 's') {
+      e.preventDefault();
+      save();
+    } else if (key === 'p') {
+      e.preventDefault();
+      wc.print({});
+    } else if (key === 'w') {
+      e.preventDefault();
+      w.close();
+    }
+  });
+  wc.on('context-menu', (_e, p) => {
+    const items = [];
+    if (p.selectionText) items.push({ role: 'copy' }, { type: 'separator' });
+    items.push({ label: 'Save a copy…', accelerator: 'CmdOrCtrl+S', click: save }, { label: 'Print…', accelerator: 'CmdOrCtrl+P', click: () => wc.print({}) });
+    Menu.buildFromTemplate(items).popup({ window: w });
+  });
+  w.loadURL(`tenanthop-report://${id}/`).catch(() => {});
+}
+
+function closeReportWindows() {
+  for (const w of reportWindows) if (!w.isDestroyed()) w.close();
+}
+
 // ---------------------------------------------------------------- IPC
 
 function handle(channel, fn) {
@@ -997,6 +1240,16 @@ function registerIpc() {
   });
 
   handle('tabs:open', (tenantId) => openTenant(tenantId));
+  handle('reports:run', (tenantId) => startReport(tenantId));
+  handle('reports:cancel', (tenantId) => cancelReports(tenantId));
+  handle('reports:running', () => runningReports());
+  handle('reports:list', () => reports.list());
+  handle('reports:open', (id) => openReportWindow(id));
+  handle('reports:save', (id) => saveReportCopy(id));
+  handle('reports:remove', (id) => {
+    for (const w of reportWindows) if (w.reportId === id && !w.isDestroyed()) w.close();
+    reports.remove(id);
+  });
   handle('tabs:close', (id) => closeTab(id));
   handle('tabs:closeAll', () => closeAllTabs());
   handle('tabs:select', (id) => selectTab(id));
@@ -1227,6 +1480,10 @@ app.whenReady().then(() => {
   app.userAgentFallback = cleanUserAgent(app.userAgentFallback);
   vault = new Vault({ dir: dataDir, os: osProtection });
   backups = new Backups({ dir: backupDir() });
+  reports = new ReportStore(path.join(dataDir, 'reports'), () => {
+    vault.requireUnlocked();
+    return vault.key;
+  });
 
   // Open the vault straight away when it is protected by your OS account.
   if (vault.exists() && !vault.needsPassword()) {
@@ -1250,6 +1507,7 @@ app.whenReady().then(() => {
 
 app.on('before-quit', () => {
   clearOurClipboard();
+  cancelReports();
   for (const t of tabs.values()) t.creds = null;
   // Record when each open tenant session ended.
   const now = Date.now();

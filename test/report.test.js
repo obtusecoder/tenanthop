@@ -1,0 +1,219 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const crypto = require('crypto');
+const oauth = require('../src/report/oauth');
+const { graphClient, exchangeClient, mapLimit } = require('../src/report/api');
+const { collect, toBytes, toMs } = require('../src/report/collect');
+const { render, summary } = require('../src/report/render');
+const { ReportStore } = require('../src/report/store');
+const { skuName } = require('../src/report/skus');
+const fake = require('./report-fixture');
+
+const res = (status, body, headers = {}) => ({
+  ok: status >= 200 && status < 300,
+  status,
+  headers: { get: (k) => headers[k.toLowerCase()] ?? null },
+  text: async () => (typeof body === 'string' ? body : JSON.stringify(body)),
+});
+
+test('sign-in: picks the tenant to sign in to', () => {
+  assert.equal(oauth.authority({ tenantId: '9F3C2A1E-77B0-4C1D-8A52-1E0F4D7B0A11' }), '9f3c2a1e-77b0-4c1d-8a52-1e0f4d7b0a11');
+  assert.equal(oauth.authority({ domain: 'Contoso.com' }), 'contoso.com');
+  assert.equal(oauth.authority({ email: 'admin@contoso.onmicrosoft.com' }), 'contoso.onmicrosoft.com');
+  assert.equal(oauth.authority({}), 'organizations');
+});
+
+test('sign-in: request and reply handling', () => {
+  const { verifier, challenge } = oauth.pkcePair();
+  assert.equal(challenge, crypto.createHash('sha256').update(verifier).digest('base64url'));
+  const u = new URL(oauth.authorizeUrl({ tenant: 'contoso.com', clientId: 'cid', scope: 'a b', redirectUri: 'http://localhost', state: 's1', challenge, loginHint: 'admin@contoso.com' }));
+  assert.equal(u.pathname, '/contoso.com/oauth2/v2.0/authorize');
+  assert.equal(u.searchParams.get('code_challenge_method'), 'S256');
+  assert.equal(u.searchParams.get('login_hint'), 'admin@contoso.com');
+
+  assert.deepEqual(oauth.parseRedirect('http://localhost/?code=abc&state=s1', 'http://localhost', 's1'), { code: 'abc' });
+  assert.deepEqual(oauth.parseRedirect('http://localhost:80/?code=abc&state=s1', 'http://localhost', 's1'), { code: 'abc' });
+  assert.equal(oauth.parseRedirect('http://localhost/?code=abc&state=other', 'http://localhost', 's1').error, 'state_mismatch');
+  assert.equal(oauth.parseRedirect('https://login.microsoftonline.com/common/oauth2/v2.0/authorize?x=1', 'http://localhost', 's1'), null);
+  assert.equal(oauth.parseRedirect('https://evil.example/?code=abc&state=s1', 'http://localhost', 's1'), null);
+  const native = oauth.parseRedirect(`${oauth.NATIVE_REDIRECT}?error=access_denied&error_description=AADSTS65004%3A+declined&state=s1`, oauth.NATIVE_REDIRECT, 's1');
+  assert.equal(native.error, 'access_denied');
+  assert.match(oauth.describeSignInError(native.error, native.description), /declined/);
+  assert.match(oauth.describeSignInError('x', 'AADSTS53003: blocked'), /Conditional Access/);
+});
+
+test('sign-in: code is swapped for a token', async () => {
+  const payload = Buffer.from(JSON.stringify({ tid: 'tid-1', upn: 'admin@contoso.com' })).toString('base64url');
+  let sent;
+  const t = await oauth.redeemCode({ tenant: 'contoso.com', clientId: 'cid', scope: 's', redirectUri: 'http://localhost', code: 'c', verifier: 'v' }, async (u, o) => {
+    sent = { u, o };
+    return { ok: true, status: 200, json: async () => ({ access_token: `x.${payload}.y`, expires_in: 3600 }) };
+  });
+  assert.equal(t.tid, 'tid-1');
+  assert.equal(t.upn, 'admin@contoso.com');
+  assert.match(sent.o.body, /code_verifier=v/);
+  assert.equal(sent.o.headers.Origin, undefined, 'no Origin header, or Microsoft treats it as a web page app');
+  await assert.rejects(
+    oauth.redeemCode({ tenant: 't', clientId: 'c', scope: 's', redirectUri: 'r', code: 'c', verifier: 'v' }, async () => ({ ok: false, status: 400, json: async () => ({ error: 'invalid_grant' }) })),
+    /REPORT_SIGNIN_FAILED/
+  );
+});
+
+test('graph client follows pages, waits when throttled, reads plain counts', async () => {
+  const calls = [];
+  const pages = {
+    'https://graph.microsoft.com/v1.0/users': [res(429, {}, { 'retry-after': '1' }), res(200, { value: [1, 2], '@odata.nextLink': 'https://graph.microsoft.com/v1.0/users?page=2' })],
+    'https://graph.microsoft.com/v1.0/users?page=2': [res(200, { value: [3] })],
+    'https://graph.microsoft.com/v1.0/groups/g/members/$count': [res(200, '17')],
+    'https://graph.microsoft.com/v1.0/denied': [res(403, { error: { code: 'Authorization_RequestDenied', message: 'Insufficient privileges' } })],
+  };
+  const g = graphClient('tok', async (u, o) => (calls.push(o.headers.Authorization), pages[u].shift()), { wait: async () => {} });
+  assert.deepEqual(await g.all('users'), [1, 2, 3]);
+  assert.equal(Number((await g.get('groups/g/members/$count')).text), 17);
+  await assert.rejects(g.get('denied'), (e) => e.status === 403 && e.code === 'Authorization_RequestDenied');
+  assert.ok(calls.every((h) => h === 'Bearer tok'));
+});
+
+test('exchange client sends cmdlets and follows pages', async () => {
+  const seen = [];
+  const exo = exchangeClient('tok', 'tid', 'UPN:admin@contoso.com', async (u, o) => {
+    seen.push({ u, body: JSON.parse(o.body), anchor: o.headers['X-AnchorMailbox'] });
+    return seen.length === 1 ? res(200, { value: [{ a: 1 }], '@odata.nextLink': 'https://outlook.office365.com/adminapi/beta/tid/InvokeCommand?$skiptoken=2' }) : res(200, { value: [{ a: 2 }] });
+  }, { wait: async () => {} });
+  assert.deepEqual(await exo.run('Get-Mailbox', { ResultSize: 'Unlimited' }, 'DisplayName'), [{ a: 1 }, { a: 2 }]);
+  assert.equal(seen[0].u, 'https://outlook.office365.com/adminapi/beta/tid/InvokeCommand?$select=DisplayName');
+  assert.deepEqual(seen[0].body, { CmdletInput: { CmdletName: 'Get-Mailbox', Parameters: { ResultSize: 'Unlimited' } } });
+  assert.equal(seen[1].body.CmdletInput.CmdletName, 'Get-Mailbox', 'next page repeats the same command');
+
+  // An admin without a mailbox can't route requests: retried through the system mailbox.
+  const anchors = [];
+  const exo2 = exchangeClient('tok', 'tid', 'UPN:admin@contoso.com', async (_u, o) => {
+    anchors.push(o.headers['X-AnchorMailbox']);
+    return anchors.length === 1 ? res(400, { error: { code: 'x', message: 'The anchor mailbox could not be found' } }) : res(200, { value: [] });
+  }, { wait: async () => {}, fallbackAnchor: 'UPN:SystemMailbox{x}@contoso.onmicrosoft.com' });
+  await exo2.run('Get-TransportRule');
+  assert.deepEqual(anchors, ['UPN:admin@contoso.com', 'UPN:SystemMailbox{x}@contoso.onmicrosoft.com']);
+});
+
+test('cancelling stops requests at once, without retrying', async () => {
+  let calls = 0;
+  const g = graphClient('tok', async () => {
+    calls++;
+    throw new Error('REPORT_CANCELLED');
+  });
+  await assert.rejects(g.all('users'), /REPORT_CANCELLED/);
+  assert.equal(calls, 1);
+});
+
+test('mapLimit keeps order and limits how many run at once', async () => {
+  let running = 0;
+  let peak = 0;
+  const out = await mapLimit([5, 1, 4, 2, 3], 2, async (x) => {
+    peak = Math.max(peak, ++running);
+    await new Promise((r) => setTimeout(r, x));
+    running--;
+    return x * 10;
+  });
+  assert.deepEqual(out, [50, 10, 40, 20, 30]);
+  assert.equal(peak, 2);
+});
+
+test('exchange values are read correctly', () => {
+  assert.equal(toBytes('1.234 GB (1,325,000,000 bytes)'), 1325000000);
+  assert.equal(toBytes(42), 42);
+  assert.equal(toMs('/Date(1700000000000)/'), 1700000000000);
+  assert.equal(toMs('2026-11-30T10:00:00Z'), Date.parse('2026-11-30T10:00:00Z'));
+  assert.equal(toMs(null), null);
+  assert.equal(skuName('SPB'), 'Microsoft 365 Business Premium');
+  assert.equal(skuName('SOME_NEW_THING'), 'SOME NEW THING');
+});
+
+test('collect: full tenant', async () => {
+  const progress = [];
+  const d = await collect(fake.clients(), { now: fake.NOW, onProgress: (p) => progress.push(p.step) });
+  assert.equal(d.org.name, 'Contoso Ltd');
+  assert.equal(d.users.length, 5);
+  const amy = d.users.find((u) => u.upn.startsWith('amy'));
+  assert.deepEqual(amy.licences, ['Microsoft 365 Business Premium']);
+  assert.ok(amy.lastSignIn > 0);
+  assert.equal(d.roles[0].name, 'Global Administrator', 'Global admins listed first');
+  assert.equal(d.groups.find((g) => g.name === 'Sales').members, 3);
+  assert.equal(d.groups.find((g) => g.name === 'All Staff').type, 'Microsoft 365');
+  const shared = d.mailboxes.find((m) => m.type === 'Shared');
+  assert.deepEqual(shared.fullAccess, ['amy@contoso.com']);
+  assert.equal(shared.size, 2147483648);
+  assert.equal(d.mailboxes.find((m) => m.name === 'Ben Jones').forwardTo, 'ben@gmail.com');
+  assert.equal(d.mailSettings.smtpAuthOff, false);
+  assert.equal(Object.keys(d.notes).length, 0, JSON.stringify(d.notes));
+  const text = d.checks.map((c) => c.text).join('\n');
+  assert.match(text, /admin has no MFA method set up: Ben Jones/);
+  assert.match(text, /forwards mail: Ben Jones → ben@gmail.com/);
+  assert.match(text, /DKIM signing is off for contoso.com/);
+  assert.match(text, /blocked account still has a licence/);
+  assert.match(text, /SMTP AUTH is allowed/);
+  assert.equal(d.checks[0].level, 'bad', 'worst first');
+  assert.ok(progress.includes('Mailbox sizes'));
+});
+
+test('collect: without Entra P1, Intune or Exchange the rest still works', async () => {
+  const d = await collect(fake.clients({ noPremium: true, noIntune: true, noExchange: true }), { now: fake.NOW, exchangeError: 'Exchange Online could not be reached.' });
+  assert.equal(d.users.length, 5);
+  assert.equal(d.users[0].lastSignIn, undefined, 'no sign-in times without P1');
+  assert.match(d.notes.mfa, /admins only/);
+  const ben = d.users.find((u) => u.upn.startsWith('ben'));
+  assert.equal(ben.mfa.registered, false, 'admins still checked one by one');
+  const amy = d.users.find((u) => u.upn.startsWith('amy'));
+  assert.deepEqual(amy.mfa.methods, ['Authenticator app', 'Phone']);
+  assert.ok(d.notes.intune);
+  assert.ok(d.notes.ca);
+  assert.equal(d.notes.exchange, 'Exchange Online could not be reached.');
+  assert.match(d.checks.map((c) => c.text).join('\n'), /Ben Jones/);
+});
+
+test('report page: escapes tenant data and works without Exchange', async () => {
+  const d = await collect(fake.clients({ evilName: true }), { now: fake.NOW });
+  const html = render(d, { tenantName: 'Contoso <Ltd>', adminUpn: 'admin@contoso.com', appVersion: '1.3.0' });
+  assert.ok(!html.includes('<img src=x onerror'), 'user-supplied text is escaped');
+  assert.ok(html.includes('&lt;img src=x onerror'));
+  assert.ok(html.includes('Contoso &lt;Ltd&gt;'));
+  for (const tab of ['overview', 'admins', 'users', 'groups', 'licences', 'mailboxes', 'devices', 'mail', 'recent']) assert.ok(html.includes(`id="t-${tab}"`), tab);
+  assert.ok(!/https?:\/\/(?!www\.w3)/.test(html.replace(/<meta[^>]*>/g, '')), 'no outside links or files');
+  const s = summary(d);
+  assert.equal(s.users, 4, 'guests are not counted as users');
+  assert.ok(s.issues > 0);
+
+  const d2 = await collect(fake.clients({ noExchange: true }), { now: fake.NOW, exchangeError: 'No Exchange.' });
+  const html2 = render(d2, { tenantName: 'Contoso' });
+  assert.ok(!html2.includes('id="t-recent"'));
+  assert.ok(html2.includes('No Exchange.'));
+  assert.equal(summary(d2).mailboxes, null);
+});
+
+test('saved reports are encrypted and can be listed, opened and deleted', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'th-rep-'));
+  const key = crypto.randomBytes(32);
+  let locked = false;
+  const store = new ReportStore(dir, () => {
+    if (locked) throw new Error('LOCKED');
+    return key;
+  });
+  const a = store.save({ tenantId: 't1', tenantName: 'Contoso', html: '<p>secret user list</p>', summary: { users: 3 }, createdAt: 1000 });
+  const b = store.save({ tenantId: 't2', tenantName: 'Fabrikam', html: '<p>two</p>', createdAt: 2000 });
+  for (const f of fs.readdirSync(dir)) assert.ok(!fs.readFileSync(path.join(dir, f), 'utf8').includes('secret'), 'nothing readable on disk');
+  assert.deepEqual(store.list().map((m) => m.id), [b.id, a.id], 'newest first');
+  assert.equal(store.read(a.id), '<p>secret user list</p>');
+  assert.throws(() => store.read('../../etc/passwd'), /NOT_FOUND/);
+  locked = true;
+  assert.throws(() => store.list(), /LOCKED/);
+  locked = false;
+  // Made with a different key (an older backup was restored): listed but can't be opened.
+  const other = new ReportStore(dir, () => crypto.randomBytes(32));
+  assert.ok(other.list().every((m) => m.unreadable));
+  assert.throws(() => other.read(a.id), /DECRYPT_FAILED/);
+  store.remove(a.id);
+  assert.deepEqual(store.list().map((m) => m.id), [b.id]);
+});
