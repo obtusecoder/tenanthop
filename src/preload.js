@@ -43,6 +43,13 @@ const channels = [
   'tabs:find',
   'tabs:stopFind',
   'tabs:portals',
+  'tabs:openAt',
+  'tenants:menu',
+  'portals:list',
+  'tenants:lookup',
+  'activity:list',
+  'activity:clear',
+  'activity:export',
   'win:fullscreen',
   'data:exportEncrypted',
   'data:exportCSV',
@@ -55,7 +62,7 @@ const channels = [
   'backups:restore',
 ];
 
-const events = ['tabs:changed', 'app:locked', 'ui:toast', 'ui:focus-search', 'ui:find', 'ui:toggle-sidebar', 'tabs:found', 'app:update', 'app:update-progress', 'backups:changed'];
+const events = ['tabs:changed', 'app:locked', 'ui:toast', 'ui:palette', 'ui:tenant-action', 'ui:find', 'tabs:found', 'app:update', 'app:update-progress', 'backups:changed'];
 
 const api = {};
 for (const ch of channels) api[ch] = call(ch);

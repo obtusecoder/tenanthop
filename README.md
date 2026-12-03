@@ -59,7 +59,10 @@ src/
   portals.js     The "Admin centres" menu links
   idle.js        Decides which unused tenant tabs to close
   updates.js     Checks GitHub for a newer release
+  lookup.js      Finds a tenant ID from a domain (Microsoft's public sign-in information)
+  changelog.json Plain-English changes per version (release notes and "What's new")
   renderer/      The window you see: index.html, styles.css, app.js
+    fonts/       Roboto, bundled so the app looks the same everywhere (SIL Open Font Licence)
 test/            Automatic checks (run with npm test)
 build/icon.png   App icon
 ```
@@ -97,7 +100,15 @@ This is what fixes the "browser gets confused about which tenant" problem.
 
 - The window runs with **context isolation and sandboxing** and has no direct access to files or Node.js. It can only ask `main.js` for specific things listed in `preload.js`.
 - A strict Content Security Policy stops any outside script from loading.
-- The tenant list never receives passwords. They stay in the main process. Copy buttons copy them straight to the clipboard, which is cleared after 30 seconds.
+- The tenant table never receives passwords. They stay in the main process. Copy buttons copy them straight to the clipboard, which is cleared after 30 seconds.
+- TenantHop draws its own top bar (`titleBarStyle: 'hidden'`), and Windows/Linux draw the minimise, maximise and close buttons over it (`titleBarOverlay`, recoloured when the theme changes).
+- Each tenant's colour and initials come from its name (`tenantColour()` and `initials()` in `app.js`), so nothing is stored for them.
+- `Ctrl+K` opens a palette built in `paletteItems()`: tenants, "tenant + admin centre" (the last word is matched against `portals.js`), and commands.
+
+### Activity log and tenant lookup
+
+- When a tenant's first tab opens, `main.js` records a session in the vault (`activityStart`); when its last tab closes, the session ends (`activityEnd`). Sessions left open by a crash are marked "end unknown" on the next start. Entries over a year old are dropped. It's inside the encrypted vault, so it's never written in plain text.
+- **Look up** fetches `https://login.microsoftonline.com/<domain>/v2.0/.well-known/openid-configuration`, a public Microsoft address that needs no sign-in, and reads the tenant ID from its `issuer`.
 
 ### 5. Backups (`backups.js`)
 
@@ -114,4 +125,4 @@ This is what fixes the "browser gets confused about which tenant" problem.
 
 ### Privacy
 
-No telemetry, no accounts, no servers. The only network traffic is the Microsoft pages you open and the update check (a read of the public release list; it can be turned off in Settings). You can export or permanently delete everything at any time.
+No telemetry, no accounts, no servers. The only network traffic is the Microsoft pages you open, Microsoft's public tenant lookup when you click **Look up**, and the update check (a read of the public release list; it can be turned off in Settings). You can export or permanently delete everything at any time.

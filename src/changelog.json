@@ -1,5 +1,17 @@
 [
   {
+    "version": "1.2.0",
+    "changes": [
+      "New design: a table of all your tenants with a details panel, quieter light and dark themes, and each tenant gets its own colour and initials.",
+      "Search or jump to (Ctrl+K): type a tenant, or a tenant and an admin centre such as \"contoso exchange\", to go straight there.",
+      "Right-click a tenant, or use the Open in buttons, to open it straight into Exchange, Entra, Intune and the other admin centres.",
+      "Look up a tenant's ID from its domain when adding or editing it.",
+      "New Activity page: which tenants you opened and for how long, with CSV export.",
+      "Backups have their own page, and messages appear in a status bar at the bottom.",
+      "Ctrl+1 to Ctrl+9 switch tabs."
+    ]
+  },
+  {
     "version": "1.1.4",
     "changes": [
       "Updates download and install without asking first, with a progress bar.",

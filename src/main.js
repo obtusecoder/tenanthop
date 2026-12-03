@@ -24,7 +24,8 @@ const { spawn } = require('child_process');
 const { Vault, DEFAULT_START_URL } = require('./vault');
 const { Backups } = require('./backups');
 const autofill = require('./autofill');
-const { portalLinks } = require('./portals');
+const { portalLinks, portalByKey } = require('./portals');
+const { lookupTenant } = require('./lookup');
 const updates = require('./updates');
 const { idleGroupsToClose } = require('./idle');
 
@@ -121,6 +122,13 @@ const osProtection = {
 
 // ---------------------------------------------------------------- window
 
+// Colours for the window's minimise / maximise / close buttons, matching the top bar.
+function overlayColors() {
+  return nativeTheme.shouldUseDarkColors
+    ? { color: '#0e1012', symbolColor: '#c3c9cf', height: 38 }
+    : { color: '#eceeef', symbolColor: '#23282d', height: 38 };
+}
+
 function createWindow() {
   nativeTheme.themeSource = settings.theme;
   const b = settings.bounds || {};
@@ -132,8 +140,11 @@ function createWindow() {
     minWidth: 900,
     minHeight: 560,
     title: 'TenantHop',
-    backgroundColor: nativeTheme.shouldUseDarkColors ? '#14171c' : '#f6f7f9',
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#0e1012' : '#eceeef',
     autoHideMenuBar: true,
+    // TenantHop draws its own top bar; Windows/Linux draw the window buttons over it.
+    titleBarStyle: 'hidden',
+    titleBarOverlay: overlayColors(),
     show: false,
     icon: path.join(__dirname, '..', 'build', 'icon.png'),
     webPreferences: {
@@ -147,6 +158,14 @@ function createWindow() {
   if (b.maximized) win.maximize();
   win.once('ready-to-show', () => win.show());
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
+
+  nativeTheme.on('updated', () => {
+    try {
+      if (win && !win.isDestroyed()) win.setTitleBarOverlay(overlayColors());
+    } catch {
+      /* not supported on this system */
+    }
+  });
 
   // The app window itself never navigates anywhere or opens pop-ups.
   win.webContents.on('will-navigate', (e) => e.preventDefault());
@@ -216,6 +235,7 @@ function tabInfo(t) {
     onSignInPage: autofill.isLoginUrl(url),
     covered: !!t.covered,
     zoomPercent: Math.round(Math.pow(1.2, t.zoom || 0) * 100),
+    lastUsed: Math.max(...[...tabs.values()].filter((x) => x.partition === t.partition).map((x) => x.lastUsed || 0)),
   };
 }
 
@@ -425,11 +445,11 @@ function wireTab(tab) {
         cycleTab(input.shift ? -1 : 1);
       } else if (key === 'k') {
         e.preventDefault();
-        send('ui:focus-search');
+        send('ui:palette');
         win.webContents.focus();
-      } else if (key === 'b') {
+      } else if (/^[1-9]$/.test(key)) {
         e.preventDefault();
-        send('ui:toggle-sidebar');
+        selectTabByNumber(Number(key));
       } else if (key === 'f') {
         e.preventDefault();
         send('ui:find', { tabId: tab.id });
@@ -474,28 +494,112 @@ function safeHost(url) {
   }
 }
 
-function openTenant(tenantId) {
+function mainTabFor(tenantId) {
+  return [...tabs.values()].find((t) => t.tenantId === tenantId && !t.parentId) || null;
+}
+
+function openTenant(tenantId, { url } = {}) {
   // Already open? Just switch to it.
-  for (const t of tabs.values()) {
-    if (t.tenantId === tenantId && !t.parentId) {
-      selectTab(t.id);
-      return t.id;
-    }
+  const existing = mainTabFor(tenantId);
+  if (existing) {
+    selectTab(existing.id);
+    return existing.id;
   }
   const tenant = vault.get(tenantId);
   vault.touch(tenantId);
   const partition = `tenanthop-${tenantId}-${Date.now()}-${tabCounter + 1}`;
+  startActivity(partition, tenantId, tenant.name);
   const tab = createTabView({
     tenantId,
     name: tenant.name,
     partition,
-    url: tenant.startUrl || DEFAULT_START_URL,
+    url: url || tenant.startUrl || DEFAULT_START_URL,
     creds: { email: tenant.email, password: tenant.password },
     allowPasskeys: tenant.allowPasskeys,
     loginHint: tenant.email,
   });
   selectTab(tab.id);
   return tab.id;
+}
+
+// Open a tenant straight into one admin centre (right-click menu, details panel, Ctrl+K).
+// Already signed in: a new ↗ tab in the same session. Otherwise: sign in, landing there.
+function openTenantAt(tenantId, key) {
+  const tenant = vault.get(tenantId);
+  const portal = portalByKey(key, tenant.domain);
+  if (!portal) throw new Error('NOT_FOUND');
+  const tab = mainTabFor(tenantId);
+  if (tab) return openChildTab(tab, portal.url).id;
+  return openTenant(tenantId, { url: portal.url });
+}
+
+function selectTabByNumber(n) {
+  // Ctrl+1 is the "All tenants" tab, Ctrl+2 the first tenant tab... Ctrl+9 the last tab.
+  const ids = [null, ...tabs.keys()];
+  selectTab(n === 9 ? ids[ids.length - 1] : ids[n - 1] === undefined ? activeTabId : ids[n - 1]);
+}
+
+// Right-click menu for a tenant in the list.
+function showTenantMenu(id, x, y) {
+  const t = vault.get(id);
+  const open = !!mainTabFor(id);
+  const act = (action) => () => send('ui:tenant-action', { id, action });
+  const items = [
+    { label: open ? 'Switch to tab' : 'Sign in', click: () => openTenant(id) },
+    { label: 'Open in', submenu: portalLinks(t.domain).map((p) => ({ label: p.label, click: () => openTenantAt(id, p.key) })) },
+    { type: 'separator' },
+    { label: 'Copy email', enabled: !!t.email, click: () => copyTemporarily(t.email) },
+    { label: 'Copy password', enabled: !!t.password, click: () => {
+      copyTemporarily(t.password);
+      send('ui:toast', { kind: 'info', text: `Password copied. It will be cleared in ${CLIPBOARD_CLEAR_MS / 1000} seconds.` });
+    } },
+    { type: 'separator' },
+    { label: t.favourite ? 'Remove from favourites' : 'Add to favourites', click: act('favourite') },
+    { label: 'Edit…', click: act('edit') },
+    { label: 'Delete', click: act('delete') },
+  ];
+  Menu.buildFromTemplate(items).popup({ window: win, x: Math.round(x), y: Math.round(y) });
+}
+
+// ---------------------------------------------------------------- activity log
+
+const sessionLog = new Map(); // tenant session (partition) -> activity entry id
+const pendingEnds = []; // sessions that closed while TenantHop was locked
+
+function startActivity(partition, tenantId, name) {
+  try {
+    sessionLog.set(partition, vault.activityStart(tenantId, name));
+  } catch {
+    /* activity is best-effort; never block signing in */
+  }
+}
+
+function endActivity(partition, at = Date.now()) {
+  const id = sessionLog.get(partition);
+  if (!id) return;
+  sessionLog.delete(partition);
+  if (vault && vault.isUnlocked) {
+    try {
+      vault.activityEnd(id, at);
+    } catch {
+      /* best-effort */
+    }
+  } else {
+    pendingEnds.push({ id, at });
+  }
+}
+
+function flushActivity() {
+  if (!vault || !vault.isUnlocked) return;
+  try {
+    while (pendingEnds.length) {
+      const { id, at } = pendingEnds.shift();
+      vault.activityEnd(id, at);
+    }
+    vault.closeDanglingActivity(new Set(sessionLog.values()));
+  } catch {
+    /* best-effort */
+  }
 }
 
 // Extra tab in the same tenant session (pop-up links and the Admin centres menu).
@@ -575,7 +679,10 @@ async function closeTab(id) {
 
   // A tenant's sign-in is wiped once its last tab (including pop-out tabs) closes.
   const stillUsed = [...tabs.values()].some((t) => t.partition === tab.partition);
-  if (!stillUsed) await wipeSession(tab.partition);
+  if (!stillUsed) {
+    endActivity(tab.partition);
+    await wipeSession(tab.partition);
+  }
 
   if (activeTabId === id) {
     const order = [...tabs.values()];
@@ -796,6 +903,7 @@ function registerIpc() {
 
   handle('vault:unlock', ({ password } = {}) => {
     vault.unlock(password);
+    flushActivity();
     viewsHidden = false;
     layoutViews();
     runBackupIfDue();
@@ -864,6 +972,31 @@ function registerIpc() {
     if (tab && !tab.view.webContents.isDestroyed()) tab.view.webContents.stopFindInPage('clearSelection');
   });
   handle('tabs:portals', ({ id, x, y }) => showPortalsMenu(id, x, y));
+  handle('tabs:openAt', ({ tenantId, key }) => openTenantAt(tenantId, key));
+  handle('tenants:menu', ({ id, x, y }) => showTenantMenu(id, x, y));
+  handle('portals:list', (tenantId) => {
+    let domain = '';
+    try {
+      domain = tenantId ? vault.get(tenantId).domain : '';
+    } catch {
+      /* unknown tenant: generic links */
+    }
+    return portalLinks(domain).map(({ key, short, label, words }) => ({ key, short, label, words }));
+  });
+  handle('tenants:lookup', (domain) => lookupTenant(domain, (url, opts) => net.fetch(url, opts)));
+  handle('activity:list', ({ days = 90 } = {}) => vault.activityRecent({ days: Math.max(1, Math.min(365, Number(days) || 90)) }));
+  handle('activity:clear', () => vault.clearActivity());
+  handle('activity:export', async () => {
+    const text = vault.exportActivityCSV();
+    const r = await dialog.showSaveDialog(win, {
+      title: 'Export activity',
+      defaultPath: `TenantHop-activity-${today()}.csv`,
+      filters: [{ name: 'CSV spreadsheet', extensions: ['csv'] }],
+    });
+    if (r.canceled || !r.filePath) return null;
+    fs.writeFileSync(r.filePath, '\uFEFF' + text);
+    return r.filePath;
+  });
   handle('win:fullscreen', () => {
     win.setFullScreen(!win.isFullScreen());
     return win.isFullScreen();
@@ -1046,6 +1179,7 @@ app.whenReady().then(() => {
   if (vault.exists() && !vault.needsPassword()) {
     try {
       vault.unlock();
+      flushActivity(); // marks sessions left open by a crash as "end unknown"
     } catch {
       /* the window will explain the problem */
     }
@@ -1065,6 +1199,9 @@ app.whenReady().then(() => {
 app.on('before-quit', () => {
   clearOurClipboard();
   for (const t of tabs.values()) t.creds = null;
+  // Record when each open tenant session ended.
+  const now = Date.now();
+  for (const partition of [...sessionLog.keys()]) endActivity(partition, now);
   if (vault) vault.lock();
 });
 

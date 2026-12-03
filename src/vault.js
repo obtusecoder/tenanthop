@@ -17,7 +17,10 @@ const { parseCSV, escapeCell, unguard } = require('./csv');
 const BIN_DAYS = 30;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const EXPORT_FORMAT = 'tenanthop-export';
-const CSV_COLUMNS = ['name', 'domain', 'email', 'password', 'tags', 'notes', 'startUrl', 'favourite', 'allowPasskeys'];
+const CSV_COLUMNS = ['name', 'domain', 'tenantId', 'email', 'password', 'tags', 'notes', 'startUrl', 'favourite', 'allowPasskeys'];
+const ACTIVITY_KEEP_DAYS = 365;
+const ACTIVITY_MAX = 20000;
+const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DEFAULT_START_URL = 'https://admin.microsoft.com/';
 
 function writeFileAtomic(file, contents) {
@@ -53,6 +56,11 @@ function cleanUrl(v) {
   } catch {
     return '';
   }
+}
+
+function cleanGuid(v) {
+  const g = String(v ?? '').trim().toLowerCase();
+  return GUID.test(g) ? g : '';
 }
 
 // true/false, also from spreadsheet cells like "yes", "1", "TRUE".
@@ -178,6 +186,7 @@ class Vault {
       tags: cleanTags(input.tags ?? existing.tags),
       notes: String(input.notes ?? existing.notes ?? '').slice(0, 20000),
       startUrl: input.startUrl !== undefined ? cleanUrl(input.startUrl) : existing.startUrl || '',
+      tenantId: input.tenantId !== undefined ? cleanGuid(input.tenantId) : existing.tenantId || '',
       favourite: input.favourite !== undefined ? yes(input.favourite) : !!existing.favourite,
       allowPasskeys: input.allowPasskeys !== undefined ? yes(input.allowPasskeys) : !!existing.allowPasskeys,
     };
@@ -260,14 +269,85 @@ class Vault {
     if (this.data.tenants.length !== before) this.save();
   }
 
+  // ---------- activity log ----------
+  // One entry per tenant session: when you opened it and when its last tab closed.
+  // Kept inside the encrypted vault, for a year at most.
+
+  activityList() {
+    this.requireUnlocked();
+    if (!Array.isArray(this.data.activity)) this.data.activity = [];
+    return this.data.activity;
+  }
+
+  activityStart(tenantId, name, now = Date.now()) {
+    const list = this.activityList();
+    const entry = { id: c.newId(), tenantId, name: String(name || ''), start: now, end: null };
+    list.push(entry);
+    this.pruneActivity(now);
+    this.save();
+    return entry.id;
+  }
+
+  activityEnd(id, now = Date.now()) {
+    const e = this.activityList().find((x) => x.id === id);
+    if (!e || e.end) return false;
+    e.end = Math.max(e.start, now);
+    this.save();
+    return true;
+  }
+
+  // Sessions still marked open when TenantHop starts (it crashed or was killed):
+  // their end time can't be known, so they are flagged rather than guessed.
+  closeDanglingActivity(open = new Set()) {
+    let changed = false;
+    for (const e of this.activityList()) {
+      if (!e.end && !e.unknownEnd && !open.has(e.id)) {
+        e.unknownEnd = true;
+        changed = true;
+      }
+    }
+    if (changed) this.save();
+  }
+
+  pruneActivity(now = Date.now()) {
+    const list = this.activityList();
+    const keep = list.filter((e) => now - e.start < ACTIVITY_KEEP_DAYS * DAY_MS);
+    this.data.activity = keep.slice(-ACTIVITY_MAX);
+  }
+
+  activityRecent({ days = 90, now = Date.now() } = {}) {
+    const since = now - days * DAY_MS;
+    return this.activityList()
+      .filter((e) => e.start >= since)
+      .map((e) => ({ ...e, durationMs: e.end ? e.end - e.start : null }))
+      .sort((a, b) => b.start - a.start);
+  }
+
+  clearActivity() {
+    this.requireUnlocked();
+    this.data.activity = [];
+    this.save();
+  }
+
+  exportActivityCSV({ days = 365, now = Date.now() } = {}) {
+    const iso = (ms) => (ms ? new Date(ms).toISOString().replace('T', ' ').slice(0, 19) : '');
+    const lines = ['Tenant,Opened (UTC),Closed (UTC),Minutes'];
+    for (const e of this.activityRecent({ days, now }).reverse()) {
+      const mins = e.durationMs == null ? '' : (e.durationMs / 60000).toFixed(1);
+      lines.push([escapeCell(e.name), iso(e.start), e.end ? iso(e.end) : e.unknownEnd ? 'Unknown' : 'Still open', mins].join(','));
+    }
+    return lines.join('\r\n') + '\r\n';
+  }
+
   // ---------- export / import ----------
 
   activeForExport() {
     return this.data.tenants
       .filter((t) => !t.deletedAt)
-      .map(({ name, domain, email, password, tags, notes, startUrl, favourite, allowPasskeys }) => ({
+      .map(({ name, domain, tenantId, email, password, tags, notes, startUrl, favourite, allowPasskeys }) => ({
         name,
         domain,
+        tenantId: tenantId || '',
         email,
         password,
         tags,
@@ -326,6 +406,7 @@ class Vault {
       notes: ['notes', 'note', 'comments', 'comment', 'extra'],
       startUrl: ['starturl', 'startpage'],
       favourite: ['favourite', 'favorite', 'pinned', 'star'],
+      tenantId: ['tenantid', 'directoryid'],
       allowPasskeys: ['allowpasskeys', 'passkeys', 'passkey'],
     };
     const idx = {};
@@ -344,6 +425,7 @@ class Vault {
         notes: unguard(get('notes')),
         startUrl: get('startUrl'),
         favourite: get('favourite'),
+        tenantId: get('tenantId'),
         allowPasskeys: get('allowPasskeys'),
       };
     });

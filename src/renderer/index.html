@@ -10,11 +10,28 @@
     <link rel="stylesheet" href="styles.css" />
   </head>
   <body>
+    <!-- Top bar: also the window's title bar (drag to move). Windows draws its buttons on the right. -->
+    <header class="topbar">
+      <div class="brand"><span class="logo"></span>TenantHop</div>
+      <nav class="menu" id="menu" hidden>
+        <button data-go="tenants">Tenants</button>
+        <button data-go="activity">Activity</button>
+        <button data-go="backups">Backups</button>
+        <button data-go="settings">Settings</button>
+      </nav>
+      <div class="grow"></div>
+      <button class="jump" id="btn-palette" hidden title="Search tenants and commands">
+        <span class="ico" data-icon="search"></span>Search or jump to<kbd>Ctrl K</kbd>
+      </button>
+      <button class="icon-btn" id="btn-theme" hidden></button>
+      <button class="icon-btn" id="btn-lock" title="Lock now" hidden></button>
+      <div class="winspace"></div>
+    </header>
+
     <!-- First run -->
     <section id="screen-setup" class="screen center" hidden>
       <form class="card narrow" id="setup-form" autocomplete="off" novalidate>
-        <div class="brand big"><span class="logo"></span>TenantHop</div>
-        <h1>Welcome</h1>
+        <h1>Set up TenantHop</h1>
         <p class="muted">
           TenantHop keeps your Microsoft 365 admin logins in an encrypted file on this computer and signs you in to each
           tenant in its own private tab.
@@ -37,9 +54,8 @@
     <!-- Locked -->
     <section id="screen-lock" class="screen center" hidden>
       <form class="card narrow" id="unlock-form" autocomplete="off">
-        <div class="brand big"><span class="logo"></span>TenantHop</div>
         <div id="unlock-password-area">
-          <h1>Locked</h1>
+          <h1>TenantHop is locked</h1>
           <label>App password <input type="password" id="unlock-pw" autofocus /></label>
         </div>
         <div id="unlock-problem-area" hidden>
@@ -49,7 +65,7 @@
             another computer or user account. Your data folder is:
           </p>
           <p class="mono small" id="unlock-data-dir"></p>
-          <p class="muted">See "Moving to another computer" in the how-to guide.</p>
+          <p class="muted">See "Moving to a new computer" in the how-to guide.</p>
         </div>
         <p class="error" id="unlock-error" role="alert"></p>
         <button class="btn primary wide" type="submit" id="unlock-btn">Unlock</button>
@@ -57,89 +73,59 @@
     </section>
 
     <!-- Main app -->
-    <section id="screen-main" class="screen" hidden>
-      <aside class="sidebar">
-        <div class="side-head">
-          <div class="brand"><span class="logo"></span>TenantHop</div>
-          <div class="icon-row">
-            <button class="icon-btn" id="btn-theme" title="Theme"></button>
-            <button class="icon-btn" id="btn-lock" title="Lock now" hidden></button>
-            <button class="icon-btn" id="btn-settings" title="Settings"></button>
-          </div>
-        </div>
-        <div class="search-wrap">
-          <input type="search" id="search" placeholder="Search tenants  (Ctrl+K)" autocomplete="off" spellcheck="false" />
-        </div>
-        <div class="update-banner" id="update-banner" hidden>
-          <div class="update-row">
-            <span id="update-text"></span>
-            <button class="btn small primary" id="update-get">Update now</button>
-          </div>
-          <div class="progress" id="update-progress" hidden><div id="update-bar"></div></div>
-        </div>
-        <div class="filters">
-          <select id="filter-tag" title="Filter by tag"></select>
-          <select id="sort" title="Sort">
-            <option value="name">Name A–Z</option>
-            <option value="recent">Recently used</option>
-          </select>
-        </div>
-        <button class="btn primary wide" id="btn-add">+ Add tenant</button>
-        <ul class="tenant-list" id="tenant-list" role="listbox" aria-label="Tenants"></ul>
-        <div class="side-foot">
-          <span id="tenant-count" class="muted small"></span>
-          <button class="link-btn" id="btn-bin">Recycle bin</button>
-        </div>
-      </aside>
+    <section id="screen-main" class="screen main" hidden>
+      <div class="tabrow" id="tabstrip" role="tablist"></div>
 
-      <main class="workspace">
-        <div class="tabrow">
-          <button class="icon-btn" id="btn-sidebar" title="Hide the tenant list (Ctrl+B)"></button>
-          <div class="tabstrip" id="tabstrip" role="tablist"></div>
+      <div class="toolbar" id="toolbar" hidden>
+        <button class="icon-btn" data-nav="back" title="Back (Alt+Left)"></button>
+        <button class="icon-btn" data-nav="forward" title="Forward"></button>
+        <button class="icon-btn" data-nav="reload" title="Reload (F5)"></button>
+        <button class="icon-btn" data-nav="home" title="Back to this tenant's start page"></button>
+        <div class="address"><span class="who" id="addr-who"></span><span class="url" id="address"></span></div>
+        <button class="btn quiet" id="tb-zoom" title="Zoom (Ctrl + / Ctrl -). Click to go back to 100%" hidden></button>
+        <button class="btn quiet" id="tb-portals" title="Open another admin centre for this tenant"><span class="ico" data-icon="grid"></span>Admin centres</button>
+        <button class="btn quiet" id="tb-signin" title="Sign this tenant out and sign in again"><span class="ico" data-icon="signin"></span>Sign in again</button>
+        <span class="vsep"></span>
+        <button class="icon-btn" id="tb-copy-email" title="Copy admin email"></button>
+        <button class="icon-btn" id="tb-copy-pw" title="Copy password (cleared after 30 seconds)"></button>
+        <button class="icon-btn" id="tb-notes" title="Show notes for this tenant"></button>
+        <button class="icon-btn" id="tb-fullscreen" title="Full screen (F11)"></button>
+      </div>
+      <div class="find-bar" id="find-bar" hidden>
+        <input type="search" id="find-input" placeholder="Find on this page" autocomplete="off" spellcheck="false" />
+        <span class="muted small" id="find-count"></span>
+        <button class="icon-btn" id="find-prev" title="Previous (Shift+Enter)"></button>
+        <button class="icon-btn" id="find-next" title="Next (Enter)"></button>
+        <button class="icon-btn" id="find-close" title="Close (Esc)"></button>
+      </div>
+      <div class="hint-bar" id="signin-hint" hidden>Complete the sign-in on the page below: approve on your phone or type the code.</div>
+      <div class="edge" id="edge" hidden></div>
+
+      <div class="stage">
+        <div class="view-host" id="view-host">
+          <div class="page" id="page"></div>
         </div>
-        <div class="toolbar" id="toolbar" hidden>
-          <button class="icon-btn" data-nav="back" title="Back (Alt+Left)"></button>
-          <button class="icon-btn" data-nav="forward" title="Forward"></button>
-          <button class="icon-btn" data-nav="reload" title="Reload (F5)"></button>
-          <button class="icon-btn" data-nav="home" title="Go to admin centre"></button>
-          <div class="address" id="address"></div>
-          <button class="btn small" id="tb-zoom" title="Zoom (Ctrl + / Ctrl -). Click to reset to 100%" hidden></button>
-          <button class="btn small" id="tb-portals" title="Open another admin centre for this tenant">Admin centres ▾</button>
-          <button class="btn small" id="tb-signin" title="Sign this tenant out and sign in again">Sign in again</button>
-          <button class="btn small" id="tb-copy-email" title="Copy admin email">Copy email</button>
-          <button class="btn small" id="tb-copy-pw" title="Copy password (clears after 30 seconds)">Copy password</button>
-          <button class="btn small" id="tb-notes" title="Show notes for this tenant">Notes</button>
-          <button class="icon-btn" id="tb-fullscreen" title="Full screen (F11)"></button>
-        </div>
-        <div class="find-bar" id="find-bar" hidden>
-          <input type="search" id="find-input" placeholder="Find on this page" autocomplete="off" spellcheck="false" />
-          <span class="muted small" id="find-count"></span>
-          <button class="icon-btn" id="find-prev" title="Previous (Shift+Enter)"></button>
-          <button class="icon-btn" id="find-next" title="Next (Enter)"></button>
-          <button class="icon-btn" id="find-close" title="Close (Esc)"></button>
-        </div>
-        <div class="hint-bar" id="signin-hint" hidden>
-          Signing in… complete the 2FA step (approve on your phone, or type the code) in the page below.
-        </div>
-        <div class="stage">
-          <div class="view-host" id="view-host">
-            <div class="page" id="page"></div>
+        <aside class="notes-panel" id="notes-panel" hidden>
+          <div class="notes-head">
+            <strong>Notes</strong>
+            <button class="icon-btn" id="notes-close" title="Close notes"></button>
           </div>
-          <aside class="notes-panel" id="notes-panel" hidden>
-            <div class="notes-head">
-              <strong>Notes</strong>
-              <button class="icon-btn" id="notes-close" title="Close notes"></button>
-            </div>
-            <div class="notes-body" id="notes-body"></div>
-          </aside>
+          <div class="notes-body" id="notes-body"></div>
+        </aside>
+      </div>
+
+      <footer class="statusbar">
+        <div class="status-msg" id="status-msg" aria-live="polite"></div>
+        <div class="status-right" id="status-right"></div>
+        <div class="update" id="update-area" hidden>
+          <span id="update-text"></span>
+          <div class="progress" id="update-progress" hidden><div id="update-bar"></div></div>
+          <button class="link-btn" id="update-get">Update now</button>
         </div>
-        <!-- Messages go here while the tenant list is hidden (a page would cover them otherwise) -->
-        <div class="toast-bar" id="toast-bar" aria-live="polite"></div>
-      </main>
+      </footer>
     </section>
 
     <div id="modal-root"></div>
-    <div id="toasts" aria-live="polite"></div>
 
     <script src="app.js"></script>
   </body>

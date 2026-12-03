@@ -1,5 +1,5 @@
 'use strict';
-// TenantHop window: tenant list, search, tabs, dialogs and settings.
+// TenantHop window: tenant table, details panel, tabs, Ctrl+K palette, pages and dialogs.
 // It talks to the rest of the app only through window.tenanthop (see preload.js).
 
 (() => {
@@ -10,7 +10,7 @@
   // ------------------------------------------------------------ helpers
 
   const MESSAGES = {
-    NAME_REQUIRED: 'Please enter a tenant name.',
+    NAME_REQUIRED: 'Enter a tenant name.',
     WRONG_PASSWORD: 'That password is not right.',
     PASSWORD_REQUIRED: 'A password is needed.',
     APP_PASSWORD_SHORT: 'The app password must be at least 8 characters.',
@@ -26,6 +26,8 @@
     FILE_TOO_BIG: 'That file is too big to import.',
     LOCKED: 'TenantHop is locked.',
     NOT_FOUND: 'That tenant no longer exists.',
+    BAD_DOMAIN: 'Enter a domain such as contoso.com or contoso.onmicrosoft.com.',
+    LOOKUP_FAILED: "Couldn't reach Microsoft to look up the tenant. Check your internet connection.",
     UPDATE_DOWNLOAD_FAILED: "The update didn't download completely. Check your internet connection and try again.",
     UPDATE_CHECKSUM_FAILED: "The downloaded update didn't match GitHub's fingerprint for it, so it wasn't installed. Try again later.",
     UPDATE_INSTALL_FAILED: "The update couldn't be installed. You can download it from the Releases page instead.",
@@ -63,6 +65,32 @@
     return new Date(ms).toLocaleString(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
   }
 
+  function fmtTime(ms) {
+    return new Date(ms).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+  }
+
+  // "Today 14:02", "Yesterday", "1 Dec"
+  function fmtWhen(ms) {
+    if (!ms) return 'Never';
+    const d = new Date(ms);
+    const today = new Date();
+    const startOf = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+    const days = Math.round((startOf(today) - startOf(d)) / 864e5);
+    if (days === 0) return `Today ${fmtTime(ms)}`;
+    if (days === 1) return 'Yesterday';
+    return d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', ...(d.getFullYear() !== today.getFullYear() ? { year: 'numeric' } : {}) });
+  }
+
+  function fmtDuration(ms) {
+    if (ms == null) return '—';
+    const mins = Math.round(ms / 60000);
+    if (mins < 1) return 'Under a minute';
+    if (mins < 60) return `${mins} min`;
+    const h = Math.floor(mins / 60);
+    const m = mins % 60;
+    return m ? `${h} h ${m} min` : `${h} h`;
+  }
+
   function daysLeft(ms) {
     return Math.max(0, Math.ceil((ms - Date.now()) / 864e5));
   }
@@ -73,25 +101,48 @@
     reload: '<path d="M21 12a9 9 0 1 1-2.6-6.4M21 4v5h-5"/>',
     home: '<path d="M3 11l9-8 9 8M5 10v10h5v-6h4v6h5V10"/>',
     close: '<path d="M6 6l12 12M18 6L6 18"/>',
-    gear: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
     lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
     sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
     moon: '<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>',
-    auto: '<circle cx="12" cy="12" r="9"/><path d="M12 3v18" /><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor"/>',
-    edit: '<path d="M4 20h4L19 9l-4-4L4 16v4z"/>',
-    copy: '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/>',
+    auto: '<circle cx="12" cy="12" r="9"/><path d="M12 3v18"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor"/>',
     key: '<circle cx="7.5" cy="15.5" r="3.5"/><path d="M10 13l9-9M16 7l2 2M19 4l2 2"/>',
-    trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>',
-    up: '<path d="M18 15l-6-6-6 6"/>',
-    sidebar: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/>',
+    mail: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/>',
+    note: '<path d="M6 3h9l4 4v14H6z"/><path d="M9 12h7M9 16h5"/>',
     expand: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',
+    up: '<path d="M18 15l-6-6-6 6"/>',
     down: '<path d="M6 9l6 6 6-6"/>',
     star: '<path d="M12 3l2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3 6.4 20.2l1.1-6.2L3 9.6l6.2-.9z"/>',
-    eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+    search: '<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>',
+    grid: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
+    signin: '<path d="M10 17l5-5-5-5M15 12H3M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/>',
+    plus: '<path d="M12 5v14M5 12h14"/>',
+    tab: '<rect x="3" y="5" width="18" height="15" rx="2"/><path d="M3 9h18"/>',
+    cmd: '<path d="M9 6l6 6-6 6"/>',
   };
 
   function icon(name) {
     return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name]}</svg>`;
+  }
+
+  // Each tenant gets a colour and initials from its name, so nothing needs setting up.
+  const TENANT_COLOURS = ['#3d8bd9', '#c2603d', '#3fa37a', '#9a6fd0', '#d0a23a', '#cf5a86', '#4aa7b0', '#7f8f3a', '#5b6fd6', '#b5523f'];
+  function tenantColour(name) {
+    let h = 2166136261;
+    for (const ch of String(name).toLowerCase()) h = Math.imul(h ^ ch.codePointAt(0), 16777619);
+    return TENANT_COLOURS[Math.abs(h) % TENANT_COLOURS.length];
+  }
+  function initials(name) {
+    const words = String(name).replace(/[^\p{L}\p{N}\s]/gu, ' ').trim().split(/\s+/).filter(Boolean);
+    if (!words.length) return '?';
+    const s = words.length > 1 ? words[0][0] + words[1][0] : words[0].slice(0, 2);
+    return s.toUpperCase();
+  }
+  // Inline style attributes are blocked by the page's security policy, so colours are applied after rendering.
+  function paint(root = document) {
+    for (const el of $$('[data-colour]', root)) el.style.setProperty('--t', tenantColour(el.dataset.colour));
+  }
+  function markEl(name, big = false) {
+    return `<span class="mark${big ? ' big' : ''}" data-colour="${esc(name)}">${esc(initials(name))}</span>`;
   }
 
   // ------------------------------------------------------------ state
@@ -102,43 +153,43 @@
     deleted: [],
     tabs: [],
     activeTabId: null,
-    page: 'home', // what the Home tab shows: home | bin | settings
+    page: 'tenants', // tenants | activity | backups | settings | bin
     query: '',
     tag: '',
-    sort: 'name',
-    highlight: 0,
+    sort: { key: 'name', dir: 1 },
+    selectedId: null,
     notesOpen: false,
-    findTabId: null, // tab the find bar is searching
+    findTabId: null,
+    portals: [],
+    activityDays: 30,
   };
 
-  // ------------------------------------------------------------ toasts
+  // ------------------------------------------------------------ status bar messages
 
-  function toast(text, { kind = 'info', action, ms = 5000 } = {}) {
-    const el = document.createElement('div');
-    el.className = `toast ${kind}`;
-    el.innerHTML = `<span>${esc(text)}</span>`;
+  let statusTimer = null;
+  function toast(text, { kind = 'info', action, ms = 6000 } = {}) {
+    const el = $('#status-msg');
+    el.className = `status-msg${kind === 'error' ? ' error' : ''}`;
+    el.textContent = text;
     if (action) {
       const b = document.createElement('button');
+      b.className = 'link-btn';
       b.textContent = action.label;
       b.onclick = () => {
-        el.remove();
+        el.textContent = '';
         action.run();
       };
       el.appendChild(b);
     }
-    // With the tenant list hidden, messages use the bar under the page instead.
-    const box = document.body.classList.contains('sidebar-hidden') ? $('#toast-bar') : $('#toasts');
-    box.appendChild(el);
-    const keep = box.id === 'toast-bar' ? 1 : 3; // keep it readable; the bottom bar shows just the latest
-    while (box.children.length > keep) box.firstElementChild.remove();
-    setTimeout(() => el.remove(), ms);
+    clearTimeout(statusTimer);
+    statusTimer = setTimeout(() => (el.textContent = ''), ms);
   }
 
   function showError(err) {
-    toast(friendly(err), { kind: 'error', ms: 7000 });
+    toast(friendly(err), { kind: 'error', ms: 9000 });
   }
 
-  // ------------------------------------------------------------ modals
+  // ------------------------------------------------------------ dialogs
 
   let openModals = 0;
 
@@ -148,11 +199,11 @@
   }
 
   // Shows a dialog. `build(root, close)` fills it in. Resolves with whatever close() gets.
-  function modal(html, build) {
+  function modal(html, build, { cls = '', top = false } = {}) {
     return new Promise((resolve) => {
       const back = document.createElement('div');
-      back.className = 'modal-back';
-      back.innerHTML = `<div class="modal" role="dialog" aria-modal="true">${html}</div>`;
+      back.className = `modal-back${top ? ' top' : ''}`;
+      back.innerHTML = `<div class="modal ${cls}" role="dialog" aria-modal="true">${html}</div>`;
       $('#modal-root').appendChild(back);
       setModalOpen(1);
       let done = false;
@@ -176,6 +227,7 @@
       });
       $$('[data-cancel]', back).forEach((b) => (b.onclick = () => close(null)));
       build(back, close);
+      paint(back);
       const first = $('input:not([type=checkbox]), textarea, button.primary', back);
       if (first) first.focus();
     });
@@ -228,6 +280,11 @@
 
   function show(screen) {
     for (const s of ['setup', 'lock', 'main']) $(`#screen-${s}`).hidden = s !== screen;
+    const main = screen === 'main';
+    $('#menu').hidden = !main;
+    $('#btn-palette').hidden = !main;
+    $('#btn-theme').hidden = !main;
+    $('#btn-lock').hidden = !main || !(state.app && state.app.needsPassword);
   }
 
   async function refreshState() {
@@ -268,14 +325,15 @@
       return;
     }
     show('main');
-    $('#btn-lock').hidden = !a.needsPassword;
     renderThemeButton();
     renderUpdate();
     maybeShowWhatsNew();
-    loadTenants().then(() => {
-      renderAll();
-      sendBounds();
-    });
+    Promise.all([loadTenants(), call('portals:list', null).then((p) => (state.portals = p))])
+      .then(() => {
+        renderAll();
+        sendBounds();
+      })
+      .catch(showError);
   }
 
   // ---- setup
@@ -296,7 +354,6 @@
     try {
       state.app = await call('vault:create', { password });
       applyAppState();
-      toast('All set. Add your first tenant to get started.');
     } catch (ex) {
       err.textContent = friendly(ex);
     }
@@ -320,12 +377,17 @@
     }
   };
 
-  // ------------------------------------------------------------ tenants
+  // ------------------------------------------------------------ tenant data
 
   async function loadTenants() {
     const { active, deleted } = await call('tenants:list');
     state.tenants = active;
     state.deleted = deleted;
+    if (state.selectedId && !active.some((t) => t.id === state.selectedId)) state.selectedId = null;
+  }
+
+  function tenantById(id) {
+    return state.tenants.find((t) => t.id === id) || null;
   }
 
   function allTags() {
@@ -334,95 +396,270 @@
     return [...set.values()].sort((a, b) => a.localeCompare(b));
   }
 
+  // The main tab for a tenant (not its ↗ extra tabs), if it is open.
+  function tabForTenant(id) {
+    return state.tabs.find((t) => t.tenantId === id && !t.isChild) || null;
+  }
+
+  // { cls, text } for the Status column, palette and status bar
+  function tenantStatus(t) {
+    const tab = tabForTenant(t.id);
+    if (!tab) return { key: 'none', cls: 'st-none', text: 'Not open' };
+    if (tab.covered) return { key: 'wait', cls: 'st-wait', text: 'Signing in' };
+    if (tab.onSignInPage) return { key: 'wait', cls: 'st-wait', text: t.hasPassword ? 'Waiting for 2FA' : 'Waiting for sign-in' };
+    return { key: 'live', cls: 'st-live', text: 'Signed in' };
+  }
+
   function filtered() {
     const words = state.query.toLowerCase().split(/\s+/).filter(Boolean);
-    let list = state.tenants.filter((t) => {
+    const list = state.tenants.filter((t) => {
       if (state.tag && !t.tags.some((x) => x.toLowerCase() === state.tag.toLowerCase())) return false;
       if (!words.length) return true;
-      const hay = `${t.name} ${t.domain} ${t.email} ${t.tags.join(' ')} ${t.notes}`.toLowerCase();
+      const hay = `${t.name} ${t.domain} ${t.email} ${t.tags.join(' ')} ${t.notes} ${t.tenantId || ''}`.toLowerCase();
       return words.every((w) => hay.includes(w));
     });
-    list = list.sort((a, b) =>
-      (b.favourite ? 1 : 0) - (a.favourite ? 1 : 0) ||
-      (state.sort === 'recent' ? (b.lastUsedAt || 0) - (a.lastUsedAt || 0) || a.name.localeCompare(b.name) : a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }))
-    );
-    return list;
+    const { key, dir } = state.sort;
+    const order = { live: 0, wait: 1, none: 2 };
+    const val = (t) =>
+      key === 'last' ? -(t.lastUsedAt || 0) : key === 'status' ? order[tenantStatus(t).key] : String(t[key] || '').toLowerCase();
+    return list.sort((a, b) => {
+      if (!!b.favourite !== !!a.favourite) return b.favourite ? 1 : -1; // favourites always on top
+      const va = val(a);
+      const vb = val(b);
+      const c = typeof va === 'number' ? va - vb : va.localeCompare(vb);
+      return c * dir || a.name.localeCompare(b.name);
+    });
   }
 
-  function renderTagFilter() {
-    const sel = $('#filter-tag');
+  // ------------------------------------------------------------ tenants page
+
+  const COLUMNS = [
+    { key: 'name', label: 'Tenant' },
+    { key: 'domain', label: 'Domain' },
+    { key: 'email', label: 'Admin account' },
+    { key: 'tags', label: 'Tags', fixed: true },
+    { key: 'last', label: 'Last opened' },
+    { key: 'status', label: 'Status' },
+  ];
+
+  function renderTenantsPage(el) {
+    if (!$('.tenants', el)) {
+      el.innerHTML = `
+        <div class="tenants">
+          <div class="tlist">
+            <div class="tools">
+              <div class="q">${icon('search')}<input type="search" id="tsearch" placeholder="Search name, domain, email, notes" autocomplete="off" spellcheck="false" /></div>
+              <div class="row" id="tagchips"></div>
+              <div class="right"><button class="link-btn" id="go-bin"></button><button class="btn primary" id="add-tenant">${icon('plus')}Add tenant</button></div>
+            </div>
+            <div class="table-wrap" id="twrap"></div>
+          </div>
+          <aside class="detail" id="detail"></aside>
+        </div>`;
+      const s = $('#tsearch', el);
+      s.value = state.query;
+      s.addEventListener('input', () => {
+        state.query = s.value;
+        renderTable();
+      });
+      s.addEventListener('keydown', onTableKey);
+      $('#add-tenant', el).onclick = () => editTenant(null);
+      $('#go-bin', el).onclick = () => goPage('bin');
+      $('#twrap', el).addEventListener('click', onTableClick);
+      $('#twrap', el).addEventListener('dblclick', (e) => {
+        const tr = e.target.closest('.trow');
+        if (tr && !e.target.closest('[data-fav]')) openTenant(tr.dataset.id);
+      });
+      $('#twrap', el).addEventListener('contextmenu', (e) => {
+        const tr = e.target.closest('.trow');
+        if (!tr) return;
+        e.preventDefault();
+        selectTenant(tr.dataset.id);
+        call('tenants:menu', { id: tr.dataset.id, x: e.clientX, y: e.clientY }).catch(showError);
+      });
+      $('#tagchips', el).addEventListener('click', (e) => {
+        const b = e.target.closest('[data-tag]');
+        if (!b) return;
+        state.tag = b.dataset.tag;
+        renderChips();
+        renderTable();
+      });
+    }
+    renderChips();
+    renderTable();
+  }
+
+  function renderChips() {
+    const box = $('#tagchips');
+    if (!box) return;
     const tags = allTags();
     if (state.tag && !tags.some((t) => t.toLowerCase() === state.tag.toLowerCase())) state.tag = '';
-    sel.innerHTML = `<option value="">All tags</option>` + tags.map((t) => `<option value="${esc(t)}">${esc(t)}</option>`).join('');
-    sel.value = state.tag;
-    sel.disabled = !tags.length;
+    box.innerHTML = tags.length
+      ? [`<button class="chip${state.tag ? '' : ' on'}" data-tag="">All</button>`]
+          .concat(tags.map((t) => `<button class="chip${state.tag === t ? ' on' : ''}" data-tag="${esc(t)}">${esc(t)}</button>`))
+          .join('')
+      : '';
+    const bin = $('#go-bin');
+    if (bin) bin.textContent = state.deleted.length ? `Recycle bin (${state.deleted.length})` : 'Recycle bin';
   }
 
-  function renderList() {
+  function renderTable() {
+    const wrap = $('#twrap');
+    if (!wrap) return;
     const list = filtered();
-    const ul = $('#tenant-list');
-    const openIds = new Set(state.tabs.map((t) => t.tenantId));
-    if (state.highlight >= list.length) state.highlight = Math.max(0, list.length - 1);
+    if (!state.selectedId || !list.some((t) => t.id === state.selectedId)) state.selectedId = list.length ? list[0].id : null;
     if (!state.tenants.length) {
-      ul.innerHTML = `<li class="empty">No tenants yet.<br />Click <strong>+ Add tenant</strong> to save your first login.</li>`;
+      wrap.innerHTML = `<div class="empty">No tenants yet.<br /><button class="btn primary" data-add>${icon('plus')}Add your first tenant</button></div>`;
+      $('[data-add]', wrap).onclick = () => editTenant(null);
     } else if (!list.length) {
-      ul.innerHTML = `<li class="empty">Nothing matches your search.</li>`;
+      wrap.innerHTML = '<div class="empty">No tenants match your search.</div>';
     } else {
-      ul.innerHTML = list
-        .map(
-          (t, i) => `
-        <li class="tenant${i === state.highlight && state.query ? ' highlight' : ''}${openIds.has(t.id) ? ' open' : ''}" data-id="${esc(t.id)}" role="option" title="Click to sign in">
-          <div class="t-main">
-            <div class="t-name">${t.favourite ? '<span class="star" title="Favourite">★</span>' : ''}${esc(t.name)}</div>
-            <div class="t-sub">${esc(t.email || t.domain || 'No email saved')}</div>
-            ${t.tags.length ? `<div class="tags">${t.tags.map((g) => `<span class="tag">${esc(g)}</span>`).join('')}</div>` : ''}
-          </div>
-          <div class="t-actions">
-            <button class="icon-btn${t.favourite ? ' on' : ''}" data-act="fav" title="${t.favourite ? 'Remove from favourites' : 'Add to favourites (pins it to the top)'}">${icon('star')}</button>
-            <button class="icon-btn" data-act="copy-pw" title="Copy password">${icon('key')}</button>
-            <button class="icon-btn" data-act="edit" title="Edit">${icon('edit')}</button>
-            <button class="icon-btn" data-act="delete" title="Delete">${icon('trash')}</button>
-          </div>
-        </li>`
-        )
+      const head = COLUMNS.map((c) => {
+        const sorted = state.sort.key === c.key;
+        return `<th class="${c.fixed ? '' : 'sortable'}${sorted ? ' sorted' : ''}" ${c.fixed ? '' : `data-sort="${c.key}"`}>${c.label}${sorted ? (state.sort.dir > 0 ? ' ▴' : ' ▾') : ''}</th>`;
+      }).join('');
+      const rows = list
+        .map((t) => {
+          const st = tenantStatus(t);
+          return `<tr class="trow${t.id === state.selectedId ? ' sel' : ''}" data-id="${esc(t.id)}">
+            <td class="fav"><button class="icon-btn${t.favourite ? ' on' : ''}" data-fav title="${t.favourite ? 'Remove from favourites' : 'Add to favourites'}">${icon('star')}</button></td>
+            <td><span class="nm">${markEl(t.name)}${esc(t.name)}</span></td>
+            <td class="muted">${esc(t.domain)}</td>
+            <td class="muted">${esc(t.email)}</td>
+            <td>${t.tags.map((g) => `<span class="tag">${esc(g)}</span>`).join('')}</td>
+            <td class="muted">${esc(fmtWhen(t.lastUsedAt))}</td>
+            <td class="${st.cls}">${st.text}</td>
+          </tr>`;
+        })
         .join('');
+      wrap.innerHTML = `<table><thead><tr><th></th>${head}</tr></thead><tbody>${rows}</tbody></table>`;
+      paint(wrap);
     }
-    const n = state.tenants.length;
-    $('#tenant-count').textContent = `${n} tenant${n === 1 ? '' : 's'}`;
-    $('#btn-bin').textContent = state.deleted.length ? `Recycle bin (${state.deleted.length})` : 'Recycle bin';
+    renderDetail();
   }
 
-  $('#tenant-list').addEventListener('click', (e) => {
-    const li = e.target.closest('.tenant');
-    if (!li) return;
-    const id = li.dataset.id;
-    const act = e.target.closest('[data-act]');
-    if (!act) return openTenant(id);
-    e.stopPropagation();
-    if (act.dataset.act === 'edit') editTenant(id);
-    if (act.dataset.act === 'delete') deleteTenant(id);
-    if (act.dataset.act === 'copy-pw') copyField(id, 'password');
-    if (act.dataset.act === 'fav') toggleFavourite(id);
-  });
+  function onTableClick(e) {
+    const th = e.target.closest('[data-sort]');
+    if (th) {
+      const key = th.dataset.sort;
+      state.sort = state.sort.key === key ? { key, dir: -state.sort.dir } : { key, dir: 1 };
+      return renderTable();
+    }
+    const tr = e.target.closest('.trow');
+    if (!tr) return;
+    if (e.target.closest('[data-fav]')) return toggleFavourite(tr.dataset.id);
+    selectTenant(tr.dataset.id);
+  }
+
+  function selectTenant(id) {
+    state.selectedId = id;
+    $$('.trow').forEach((r) => r.classList.toggle('sel', r.dataset.id === id));
+    renderDetail();
+  }
+
+  function onTableKey(e) {
+    const list = filtered();
+    const i = list.findIndex((t) => t.id === state.selectedId);
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      const next = list[Math.max(0, Math.min(list.length - 1, i + (e.key === 'ArrowDown' ? 1 : -1)))];
+      if (next) {
+        selectTenant(next.id);
+        const row = $(`.trow[data-id="${CSS.escape(next.id)}"]`);
+        if (row) row.scrollIntoView({ block: 'nearest' });
+      }
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      if (state.selectedId) openTenant(state.selectedId);
+    } else if (e.key === 'Escape' && e.target.value) {
+      e.preventDefault();
+      e.target.value = '';
+      state.query = '';
+      renderTable();
+    }
+  }
+
+  function renderDetail() {
+    const box = $('#detail');
+    if (!box) return;
+    const t = tenantById(state.selectedId);
+    if (!t) {
+      box.innerHTML = '<p class="muted">Select a tenant to see its details.</p>';
+      return;
+    }
+    const open = !!tabForTenant(t.id);
+    const st = tenantStatus(t);
+    box.innerHTML = `
+      <div class="dh">${markEl(t.name, true)}<div><b>${esc(t.name)}</b><span>${esc(t.domain || t.email || '')}</span></div></div>
+      <button class="btn primary wide" data-open>${open ? 'Switch to tab' : 'Sign in'}</button>
+      <dl>
+        <dt>Admin account</dt><dd class="one" title="${esc(t.email)}">${esc(t.email) || '<span class="muted">Not saved</span>'}</dd>
+        <dt>Tenant ID</dt><dd>${t.tenantId ? esc(t.tenantId) : t.domain || t.email ? '<button class="link-btn" data-lookup>Look up</button>' : '<span class="muted">Add a domain to look it up</span>'}</dd>
+        <dt>Status</dt><dd class="${st.cls}">${st.text}</dd>
+        <dt>Passkey sign-in</dt><dd>${t.allowPasskeys ? 'On' : 'Off'}</dd>
+        <dt>Start page</dt><dd>${t.startUrl ? esc(t.startUrl) : 'Microsoft 365 admin centre'}</dd>
+      </dl>
+      <div class="drow">
+        <button class="btn small" data-copy="email" ${t.email ? '' : 'disabled'}>${icon('mail')}Copy email</button>
+        <button class="btn small" data-copy="password" ${t.hasPassword ? '' : 'disabled'}>${icon('key')}Copy password</button>
+      </div>
+      <div class="dsec">Open in</div>
+      <div class="centres">${state.portals
+        .filter((p) => p.key !== 'm365')
+        .map((p) => `<button data-portal="${esc(p.key)}" title="${esc(p.label)}">${esc(p.short)}</button>`)
+        .join('')}</div>
+      ${t.notes ? `<div class="dsec">Notes</div><div class="dnotes">${esc(t.notes)}</div>` : ''}
+      <div class="dfoot"><button class="btn small" data-edit>Edit</button><button class="btn small danger" data-delete>Delete</button></div>`;
+    paint(box);
+    $('[data-open]', box).onclick = () => openTenant(t.id);
+    $$('[data-copy]', box).forEach((b) => (b.onclick = () => copyField(t.id, b.dataset.copy)));
+    $$('[data-portal]', box).forEach((b) => (b.onclick = () => openTenantAt(t.id, b.dataset.portal)));
+    $('[data-edit]', box).onclick = () => editTenant(t.id);
+    $('[data-delete]', box).onclick = () => deleteTenant(t.id);
+    const lk = $('[data-lookup]', box);
+    if (lk) lk.onclick = () => lookupAndSave(t);
+  }
+
+  async function lookupAndSave(t) {
+    try {
+      const r = await call('tenants:lookup', t.domain || t.email);
+      if (!r.found) return toast(`No Microsoft 365 tenant uses ${r.domain}.`);
+      await call('tenants:update', { id: t.id, data: { tenantId: r.tenantId } });
+      await loadTenants();
+      renderAll();
+      toast('Tenant ID saved.');
+    } catch (ex) {
+      showError(ex);
+    }
+  }
+
+  // ------------------------------------------------------------ tenant actions
 
   async function openTenant(id) {
     try {
       await call('tabs:open', id);
-      await loadTenants(); // updates "recently used"
-      renderList();
+      await loadTenants(); // updates "Last opened"
+    } catch (ex) {
+      showError(ex);
+    }
+  }
+
+  async function openTenantAt(id, key) {
+    try {
+      await call('tabs:openAt', { tenantId: id, key });
+      await loadTenants();
     } catch (ex) {
       showError(ex);
     }
   }
 
   async function toggleFavourite(id) {
-    const t = state.tenants.find((x) => x.id === id);
+    const t = tenantById(id);
     if (!t) return;
     try {
       await call('tenants:update', { id, data: { favourite: !t.favourite } });
       await loadTenants();
-      renderList();
-      if (!state.activeTabId) renderPage();
+      renderAll();
     } catch (ex) {
       showError(ex);
     }
@@ -438,19 +675,20 @@
   }
 
   async function deleteTenant(id) {
-    const t = state.tenants.find((x) => x.id === id);
+    const t = tenantById(id);
     if (!t) return;
     try {
       await call('tenants:remove', id);
       await loadTenants();
       renderAll();
-      toast(`"${t.name}" moved to the recycle bin.`, {
-        ms: 8000,
+      toast(`${t.name} moved to the recycle bin.`, {
+        ms: 9000,
         action: {
           label: 'Undo',
           run: async () => {
             await call('tenants:restore', id).catch(showError);
             await loadTenants();
+            state.selectedId = id;
             renderAll();
           },
         },
@@ -461,7 +699,7 @@
   }
 
   async function editTenant(id) {
-    let t = { name: '', domain: '', email: '', password: '', tags: [], notes: '', startUrl: '', allowPasskeys: false };
+    let t = { name: '', domain: '', tenantId: '', email: '', password: '', tags: [], notes: '', startUrl: '', allowPasskeys: false };
     if (id) {
       try {
         t = await call('tenants:get', id);
@@ -469,54 +707,94 @@
         return showError(ex);
       }
     }
+    let tenantId = t.tenantId || '';
     const saved = await modal(
       `<form autocomplete="off" novalidate>
         <h2>${id ? 'Edit tenant' : 'Add tenant'}</h2>
-        <label>Tenant name *<input name="name" maxlength="120" value="${esc(t.name)}" placeholder="e.g. Contoso Ltd" /></label>
-        <div class="grid2">
-          <label>Admin email<input name="email" type="email" maxlength="320" value="${esc(t.email)}" placeholder="admin@contoso.com" /></label>
-          <label>Tenant domain<input name="domain" maxlength="255" value="${esc(t.domain)}" placeholder="contoso.onmicrosoft.com" /></label>
-        </div>
-        <label>Password
-          <div class="pw-row"><input name="password" type="password" value="${esc(t.password)}" />
-          <button type="button" class="btn reveal" data-reveal title="Show or hide the password">Show</button></div>
+        <label>Tenant name<input name="name" maxlength="120" value="${esc(t.name)}" placeholder="Contoso Ltd" /></label>
+        <label>Domain
+          <div class="inline-row"><input name="domain" maxlength="255" value="${esc(t.domain)}" placeholder="contoso.com or contoso.onmicrosoft.com" />
+          <button type="button" class="btn" data-lookup>Look up</button></div>
         </label>
-        <label>Tags <span class="muted small">(separate with commas)</span><input name="tags" maxlength="300" value="${esc(t.tags.join(', '))}" placeholder="e.g. Retail, Priority" /></label>
+        <p class="lookup" data-lookup-out>${tenantId ? `Tenant ID ${esc(tenantId)}` : ''}</p>
+        <div class="grid2">
+          <label>Admin email<input name="email" type="email" maxlength="320" value="${esc(t.email)}" placeholder="admin@contoso.onmicrosoft.com" /></label>
+          <label>Password
+            <div class="inline-row"><input name="password" type="password" value="${esc(t.password)}" />
+            <button type="button" class="btn" data-reveal title="Show or hide the password">Show</button></div>
+          </label>
+        </div>
+        <label>Tags <span class="muted small">(separate with commas)</span><input name="tags" maxlength="300" value="${esc(t.tags.join(', '))}" placeholder="Retail, Priority" /></label>
         <label class="check"><input type="checkbox" name="allowPasskeys" ${t.allowPasskeys ? 'checked' : ''} />
           <span>Allow passkey / security key sign-in for this tenant</span></label>
-        <p class="hint">Leave off unless this admin account uses a passkey or a security key (YubiKey etc.). When off, Windows won't ask "which security key?" when signing in. Authenticator, app codes and text codes work either way.</p>
-        <label>Start page <span class="muted small">(leave blank for the Microsoft 365 admin centre)</span>
+        <p class="hint">Leave off unless this admin account uses a passkey or a security key. When off, Windows won't ask "which security key?" when signing in. Authenticator, app codes and text codes work either way.</p>
+        <label>Start page <span class="muted small">(blank opens the Microsoft 365 admin centre)</span>
           <input name="startUrl" maxlength="1000" value="${esc(t.startUrl)}" placeholder="https://admin.microsoft.com" /></label>
-        <label>Notes<textarea name="notes" maxlength="20000" placeholder="Anything useful: break-glass details, who to call, licence notes…">${esc(t.notes)}</textarea></label>
+        <label>Notes<textarea name="notes" maxlength="20000" placeholder="Break-glass details, who to call, licence notes">${esc(t.notes)}</textarea></label>
         <p class="error" data-err></p>
         <div class="modal-actions"><button type="button" class="btn" data-cancel>Cancel</button>
         <button class="btn primary">${id ? 'Save changes' : 'Add tenant'}</button></div>
       </form>`,
       (root, close) => {
         const form = $('form', root);
+        const f = form.elements;
+        const out = $('[data-lookup-out]', root);
         $('[data-reveal]', root).onclick = (e) => {
-          const box = form.elements.password;
-          const showing = box.type === 'password';
-          box.type = showing ? 'text' : 'password';
+          const showing = f.password.type === 'password';
+          f.password.type = showing ? 'text' : 'password';
           e.currentTarget.textContent = showing ? 'Hide' : 'Show';
         };
+        let lastLooked = t.domain;
+        const lookup = async (quiet) => {
+          const q = f.domain.value.trim() || f.email.value.trim();
+          if (!q) {
+            if (!quiet) out.textContent = 'Enter a domain or admin email first.';
+            return;
+          }
+          out.className = 'lookup';
+          out.textContent = 'Looking up…';
+          try {
+            const r = await call('tenants:lookup', q);
+            lastLooked = f.domain.value.trim();
+            if (r.found) {
+              tenantId = r.tenantId;
+              if (!f.domain.value.trim()) f.domain.value = r.domain;
+              out.className = 'lookup ok';
+              out.textContent = `Found. Tenant ID ${r.tenantId}`;
+            } else {
+              tenantId = '';
+              out.textContent = `No Microsoft 365 tenant uses ${r.domain}.`;
+            }
+          } catch (ex) {
+            out.textContent = friendly(ex);
+          }
+        };
+        $('[data-lookup]', root).onclick = () => lookup(false);
+        f.domain.addEventListener('change', () => {
+          if (f.domain.value.trim() !== lastLooked) {
+            tenantId = '';
+            if (f.domain.value.trim()) lookup(true);
+            else out.textContent = '';
+          }
+        });
         form.onsubmit = async (e) => {
           e.preventDefault();
           const err = $('[data-err]', root);
-          const startUrl = form.elements.startUrl.value.trim();
+          const startUrl = f.startUrl.value.trim();
           if (startUrl && !/^https:\/\/[^\s]+$/i.test(startUrl)) {
             err.textContent = 'The start page must be a web address beginning with https://';
             return;
           }
           const data = {
-            name: form.elements.name.value,
-            email: form.elements.email.value,
-            domain: form.elements.domain.value,
-            password: form.elements.password.value,
-            tags: form.elements.tags.value,
+            name: f.name.value,
+            email: f.email.value,
+            domain: f.domain.value,
+            tenantId,
+            password: f.password.value,
+            tags: f.tags.value,
             startUrl,
-            notes: form.elements.notes.value,
-            allowPasskeys: form.elements.allowPasskeys.checked,
+            notes: f.notes.value,
+            allowPasskeys: f.allowPasskeys.checked,
           };
           try {
             const r = id ? await call('tenants:update', { id, data }) : await call('tenants:add', data);
@@ -529,123 +807,12 @@
     );
     if (saved) {
       await loadTenants();
+      state.selectedId = saved.id;
+      if (!id && !state.activeTabId) state.page = 'tenants';
       renderAll();
-      toast(id ? 'Changes saved.' : `"${saved.name}" added.`);
+      toast(id ? 'Changes saved.' : `${saved.name} added.`);
     }
   }
-
-  $('#btn-add').onclick = () => editTenant(null);
-
-  // ---- search & keyboard
-  const search = $('#search');
-  search.addEventListener('input', () => {
-    state.query = search.value;
-    state.highlight = 0;
-    renderList();
-  });
-  search.addEventListener('keydown', (e) => {
-    const list = filtered();
-    if (e.key === 'ArrowDown') {
-      e.preventDefault();
-      state.highlight = Math.min(list.length - 1, state.highlight + 1);
-      renderList();
-      scrollHighlight();
-    } else if (e.key === 'ArrowUp') {
-      e.preventDefault();
-      state.highlight = Math.max(0, state.highlight - 1);
-      renderList();
-      scrollHighlight();
-    } else if (e.key === 'Enter') {
-      e.preventDefault();
-      const t = list[state.query ? state.highlight : 0];
-      if (t && (state.query || list.length === 1)) openTenant(t.id);
-    } else if (e.key === 'Escape') {
-      search.value = '';
-      state.query = '';
-      renderList();
-    }
-  });
-  function scrollHighlight() {
-    const el = $('.tenant.highlight');
-    if (el) el.scrollIntoView({ block: 'nearest' });
-  }
-  $('#filter-tag').onchange = (e) => {
-    state.tag = e.target.value;
-    renderList();
-  };
-  $('#sort').onchange = (e) => {
-    state.sort = e.target.value;
-    renderList();
-  };
-
-  document.addEventListener('keydown', (e) => {
-    if ($('#screen-main').hidden || openModals) return;
-    const k = e.key.toLowerCase();
-    if (e.ctrlKey && k === 'k') {
-      e.preventDefault();
-      focusSearch();
-    } else if (e.ctrlKey && k === 'f') {
-      e.preventDefault();
-      if (state.activeTabId) openFind(state.activeTabId);
-      else focusSearch();
-    } else if (e.ctrlKey && state.activeTabId && (k === '=' || k === '+' || k === '-' || k === '0')) {
-      e.preventDefault();
-      call('tabs:zoom', { id: state.activeTabId, action: k === '0' ? 'reset' : k === '-' ? 'out' : 'in' }).catch(showError);
-    } else if (e.ctrlKey && k === 'b') {
-      e.preventDefault();
-      toggleSidebar();
-    } else if (e.key === 'F11') {
-      e.preventDefault();
-      call('win:fullscreen').catch(showError);
-    } else if (e.ctrlKey && k === 'n') {
-      e.preventDefault();
-      editTenant(null);
-    } else if (e.ctrlKey && k === 'w' && state.activeTabId) {
-      e.preventDefault();
-      call('tabs:close', state.activeTabId).catch(showError);
-    } else if (e.ctrlKey && k === 'tab') {
-      e.preventDefault();
-      const ids = [null, ...state.tabs.map((t) => t.id)];
-      const i = ids.indexOf(state.activeTabId);
-      selectTab(ids[(i + (e.shiftKey ? -1 : 1) + ids.length) % ids.length]);
-    }
-  });
-
-  function focusSearch() {
-    setSidebar(true);
-    search.focus();
-    search.select();
-  }
-
-  // ---- show / hide the tenant list
-  function setSidebar(show) {
-    document.body.classList.toggle('sidebar-hidden', !show);
-    $('#btn-sidebar').title = show ? 'Hide the tenant list (Ctrl+B)' : 'Show the tenant list (Ctrl+B)';
-    try {
-      localStorage.setItem('tenanthop.sidebar', show ? 'shown' : 'hidden');
-    } catch {
-      /* not essential */
-    }
-    // Move any messages to wherever they can be seen.
-    const from = show ? $('#toast-bar') : $('#toasts');
-    const to = show ? $('#toasts') : $('#toast-bar');
-    while (from.firstChild) to.appendChild(from.firstChild);
-    while (to.children.length > (show ? 3 : 1)) to.firstElementChild.remove();
-    requestAnimationFrame(sendBounds);
-  }
-  function toggleSidebar() {
-    setSidebar(document.body.classList.contains('sidebar-hidden'));
-  }
-  $('#btn-sidebar').innerHTML = icon('sidebar');
-  $('#btn-sidebar').onclick = toggleSidebar;
-  try {
-    if (localStorage.getItem('tenanthop.sidebar') === 'hidden') document.body.classList.add('sidebar-hidden');
-  } catch {
-    /* not essential */
-  }
-  api.on('ui:toggle-sidebar', toggleSidebar);
-  $('#tb-fullscreen').innerHTML = icon('expand');
-  $('#tb-fullscreen').onclick = () => call('win:fullscreen').catch(showError);
 
   // ------------------------------------------------------------ tabs
 
@@ -653,30 +820,37 @@
     return state.tabs.find((t) => t.id === state.activeTabId) || null;
   }
 
+  const PAGE_TITLES = { tenants: 'All tenants', activity: 'Activity', backups: 'Backups', settings: 'Settings', bin: 'Recycle bin' };
+
   function renderTabs() {
     const strip = $('#tabstrip');
-    const homeActive = !state.activeTabId;
     strip.innerHTML =
-      `<div class="tab home${homeActive ? ' active' : ''}" data-tab="" role="tab" title="Home"><span class="tab-label">Home</span></div>` +
+      `<div class="tab home${state.activeTabId ? '' : ' on'}" data-tab="" role="tab">${PAGE_TITLES[state.page]}</div>` +
       state.tabs
         .map(
-          (t) => `<div class="tab${t.id === state.activeTabId ? ' active' : ''}" data-tab="${esc(t.id)}" role="tab" title="${esc(t.name)}${t.pageTitle ? ' — ' + esc(t.pageTitle) : ''}">
-            ${t.loading ? '<span class="spinner"></span>' : ''}
-            <span class="tab-label">${esc(t.name)}${t.isChild ? ' ↗' : ''}</span>
-            <button class="icon-btn tab-close" data-close="${esc(t.id)}" title="Close tab (Ctrl+W) and clear its sign-in">${icon('close')}</button>
+          (t) => `<div class="tab${t.id === state.activeTabId ? ' on' : ''}" data-tab="${esc(t.id)}" role="tab" title="${esc(t.name)}${t.pageTitle ? ': ' + esc(t.pageTitle) : ''}">
+            ${t.loading ? '<span class="spinner"></span>' : `<span class="bar" data-colour="${esc(t.name)}"></span>`}
+            <span class="label">${esc(t.name)}${t.isChild ? ` <span class="sub">${esc(subTitle(t))}</span>` : ''}</span>
+            <button class="icon-btn x" data-close="${esc(t.id)}" title="Close tab (Ctrl+W). Clears its sign-in when it's the tenant's last tab">${icon('close')}</button>
           </div>`
         )
         .join('');
+    paint(strip);
+    $$('.menu button').forEach((b) => b.classList.toggle('on', !state.activeTabId && b.dataset.go === state.page));
 
     const t = activeTab();
     $('#toolbar').hidden = !t;
+    $('#edge').hidden = !t;
     $('#signin-hint').hidden = !(t && t.onSignInPage && !t.covered);
     if (t) {
+      $('#edge').style.setProperty('--t', tenantColour(t.name));
       $('[data-nav=back]').disabled = !t.canBack;
       $('[data-nav=forward]').disabled = !t.canForward;
-      $('#address').textContent = t.url;
+      $('#addr-who').innerHTML = `${markEl(t.name)}${esc(t.name)}`;
+      paint($('#addr-who'));
+      $('#address').textContent = t.url.replace(/^https:\/\//, '');
       $('#address').title = t.url;
-      const tenant = state.tenants.find((x) => x.id === t.tenantId);
+      const tenant = tenantById(t.tenantId);
       $('#tb-copy-pw').disabled = !tenant || !tenant.hasPassword;
       $('#tb-copy-email').disabled = !tenant || !tenant.email;
       $('#tb-notes').disabled = !tenant || !tenant.notes;
@@ -686,14 +860,39 @@
     }
     if (state.findTabId && state.findTabId !== state.activeTabId) closeFind();
     renderNotes();
+    renderStatus();
+  }
+
+  // Short name for a ↗ tab: the admin centre it shows, from its address.
+  function subTitle(t) {
+    const host = (() => {
+      try {
+        return new URL(t.url).hostname;
+      } catch {
+        return '';
+      }
+    })();
+    const known = [
+      ['exchange', 'Exchange'],
+      ['entra', 'Entra'],
+      ['intune', 'Intune'],
+      ['security', 'Defender'],
+      ['purview', 'Purview'],
+      ['teams', 'Teams'],
+      ['sharepoint', 'SharePoint'],
+      ['portal.azure', 'Azure'],
+    ];
+    const hit = known.find(([k]) => host.includes(k));
+    return hit ? hit[1] : t.pageTitle ? t.pageTitle.slice(0, 24) : '↗';
   }
 
   function renderNotes() {
     const t = activeTab();
-    const tenant = t && state.tenants.find((x) => x.id === t.tenantId);
-    const show = !!(state.notesOpen && tenant && tenant.notes);
-    $('#notes-panel').hidden = !show;
-    if (show) $('#notes-body').textContent = tenant.notes;
+    const tenant = t && tenantById(t.tenantId);
+    const showIt = !!(state.notesOpen && tenant && tenant.notes);
+    $('#notes-panel').hidden = !showIt;
+    $('#tb-notes').classList.toggle('on', showIt);
+    if (showIt) $('#notes-body').textContent = tenant.notes;
   }
 
   $('#tabstrip').addEventListener('click', (e) => {
@@ -715,18 +914,31 @@
     call('tabs:select', id).catch(showError);
   }
 
+  function selectTabByNumber(n) {
+    const ids = [null, ...state.tabs.map((t) => t.id)];
+    if (n === 9) return selectTab(ids[ids.length - 1]);
+    if (n - 1 < ids.length) selectTab(ids[n - 1]);
+  }
+
   $$('[data-nav]').forEach((b) => {
     b.innerHTML = icon(b.dataset.nav);
     b.onclick = () => state.activeTabId && call('tabs:nav', { id: state.activeTabId, action: b.dataset.nav }).catch(showError);
   });
+  $$('[data-icon]').forEach((s) => (s.innerHTML = icon(s.dataset.icon)));
+  $('#tb-copy-email').innerHTML = icon('mail');
+  $('#tb-copy-pw').innerHTML = icon('key');
+  $('#tb-notes').innerHTML = icon('note');
+  $('#tb-fullscreen').innerHTML = icon('expand');
   $('#tb-copy-email').onclick = () => activeTab() && copyField(activeTab().tenantId, 'email');
+  $('#tb-copy-pw').onclick = () => activeTab() && copyField(activeTab().tenantId, 'password');
+  $('#tb-fullscreen').onclick = () => call('win:fullscreen').catch(showError);
   $('#tb-zoom').onclick = () => state.activeTabId && call('tabs:zoom', { id: state.activeTabId, action: 'reset' }).catch(showError);
   $('#tb-signin').onclick = async () => {
     const t = activeTab();
     if (!t) return;
     const ok = await confirmBox(
       'Sign in again?',
-      `This signs <strong>${esc(t.name)}</strong> out completely (including any ↗ tabs for it) and signs back in with the saved email and password. You'll need to do the 2FA step again.`,
+      `This signs ${esc(t.name)} out completely, including its other tabs, and signs back in with the saved email and password. You'll need to do the 2FA step again.`,
       'Sign in again'
     );
     if (ok) call('tabs:signInAgain', t.id).catch(showError);
@@ -735,6 +947,15 @@
     if (!state.activeTabId) return;
     const r = e.currentTarget.getBoundingClientRect();
     call('tabs:portals', { id: state.activeTabId, x: r.left, y: r.bottom + 2 }).catch(showError);
+  };
+  $('#tb-notes').onclick = () => {
+    state.notesOpen = !state.notesOpen;
+    renderNotes();
+  };
+  $('#notes-close').innerHTML = icon('close');
+  $('#notes-close').onclick = () => {
+    state.notesOpen = false;
+    renderNotes();
   };
 
   // ---- find on page
@@ -779,12 +1000,73 @@
     $('#find-count').textContent = findInput.value ? (matches ? `${active} of ${matches}` : 'No matches') : '';
   });
 
-  // ---- update banner
+  api.on('tabs:changed', ({ tabs, activeTabId }) => {
+    const cameHome = !activeTabId && state.activeTabId;
+    state.tabs = tabs;
+    state.activeTabId = activeTabId;
+    renderTabs();
+    const t = activeTab();
+    if (t && t.covered) renderCover(t);
+    else if (cameHome || (!activeTabId && state.page !== 'tenants')) renderPage();
+    else if (!activeTabId) renderTable(); // statuses changed
+    if (!t || !t.covered) state.coverFor = null;
+  });
+
+  // Shown instead of the page while TenantHop types the email and password.
+  function renderCover(t) {
+    if (state.coverFor === t.id) return;
+    state.coverFor = t.id;
+    const el = $('#page');
+    el.innerHTML = `
+      <div class="cover">
+        <div class="spinner big"></div>
+        <h2>Signing in to ${esc(t.name)}</h2>
+        <p>Entering the email and password. The page appears when it's time for your 2FA.</p>
+        <button class="btn" data-uncover>Show the page now</button>
+      </div>`;
+    $('[data-uncover]', el).onclick = () => call('tabs:uncover', t.id).catch(showError);
+  }
+
+  // Tell the main process exactly where tenant pages should be drawn.
+  function sendBounds() {
+    const r = $('#view-host').getBoundingClientRect();
+    call('tabs:bounds', { x: r.left, y: r.top, width: r.width, height: r.height }).catch(() => {});
+  }
+  new ResizeObserver(sendBounds).observe($('#view-host'));
+  window.addEventListener('resize', sendBounds);
+
+  // ------------------------------------------------------------ status bar (right side)
+
+  function renderStatus() {
+    const box = $('#status-right');
+    if (!state.app || state.app.stage !== 'ready') return (box.innerHTML = '');
+    const t = activeTab();
+    const segs = [];
+    if (t) {
+      const tenant = tenantById(t.tenantId);
+      if (tenant) {
+        const st = tenantStatus(tenant);
+        const text = st.key === 'live' && tenant.email ? `Signed in as ${tenant.email}` : st.text;
+        segs.push(`<span class="dot ${st.key}"></span>${esc(text)}`);
+        if (tenant.tenantId) segs.push(`Tenant ID ${esc(tenant.tenantId)}`);
+      }
+      if (state.app.idleCloseHours) segs.push(`Closes after ${state.app.idleCloseHours} h unused`);
+    } else {
+      const n = state.tenants.length;
+      segs.push(`${n} tenant${n === 1 ? '' : 's'}`);
+      const open = new Set(state.tabs.map((x) => x.tenantId)).size;
+      if (open) segs.push(`${open} open`);
+    }
+    box.innerHTML = segs.map((s) => `<span class="seg">${s}</span>`).join('');
+  }
+
+  // ------------------------------------------------------------ updates
+
   function renderUpdate() {
     const u = state.app && state.app.update;
-    $('#update-banner').hidden = !u;
+    $('#update-area').hidden = !u;
     if (!u || state.updating) return;
-    $('#update-text').textContent = `TenantHop ${u.version} is available`;
+    $('#update-text').textContent = `Version ${u.version} available`;
     $('#update-get').textContent = u.canInstall ? 'Update now' : 'Download';
     $('#update-get').hidden = false;
     $('#update-progress').hidden = true;
@@ -800,7 +1082,7 @@
     if (!u) return;
     if (!u.canInstall) return call('app:openRelease', u.url).catch(showError);
     state.updating = true;
-    showProgress('Downloading update… 0%', 0);
+    showProgress('Downloading update 0%', 0);
     try {
       await call('app:installUpdate');
     } catch (ex) {
@@ -812,16 +1094,16 @@
   api.on('app:update-progress', ({ percent, installing, failed }) => {
     if (failed || !state.updating) return;
     if (installing) showProgress('Installing…', 100);
-    else showProgress(`Downloading update… ${percent}%`, percent);
+    else showProgress(`Downloading update ${percent}%`, percent);
+  });
+  api.on('app:update', (u) => {
+    if (state.app) state.app.update = u;
+    renderUpdate();
   });
 
   // ---- what's new (once, after an update)
   function whatsNewHtml(entries) {
-    return entries
-      .map(
-        (e) => `<h3>Version ${esc(e.version)}</h3><ul>${e.changes.map((c) => `<li>${esc(c)}</li>`).join('')}</ul>`
-      )
-      .join('');
+    return entries.map((e) => `<h3>Version ${esc(e.version)}</h3><ul>${e.changes.map((c) => `<li>${esc(c)}</li>`).join('')}</ul>`).join('');
   }
   async function showWhatsNew(w) {
     await modal(
@@ -837,125 +1119,136 @@
     call('app:whatsNewSeen').catch(() => {});
     await showWhatsNew(w);
   }
-  api.on('app:update', (u) => {
-    if (state.app) state.app.update = u;
-    renderUpdate();
-  });
-  $('#tb-copy-pw').onclick = () => activeTab() && copyField(activeTab().tenantId, 'password');
-  $('#tb-notes').onclick = () => {
-    state.notesOpen = !state.notesOpen;
-    renderNotes();
-  };
-  $('#notes-close').innerHTML = icon('close');
-  $('#notes-close').onclick = () => {
-    state.notesOpen = false;
-    renderNotes();
-  };
-
-  api.on('tabs:changed', ({ tabs, activeTabId }) => {
-    const cameHome = !activeTabId && state.activeTabId;
-    state.tabs = tabs;
-    state.activeTabId = activeTabId;
-    renderTabs();
-    renderList();
-    const t = activeTab();
-    if (t && t.covered) renderCover(t);
-    else if (cameHome) renderPage();
-    if (!t || !t.covered) state.coverFor = null;
-  });
-
-  // Shown instead of the page while TenantHop types the email and password.
-  function renderCover(t) {
-    if (state.coverFor === t.id) return; // already showing; don't restart the animation
-    state.coverFor = t.id;
-    const el = $('#page');
-    el.innerHTML = `
-      <div class="cover">
-        <div class="spinner big"></div>
-        <h2>Signing in to ${esc(t.name)}</h2>
-        <p class="muted">Entering the email and password for you. The page will appear when it's time for your 2FA.</p>
-        <button class="btn" data-uncover>Show the page now</button>
-      </div>`;
-    $('[data-uncover]', el).onclick = () => call('tabs:uncover', t.id).catch(showError);
+  async function showChangelog() {
+    try {
+      const log = await call('app:changelog');
+      const current = log.filter((e) => !isNewerVersion(e.version, state.app.version));
+      await showWhatsNew({ version: state.app.version, entries: current.slice(0, 6) });
+    } catch (ex) {
+      showError(ex);
+    }
   }
 
-  // Tell the main process exactly where tenant pages should be drawn.
-  function sendBounds() {
-    const r = $('#view-host').getBoundingClientRect();
-    call('tabs:bounds', { x: r.left, y: r.top, width: r.width, height: r.height }).catch(() => {});
-  }
-  new ResizeObserver(sendBounds).observe($('#view-host'));
-  window.addEventListener('resize', sendBounds);
-
-  // ------------------------------------------------------------ home tab pages
+  // ------------------------------------------------------------ pages
 
   function goPage(page) {
     state.page = page;
-    selectTab(null);
-    renderPage();
+    if (state.activeTabId) selectTab(null); // tabs:changed will draw the page
+    else {
+      renderTabs();
+      renderPage();
+    }
   }
 
   function renderPage() {
     state.coverFor = null;
     const el = $('#page');
-    if (state.page === 'bin') return renderBin(el);
+    if (state.page !== 'tenants') el.innerHTML = '';
+    if (state.page === 'activity') return renderActivity(el);
+    if (state.page === 'backups') return renderBackups(el);
     if (state.page === 'settings') return renderSettings(el);
-    renderHome(el);
+    if (state.page === 'bin') return renderBin(el);
+    if (!$('.tenants', el)) el.innerHTML = '';
+    renderTenantsPage(el);
   }
 
-  function renderHome(el) {
-    const recent = [...state.tenants]
-      .filter((t) => t.lastUsedAt)
-      .sort((a, b) => b.lastUsedAt - a.lastUsedAt)
-      .slice(0, 6);
+  $$('.menu button').forEach((b) => (b.onclick = () => goPage(b.dataset.go)));
+
+  // ---- activity
+  async function renderActivity(el) {
+    let list = [];
+    try {
+      list = await call('activity:list', { days: state.activityDays });
+    } catch (ex) {
+      showError(ex);
+    }
+    if (state.page !== 'activity' || state.activeTabId) return;
+    const totals = new Map();
+    for (const e of list) {
+      const k = e.name;
+      const t = totals.get(k) || { name: k, sessions: 0, ms: 0, finished: 0, open: 0 };
+      t.sessions++;
+      if (e.end) {
+        t.ms += e.durationMs;
+        t.finished++;
+      } else if (!e.unknownEnd) t.open++;
+      totals.set(k, t);
+    }
+    const sum = [...totals.values()].sort((a, b) => b.ms - a.ms);
     el.innerHTML = `
-      <h2>Pick a tenant to sign in</h2>
-      <p class="muted">Click a tenant on the left (or search and press Enter). It opens in its own private tab and fills in the email and password for you. You just complete the 2FA step.</p>
-      ${
-        recent.length
-          ? `<h3>Recently used</h3><div class="cards">${recent
-              .map((t) => `<button class="mini" data-open="${esc(t.id)}"><div class="t-name">${esc(t.name)}</div><div class="t-sub">${esc(t.email || t.domain)}</div><div class="t-sub">${esc(fmtDate(t.lastUsedAt))}</div></button>`)
-              .join('')}</div>`
-          : ''
+      <div class="doc">
+        <div class="doc-head"><h2>Activity</h2>
+          <div class="seg">${[7, 30, 90].map((d) => `<button data-days="${d}" class="${state.activityDays === d ? 'on' : ''}">${d} days</button>`).join('')}</div>
+          <button class="btn" data-export ${list.length ? '' : 'disabled'}>Export CSV…</button>
+          <button class="btn danger" data-clear ${list.length ? '' : 'disabled'}>Clear history</button>
+        </div>
+        <p class="muted">Time runs from opening a tenant until its last tab closes. Kept for a year, encrypted with your logins, and never sent anywhere.</p>
+        ${
+          list.length
+            ? `<h3 class="mt10">Time per tenant</h3>
+               <div class="totals">${sum
+                 .map((t) => `<div class="total">${markEl(t.name)}<b>${esc(t.name)}</b><span>${t.sessions} session${t.sessions === 1 ? '' : 's'}, ${t.finished ? esc(fmtDuration(t.ms)) : t.open ? 'open now' : 'time unknown'}</span></div>`)
+                 .join('')}</div>
+               <h3>Sessions</h3>
+               <table><thead><tr><th>Tenant</th><th>Opened</th><th>Closed</th><th class="num">Time</th></tr></thead><tbody>${list
+                 .map(
+                   (e) => `<tr><td><span class="nm">${markEl(e.name)}${esc(e.name)}</span></td><td>${esc(fmtDate(e.start))}</td>
+                   <td class="muted">${e.end ? esc(fmtTime(e.end)) : e.unknownEnd ? 'Unknown' : 'Still open'}</td>
+                   <td class="num">${e.end ? esc(fmtDuration(e.durationMs)) : '—'}</td></tr>`
+                 )
+                 .join('')}</tbody></table>`
+            : `<p class="empty">No tenants opened in the last ${state.activityDays} days.</p>`
+        }
+      </div>`;
+    paint(el);
+    $$('[data-days]', el).forEach(
+      (b) =>
+        (b.onclick = () => {
+          state.activityDays = Number(b.dataset.days);
+          renderActivity(el);
+        })
+    );
+    $('[data-export]', el).onclick = async () => {
+      try {
+        if (await call('activity:export')) toast('Activity exported.');
+      } catch (ex) {
+        showError(ex);
       }
-      <h3>Good to know</h3>
-      <ul class="keys">
-        <li>Each tab is completely separate. Closing a tab wipes its cookies and sign-in, so the next tenant always starts clean.</li>
-        <li>You can have several tenants open at once, each in its own tab.</li>
-        <li>Links that open a new window (like the Exchange admin centre) open as an extra tab for the same tenant, marked ↗.</li>
-      </ul>
-      <h3>Shortcuts</h3>
-      <ul class="keys">
-        <li><kbd>Ctrl</kbd>+<kbd>K</kbd> search tenants, then <kbd>↑</kbd> <kbd>↓</kbd> and <kbd>Enter</kbd> to open</li>
-        <li><kbd>Ctrl</kbd>+<kbd>B</kbd> hide or show this tenant list, <kbd>F11</kbd> full screen</li>
-        <li><kbd>Ctrl</kbd>+<kbd>F</kbd> find on the page, <kbd>Ctrl</kbd>+<kbd>+</kbd> / <kbd>-</kbd> / <kbd>0</kbd> zoom in, out, reset</li>
-        <li><kbd>Ctrl</kbd>+<kbd>N</kbd> add a tenant</li>
-        <li><kbd>Ctrl</kbd>+<kbd>Tab</kbd> next tab, <kbd>Ctrl</kbd>+<kbd>W</kbd> close tab, <kbd>F5</kbd> reload</li>
-      </ul>`;
-    $$('[data-open]', el).forEach((b) => (b.onclick = () => openTenant(b.dataset.open)));
+    };
+    $('[data-clear]', el).onclick = async () => {
+      if (!(await confirmBox('Clear activity history?', 'Every recorded session will be deleted. Your tenants are not affected.', 'Clear history', true))) return;
+      try {
+        await call('activity:clear');
+        renderActivity(el);
+      } catch (ex) {
+        showError(ex);
+      }
+    };
   }
 
+  // ---- recycle bin
   function renderBin(el) {
     const items = [...state.deleted].sort((a, b) => b.deletedAt - a.deletedAt);
     el.innerHTML = `
-      <div class="page-head"><h2>Recycle bin</h2>
-        <div class="row"><button class="btn" data-back>Back</button>
-        <button class="btn danger" data-empty ${items.length ? '' : 'disabled'}>Empty recycle bin</button></div></div>
-      <p class="muted mt10">Deleted tenants stay here for 30 days, then they are removed for good.</p>
-      ${
-        items.length
-          ? `<table><thead><tr><th>Tenant</th><th>Deleted</th><th>Removed in</th><th></th></tr></thead><tbody>
-          ${items
-            .map(
-              (t) => `<tr><td><strong>${esc(t.name)}</strong><div class="t-sub">${esc(t.email || t.domain)}</div></td>
-              <td>${esc(fmtDate(t.deletedAt))}</td><td>${daysLeft(t.purgeAt)} days</td>
-              <td class="actions"><button class="btn small" data-restore="${esc(t.id)}">Restore</button>
-              <button class="btn small" data-purge="${esc(t.id)}">Delete forever</button></td></tr>`
-            )
-            .join('')}</tbody></table>`
-          : '<p class="empty">The recycle bin is empty.</p>'
-      }`;
-    $('[data-back]', el).onclick = () => goPage('home');
+      <div class="doc">
+        <div class="doc-head"><h2>Recycle bin</h2>
+          <button class="btn danger" data-empty ${items.length ? '' : 'disabled'}>Empty recycle bin</button></div>
+        <p class="muted">Deleted tenants stay here for 30 days, then they are removed for good.</p>
+        ${
+          items.length
+            ? `<table><thead><tr><th>Tenant</th><th>Deleted</th><th>Removed in</th><th></th></tr></thead><tbody>
+            ${items
+              .map(
+                (t) => `<tr><td><span class="nm">${markEl(t.name)}${esc(t.name)}</span></td>
+                <td>${esc(fmtDate(t.deletedAt))}</td><td>${daysLeft(t.purgeAt)} days</td>
+                <td class="actions"><button class="btn small" data-restore="${esc(t.id)}">Restore</button>
+                <button class="btn small danger" data-purge="${esc(t.id)}">Delete forever</button></td></tr>`
+              )
+              .join('')}</tbody></table>`
+            : '<p class="empty">The recycle bin is empty.</p>'
+        }
+      </div>`;
+    paint(el);
     $$('[data-restore]', el).forEach(
       (b) =>
         (b.onclick = async () => {
@@ -982,77 +1275,121 @@
     };
   }
 
-  async function renderSettings(el) {
-    const a = state.app;
-    let backups = { dir: a.backupDir, items: [] };
+  // ---- backups
+  async function renderBackups(el) {
+    let backups = { dir: state.app.backupDir, items: [] };
     try {
       backups = await call('backups:list');
     } catch (ex) {
       showError(ex);
     }
-    if (state.page !== 'settings' || state.activeTabId) return; // user moved on meanwhile
+    if (state.page !== 'backups' || state.activeTabId) return;
     el.innerHTML = `
-      <div class="page-head"><h2>Settings</h2><button class="btn" data-back>Back</button></div>
-
-      <div class="section"><h3>Appearance</h3>
-        <div class="seg" data-theme-seg>
-          ${['system', 'light', 'dark'].map((t) => `<button data-theme="${t}" class="${a.theme === t ? 'on' : ''}">${t === 'system' ? 'Match system' : t[0].toUpperCase() + t.slice(1)}</button>`).join('')}
-        </div>
-      </div>
-
-      <div class="section"><h3>Security</h3>
-        ${
-          a.needsPassword
-            ? `<p>TenantHop asks for your app password when it opens.</p>
-               <div class="row"><button class="btn" data-pw-change>Change app password</button>
-               ${a.osProtection ? '<button class="btn" data-pw-remove>Stop asking for a password</button>' : ''}</div>
-               <div class="row"><label class="check flat">Lock automatically after
-                 <select data-autolock class="autow">${[0, 5, 10, 15, 30, 60]
-                   .map((m) => `<option value="${m}" ${Number(a.autoLockMinutes) === m ? 'selected' : ''}>${m ? m + ' minutes idle' : 'Never'}</option>`)
-                   .join('')}</select></label></div>`
-            : `<p>Your logins are encrypted and locked to this ${a.platform === 'win32' ? 'Windows' : ''} user account. Anyone signed in as you can open TenantHop.</p>
-               <button class="btn" data-pw-set>Also require an app password</button>`
-        }
-        <div class="row mt10"><label class="check flat">Close tenant tabs left unused for
-          <select data-idle class="autow">${[0, 1, 2, 4, 8]
-            .map((h) => `<option value="${h}" ${Number(a.idleCloseHours) === h ? 'selected' : ''}>${h ? h + (h === 1 ? ' hour' : ' hours') : 'Never close them'}</option>`)
-            .join('')}</select></label></div>
-        <p class="hint mt8">A forgotten signed-in admin tab is a risk. Closing it also clears its sign-in. A tenant only closes when none of its tabs (including ↗ tabs) has been used for that long.</p>
-        <p class="hint">Passkeys and security keys are now set per tenant: edit a tenant and tick "Allow passkey / security key sign-in".</p>
-      </div>
-
-      <div class="section"><h3>Import and export</h3>
-        <div class="row">
-          <button class="btn" data-import>Import…</button>
-          <button class="btn" data-export-enc>Export (encrypted)…</button>
-          <button class="btn" data-export-csv>Export as spreadsheet (CSV)…</button>
-        </div>
-        <p class="hint mt8">Import accepts TenantHop exports and CSV files with columns like name, email, password, domain, tags, notes. Tenants that are already saved are skipped.</p>
-      </div>
-
-      <div class="section"><h3>Backups</h3>
-        <p class="muted">A backup is made after setup and then once a week. The 6 newest are kept. Backups stay encrypted and can only be restored on this computer and user account. To move to another computer, use an encrypted export.</p>
+      <div class="doc">
+        <div class="doc-head"><h2>Backups</h2>
+          <button class="btn" data-bk-open>Open folder</button><button class="btn" data-bk-change>Change folder…</button><button class="btn primary" data-bk-now>Back up now</button></div>
+        <p class="muted">A backup is made after setup and then once a week, and the 6 newest are kept. Backups stay encrypted and can only be restored on this computer and user account. To move to another computer, use an encrypted export in Settings.</p>
         <p class="mono small">${esc(backups.dir)}</p>
-        <div class="row"><button class="btn" data-bk-now>Back up now</button><button class="btn" data-bk-open>Open folder</button><button class="btn" data-bk-change>Change folder…</button></div>
         ${
           backups.items.length
-            ? `<table class="mt10"><thead><tr><th>Backup</th><th>Type</th><th></th></tr></thead><tbody>${backups.items
-                .map((b) => `<tr><td>${esc(fmtDate(b.created))}</td><td>${esc(b.reason || '')}</td><td class="actions"><button class="btn small" data-bk-restore="${esc(b.file)}">Restore</button></td></tr>`)
+            ? `<table class="mt10"><thead><tr><th>Made</th><th>Type</th><th></th></tr></thead><tbody>${backups.items
+                .map((b) => `<tr><td>${esc(fmtDate(b.created))}</td><td class="muted">${esc(b.reason || '')}</td><td class="actions"><button class="btn small" data-bk-restore="${esc(b.file)}">Restore</button></td></tr>`)
                 .join('')}</tbody></table>`
-            : '<p class="hint mt8">No backups yet.</p>'
+            : '<p class="empty">No backups yet.</p>'
         }
-      </div>
+      </div>`;
+    $('[data-bk-now]', el).onclick = async () => {
+      try {
+        await call('backups:now');
+        toast('Backup made.');
+        renderPage();
+      } catch (ex) {
+        showError(ex);
+      }
+    };
+    $('[data-bk-open]', el).onclick = () => call('backups:openFolder').catch(showError);
+    $('[data-bk-change]', el).onclick = async () => {
+      try {
+        const dir = await call('backups:changeFolder');
+        if (dir) {
+          state.app.backupDir = dir;
+          toast('Backup folder changed.');
+          renderPage();
+        }
+      } catch (ex) {
+        showError(ex);
+      }
+    };
+    $$('[data-bk-restore]', el).forEach(
+      (b) =>
+        (b.onclick = async () => {
+          const ok = await confirmBox('Restore this backup?', 'All open tenant tabs will close and your current saved logins will be replaced by the ones in this backup. A copy of the current data is kept as "before-restore.json" in the data folder.', 'Restore', true);
+          if (!ok) return;
+          try {
+            state.app = await call('backups:restore', b.dataset.bkRestore);
+            toast('Backup restored.');
+            state.page = 'tenants';
+            applyAppState();
+          } catch (ex) {
+            showError(ex);
+            await refreshState().catch(() => {});
+          }
+        })
+    );
+  }
 
-      <div class="section"><h3>About</h3>
-        <p>TenantHop ${esc(a.version)}${a.update ? ` · <strong>version ${esc(a.update.version)} is available</strong>` : ''}</p>
-        <div class="row"><label class="check flat"><input type="checkbox" data-upd ${a.checkUpdates ? 'checked' : ''} /> Check for new versions automatically</label>
-          <button class="btn small" data-upd-now>Check now</button>
-          <button class="btn small" data-changelog>What's new</button></div>
-        <p class="hint mt8">Everything stays on this computer: no accounts and no tracking. TenantHop only talks to Microsoft's sign-in and admin pages and, if update checks are on, reads the public release list on GitHub twice a day.</p>
-        <p class="mono small">Data folder: ${esc(a.dataDir)}</p>
+  // ---- settings
+  function renderSettings(el) {
+    const a = state.app;
+    el.innerHTML = `
+      <div class="doc">
+        <div class="doc-head"><h2>Settings</h2></div>
+
+        <div class="section"><h3>Appearance</h3>
+          <div class="seg">${['system', 'light', 'dark'].map((t) => `<button data-theme="${t}" class="${a.theme === t ? 'on' : ''}">${t === 'system' ? 'Match system' : t[0].toUpperCase() + t.slice(1)}</button>`).join('')}</div>
+        </div>
+
+        <div class="section"><h3>Security</h3>
+          ${
+            a.needsPassword
+              ? `<p>TenantHop asks for your app password when it opens.</p>
+                 <div class="row"><button class="btn" data-pw-change>Change app password</button>
+                 ${a.osProtection ? '<button class="btn" data-pw-remove>Stop asking for a password</button>' : ''}</div>
+                 <div class="row"><label class="check flat">Lock after
+                   <select data-autolock class="autow">${[0, 5, 10, 15, 30, 60]
+                     .map((m) => `<option value="${m}" ${Number(a.autoLockMinutes) === m ? 'selected' : ''}>${m ? m + ' minutes idle' : 'Never'}</option>`)
+                     .join('')}</select></label></div>`
+              : `<p>Your logins are encrypted and locked to this ${a.platform === 'win32' ? 'Windows' : ''} user account. Anyone signed in as you can open TenantHop.</p>
+                 <button class="btn" data-pw-set>Also require an app password</button>`
+          }
+          <div class="row mt10"><label class="check flat">Close tenant tabs left unused for
+            <select data-idle class="autow">${[0, 1, 2, 4, 8]
+              .map((h) => `<option value="${h}" ${Number(a.idleCloseHours) === h ? 'selected' : ''}>${h ? h + (h === 1 ? ' hour' : ' hours') : 'Never close them'}</option>`)
+              .join('')}</select></label></div>
+          <p class="hint mt8">Closing a forgotten tab also clears its sign-in. A tenant only closes when none of its tabs has been used for that long.</p>
+        </div>
+
+        <div class="section"><h3>Import and export</h3>
+          <div class="row">
+            <button class="btn" data-import>Import…</button>
+            <button class="btn" data-export-enc>Export (encrypted)…</button>
+            <button class="btn" data-export-csv>Export as spreadsheet (CSV)…</button>
+          </div>
+          <p class="hint mt8">Import accepts TenantHop exports and CSV files with columns such as name, email, password, domain, tags and notes. Tenants already saved are skipped.</p>
+        </div>
+
+        <div class="section"><h3>Updates</h3>
+          <p>TenantHop ${esc(a.version)}${a.update ? `. Version ${esc(a.update.version)} is available.` : ''}</p>
+          <div class="row"><label class="check flat"><input type="checkbox" data-upd ${a.checkUpdates ? 'checked' : ''} /> Check for new versions automatically</label></div>
+          <div class="row"><button class="btn small" data-upd-now>Check now</button><button class="btn small" data-changelog>What's new</button></div>
+        </div>
+
+        <div class="section"><h3>Privacy</h3>
+          <p class="muted">Everything stays on this computer. TenantHop only connects to Microsoft's sign-in and admin pages, Microsoft's public tenant lookup when you use Look up, and, if update checks are on, GitHub's public release list.</p>
+          <p class="mono small">Data folder: ${esc(a.dataDir)}</p>
+        </div>
       </div>`;
 
-    $('[data-back]', el).onclick = () => goPage('home');
     $$('[data-theme]', el).forEach((b) => (b.onclick = () => setTheme(b.dataset.theme)));
 
     const pwSet = $('[data-pw-set]', el);
@@ -1097,6 +1434,11 @@
           showError(ex);
         }
       };
+    const autoLock = $('[data-autolock]', el);
+    if (autoLock)
+      autoLock.onchange = async () => {
+        state.app.autoLockMinutes = await call('settings:autoLock', Number(autoLock.value)).catch(showError);
+      };
     $('[data-idle]', el).onchange = async (e) => {
       try {
         state.app.idleCloseHours = await call('settings:idleClose', Number(e.target.value));
@@ -1111,97 +1453,50 @@
         showError(ex);
       }
     };
-    $('[data-changelog]', el).onclick = async () => {
-      try {
-        const log = await call('app:changelog');
-        const current = log.filter((e) => !isNewerVersion(e.version, a.version));
-        await showWhatsNew({ version: a.version, entries: current.slice(0, 6) });
-      } catch (ex) {
-        showError(ex);
-      }
-    };
-    $('[data-upd-now]', el).onclick = async () => {
-      try {
-        const u = await call('app:checkUpdates');
-        state.app.update = u;
-        renderUpdate();
-        toast(u ? `Version ${u.version} is available. Use the button at the top of the tenant list.` : "You're on the latest version.");
-        renderPage();
-      } catch (ex) {
-        showError(ex);
-      }
-    };
-    const autoLock = $('[data-autolock]', el);
-    if (autoLock)
-      autoLock.onchange = async () => {
-        state.app.autoLockMinutes = await call('settings:autoLock', Number(autoLock.value)).catch(showError);
-      };
-
+    $('[data-changelog]', el).onclick = showChangelog;
+    $('[data-upd-now]', el).onclick = checkUpdatesNow;
     $('[data-import]', el).onclick = importFlow;
-    $('[data-export-enc]', el).onclick = async () => {
-      const pw = await passwordBox({ title: 'Encrypted export', text: 'Choose a password for the export file. You will need it to import the file later.', label: 'Export password', confirm: true, min: 8, okLabel: 'Choose where to save' });
-      if (pw === null) return;
-      try {
-        const file = await call('data:exportEncrypted', pw);
-        if (file) toast('Encrypted export saved.');
-      } catch (ex) {
-        showError(ex);
-      }
-    };
-    $('[data-export-csv]', el).onclick = async () => {
-      const ok = await confirmBox(
-        'Export as spreadsheet?',
-        '<strong>The CSV file is NOT encrypted.</strong> Anyone who opens it can read every password. Delete it as soon as you no longer need it.',
-        'I understand, export',
-        true
-      );
-      if (!ok) return;
-      try {
-        const file = await call('data:exportCSV');
-        if (file) toast('Spreadsheet saved. Remember to delete it when done.');
-      } catch (ex) {
-        showError(ex);
-      }
-    };
+    $('[data-export-enc]', el).onclick = exportEncrypted;
+    $('[data-export-csv]', el).onclick = exportCSV;
+  }
 
-    $('[data-bk-now]', el).onclick = async () => {
-      try {
-        await call('backups:now');
-        toast('Backup made.');
-        renderPage();
-      } catch (ex) {
-        showError(ex);
-      }
-    };
-    $('[data-bk-open]', el).onclick = () => call('backups:openFolder').catch(showError);
-    $('[data-bk-change]', el).onclick = async () => {
-      try {
-        const dir = await call('backups:changeFolder');
-        if (dir) {
-          state.app.backupDir = dir;
-          toast('Backup folder changed.');
-          renderPage();
-        }
-      } catch (ex) {
-        showError(ex);
-      }
-    };
-    $$('[data-bk-restore]', el).forEach(
-      (b) =>
-        (b.onclick = async () => {
-          const ok = await confirmBox('Restore this backup?', 'All open tenant tabs will close and your current saved logins will be replaced by the ones in this backup. A copy of the current data is kept as "before-restore.json" in the data folder.', 'Restore', true);
-          if (!ok) return;
-          try {
-            state.app = await call('backups:restore', b.dataset.bkRestore);
-            toast('Backup restored.');
-            state.page = 'home';
-            applyAppState();
-          } catch (ex) {
-            showError(ex);
-            await refreshState().catch(() => {});
-          }
-        })
+  async function checkUpdatesNow() {
+    try {
+      const u = await call('app:checkUpdates');
+      state.app.update = u;
+      renderUpdate();
+      toast(u ? `Version ${u.version} is available. Use Update now in the status bar.` : "You're on the latest version.");
+      if (state.page === 'settings' && !state.activeTabId) renderPage();
+    } catch (ex) {
+      showError(ex);
+    }
+  }
+
+  async function exportEncrypted() {
+    const pw = await passwordBox({ title: 'Encrypted export', text: 'Choose a password for the export file. You will need it to import the file later.', label: 'Export password', confirm: true, min: 8, okLabel: 'Choose where to save' });
+    if (pw === null) return;
+    try {
+      const file = await call('data:exportEncrypted', pw);
+      if (file) toast('Encrypted export saved.');
+    } catch (ex) {
+      showError(ex);
+    }
+  }
+
+  async function exportCSV() {
+    const ok = await confirmBox(
+      'Export as spreadsheet?',
+      'The CSV file is not encrypted. Anyone who opens it can read every password. Delete it as soon as you no longer need it.',
+      'Export unencrypted',
+      true
     );
+    if (!ok) return;
+    try {
+      const file = await call('data:exportCSV');
+      if (file) toast('Spreadsheet saved. Delete it when you are done with it.');
+    } catch (ex) {
+      showError(ex);
+    }
   }
 
   async function importFlow() {
@@ -1213,12 +1508,11 @@
     }
     if (!picked) return;
     if (picked.format === 'unknown') return showError(new Error('UNKNOWN_FORMAT'));
-    let password;
     if (picked.format === 'encrypted') {
       let result = null;
-      password = await passwordBox({
+      const password = await passwordBox({
         title: 'Import encrypted export',
-        text: `Enter the password that was used when <strong>${esc(picked.file)}</strong> was exported.`,
+        text: `Enter the password that was used when ${esc(picked.file)} was exported.`,
         label: 'Export password',
         okLabel: 'Import',
         check: async (pw) => {
@@ -1239,28 +1533,198 @@
     if (!r) return;
     await loadTenants();
     renderAll();
-    toast(`Imported ${r.added} tenant${r.added === 1 ? '' : 's'}${r.skipped ? `, skipped ${r.skipped} already saved or without a name` : ''}.`, { ms: 8000 });
+    toast(`Imported ${r.added} tenant${r.added === 1 ? '' : 's'}${r.skipped ? `. Skipped ${r.skipped} already saved or without a name` : ''}.`, { ms: 9000 });
   }
 
-  $('#btn-bin').onclick = () => goPage('bin');
-  $('#btn-settings').innerHTML = icon('gear');
-  $('#btn-settings').onclick = () => goPage('settings');
-  $('#btn-lock').innerHTML = icon('lock');
-  $('#btn-lock').onclick = () =>
-    call('vault:lock')
-      .then((s) => {
-        state.app = s;
-        applyAppState();
-      })
-      .catch(showError);
+  // ------------------------------------------------------------ Ctrl+K palette
 
-  // ------------------------------------------------------------ theme
+  function portalFor(word) {
+    if (!word || word.length < 2) return null;
+    return state.portals.find((p) => p.short.toLowerCase().startsWith(word) || p.words.some((w) => w.startsWith(word))) || null;
+  }
+
+  function paletteCommands() {
+    const a = state.app;
+    const list = [
+      { label: 'Add tenant', keys: 'Ctrl+N', run: () => editTenant(null) },
+      { label: 'All tenants', run: () => goPage('tenants') },
+      { label: 'Activity', run: () => goPage('activity') },
+      { label: 'Backups', run: () => goPage('backups') },
+      { label: 'Settings', run: () => goPage('settings') },
+      { label: 'Recycle bin', run: () => goPage('bin') },
+      { label: 'Import tenants', run: importFlow },
+      { label: 'Export tenants (encrypted)', run: exportEncrypted },
+      { label: 'Theme: light', run: () => setTheme('light') },
+      { label: 'Theme: dark', run: () => setTheme('dark') },
+      { label: 'Theme: match system', run: () => setTheme('system') },
+      { label: 'Check for updates', run: checkUpdatesNow },
+      { label: "What's new", run: showChangelog },
+    ];
+    if (state.tabs.length) list.push({ label: 'Close all tenant tabs', run: () => call('tabs:closeAll').catch(showError) });
+    if (a.needsPassword) list.push({ label: 'Lock TenantHop', run: lockNow });
+    return list;
+  }
+
+  function paletteItems(query) {
+    const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+    const groups = [];
+    const portal = words.length >= 2 ? portalFor(words[words.length - 1]) : null;
+    const tWords = portal ? words.slice(0, -1) : words;
+    const matches = state.tenants.filter((t) => {
+      const hay = `${t.name} ${t.domain} ${t.email} ${t.tags.join(' ')}`.toLowerCase();
+      return tWords.every((w) => hay.includes(w));
+    });
+    const rank = (t) => (t.name.toLowerCase().startsWith(tWords[0] || '') ? 0 : 1) + (t.favourite ? 0 : 0.5);
+    matches.sort((a, b) => rank(a) - rank(b) || (b.lastUsedAt || 0) - (a.lastUsedAt || 0) || a.name.localeCompare(b.name));
+    const tenantItem = (t) => {
+      const st = tenantStatus(t);
+      return {
+        mark: t.name,
+        label: esc(t.name),
+        sub: st.key === 'none' ? esc(t.domain || t.email) : st.text,
+        run: () => openTenant(t.id),
+      };
+    };
+
+    if (portal) {
+      groups.push({
+        title: `Open in ${portal.short}`,
+        items: matches.slice(0, 6).map((t) => ({ mark: t.name, label: `${esc(t.name)} <em>in ${esc(portal.short)}</em>`, sub: '', run: () => openTenantAt(t.id, portal.key) })),
+      });
+    }
+    if (!words.length) {
+      if (state.tabs.length)
+        groups.push({
+          title: 'Open tabs',
+          items: state.tabs.map((x) => ({ mark: x.name, label: `${esc(x.name)}${x.isChild ? ` <em>${esc(subTitle(x))}</em>` : ''}`, sub: '', run: () => selectTab(x.id) })),
+        });
+      const recent = [...state.tenants].filter((t) => t.lastUsedAt).sort((a, b) => b.lastUsedAt - a.lastUsedAt).slice(0, 5);
+      if (recent.length) groups.push({ title: 'Recent', items: recent.map(tenantItem) });
+    } else if (!portal) {
+      groups.push({ title: 'Tenants', items: matches.slice(0, 8).map(tenantItem) });
+    }
+    const cmds = paletteCommands().filter((c) => words.every((w) => c.label.toLowerCase().includes(w)));
+    groups.push({ title: 'Commands', items: (words.length ? cmds : cmds.slice(0, 6)).map((c) => ({ icon: 'cmd', label: esc(c.label), sub: c.keys || '', run: c.run })) });
+    return groups.filter((g) => g.items.length);
+  }
+
+  function openPalette() {
+    if (openModals || $('#screen-main').hidden) return;
+    let groups = [];
+    let flat = [];
+    let hl = 0;
+    modal(
+      `<div class="pq">${icon('search')}<input id="pq" placeholder="Tenant name, or tenant and admin centre: contoso exchange" autocomplete="off" spellcheck="false" /></div>
+       <div class="plist" id="plist"></div>
+       <div class="pfoot">Enter opens. Add an admin centre after a tenant name to go straight there.</div>`,
+      (root, close) => {
+        const input = $('#pq', root);
+        const box = $('#plist', root);
+        const draw = () => {
+          groups = paletteItems(input.value);
+          flat = groups.flatMap((g) => g.items);
+          hl = Math.min(hl, Math.max(0, flat.length - 1));
+          let i = 0;
+          box.innerHTML = flat.length
+            ? groups
+                .map(
+                  (g) =>
+                    `<div class="pgroup">${esc(g.title)}</div>` +
+                    g.items
+                      .map((it) => {
+                        const n = i++;
+                        return `<div class="pitem${n === hl ? ' hl' : ''}" data-i="${n}"><span class="pico">${it.mark ? markEl(it.mark) : icon(it.icon || 'cmd')}</span><span class="pl">${it.label}</span><span class="ps">${it.sub || ''}</span></div>`;
+                      })
+                      .join('')
+                )
+                .join('')
+            : '<div class="empty">Nothing matches.</div>';
+          paint(box);
+          const cur = $('.pitem.hl', box);
+          if (cur) cur.scrollIntoView({ block: 'nearest' });
+        };
+        const run = (n) => {
+          const it = flat[n];
+          if (!it) return;
+          close(null);
+          it.run();
+        };
+        input.addEventListener('input', () => {
+          hl = 0;
+          draw();
+        });
+        input.addEventListener('keydown', (e) => {
+          if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+            e.preventDefault();
+            hl = (hl + (e.key === 'ArrowDown' ? 1 : -1) + flat.length) % Math.max(1, flat.length);
+            draw();
+          } else if (e.key === 'Enter') {
+            e.preventDefault();
+            run(hl);
+          }
+        });
+        box.addEventListener('mousemove', (e) => {
+          const it = e.target.closest('.pitem');
+          if (it && Number(it.dataset.i) !== hl) {
+            hl = Number(it.dataset.i);
+            $$('.pitem', box).forEach((x) => x.classList.toggle('hl', Number(x.dataset.i) === hl));
+          }
+        });
+        box.addEventListener('click', (e) => {
+          const it = e.target.closest('.pitem');
+          if (it) run(Number(it.dataset.i));
+        });
+        draw();
+      },
+      { cls: 'palette', top: true }
+    );
+  }
+  $('#btn-palette').onclick = openPalette;
+  api.on('ui:palette', openPalette);
+
+  // ------------------------------------------------------------ keyboard
+
+  document.addEventListener('keydown', (e) => {
+    if ($('#screen-main').hidden || openModals) return;
+    const k = e.key.toLowerCase();
+    if (e.ctrlKey && k === 'k') {
+      e.preventDefault();
+      openPalette();
+    } else if (e.ctrlKey && k === 'f') {
+      e.preventDefault();
+      if (state.activeTabId) openFind(state.activeTabId);
+      else if (state.page === 'tenants' && $('#tsearch')) $('#tsearch').focus();
+      else openPalette();
+    } else if (e.ctrlKey && /^[1-9]$/.test(k)) {
+      e.preventDefault();
+      selectTabByNumber(Number(k));
+    } else if (e.ctrlKey && state.activeTabId && (k === '=' || k === '+' || k === '-' || k === '0')) {
+      e.preventDefault();
+      call('tabs:zoom', { id: state.activeTabId, action: k === '0' ? 'reset' : k === '-' ? 'out' : 'in' }).catch(showError);
+    } else if (e.key === 'F11') {
+      e.preventDefault();
+      call('win:fullscreen').catch(showError);
+    } else if (e.ctrlKey && k === 'n') {
+      e.preventDefault();
+      editTenant(null);
+    } else if (e.ctrlKey && k === 'w' && state.activeTabId) {
+      e.preventDefault();
+      call('tabs:close', state.activeTabId).catch(showError);
+    } else if (e.ctrlKey && k === 'tab') {
+      e.preventDefault();
+      const ids = [null, ...state.tabs.map((t) => t.id)];
+      const i = ids.indexOf(state.activeTabId);
+      selectTab(ids[(i + (e.shiftKey ? -1 : 1) + ids.length) % ids.length]);
+    }
+  });
+
+  // ------------------------------------------------------------ theme and lock
 
   function renderThemeButton() {
     const t = state.app.theme;
     const b = $('#btn-theme');
     b.innerHTML = icon(t === 'light' ? 'sun' : t === 'dark' ? 'moon' : 'auto');
-    b.title = `Theme: ${t === 'system' ? 'match system' : t} (click to change)`;
+    b.title = `Theme: ${t === 'system' ? 'match system' : t}. Click to change`;
   }
 
   async function setTheme(theme) {
@@ -1278,10 +1742,20 @@
     setTheme(order[(order.indexOf(state.app.theme) + 1) % order.length]);
   };
 
+  function lockNow() {
+    call('vault:lock')
+      .then((s) => {
+        state.app = s;
+        applyAppState();
+      })
+      .catch(showError);
+  }
+  $('#btn-lock').innerHTML = icon('lock');
+  $('#btn-lock').onclick = lockNow;
+
   // ------------------------------------------------------------ events from main
 
   api.on('app:locked', () => {
-    // Close any open dialogs, then show the lock screen.
     $('#modal-root').innerHTML = '';
     openModals = 0;
     state.tenants = [];
@@ -1289,16 +1763,19 @@
     refreshState().catch(showError);
   });
   api.on('ui:toast', ({ kind, text }) => toast(text, { kind }));
-  api.on('ui:focus-search', () => focusSearch());
+  api.on('ui:tenant-action', ({ id, action }) => {
+    if (action === 'favourite') toggleFavourite(id);
+    if (action === 'edit') editTenant(id);
+    if (action === 'delete') deleteTenant(id);
+  });
   api.on('backups:changed', () => {
-    if (state.page === 'settings' && !state.activeTabId) renderPage();
+    if (state.page === 'backups' && !state.activeTabId) renderPage();
   });
 
   function renderAll() {
-    renderTagFilter();
-    renderList();
     renderTabs();
     if (!state.activeTabId) renderPage();
+    renderStatus();
   }
 
   refreshState().catch((ex) => {
