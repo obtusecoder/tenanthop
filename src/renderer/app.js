@@ -203,6 +203,7 @@
   // ------------------------------------------------------------ dialogs
 
   let openModals = 0;
+  const modalClosers = new Set(); // close() of every open dialog
 
   function setModalOpen(delta) {
     openModals = Math.max(0, openModals + delta);
@@ -221,6 +222,7 @@
       const close = (value) => {
         if (done) return;
         done = true;
+        modalClosers.delete(close);
         back.remove();
         document.removeEventListener('keydown', onKey, true);
         setModalOpen(-1);
@@ -233,6 +235,7 @@
         }
       };
       document.addEventListener('keydown', onKey, true);
+      modalClosers.add(close);
       back.addEventListener('mousedown', (e) => {
         if (e.target === back) close(null);
       });
@@ -1277,9 +1280,8 @@
     const items = [...state.deleted].sort((a, b) => b.deletedAt - a.deletedAt);
     el.innerHTML = `
       <div class="doc">
-        <div class="doc-head"><h2>Recycle bin</h2>
+        <div class="doc-head"><div class="dt"><h2>Recycle bin</h2><p class="muted">Deleted tenants stay here for 30 days, then they are removed for good.</p></div>
           <button class="btn danger" data-empty ${items.length ? '' : 'disabled'}>Empty recycle bin</button></div>
-        <p class="muted">Deleted tenants stay here for 30 days, then they are removed for good.</p>
         ${
           items.length
             ? `<table><thead><tr><th>Tenant</th><th>Deleted</th><th>Removed in</th><th></th></tr></thead><tbody>
@@ -1298,10 +1300,14 @@
     $$('[data-restore]', el).forEach(
       (b) =>
         (b.onclick = async () => {
-          await call('tenants:restore', b.dataset.restore).catch(showError);
-          await loadTenants();
+          try {
+            await call('tenants:restore', b.dataset.restore);
+            toast('Tenant restored.');
+          } catch (ex) {
+            showError(ex);
+          }
+          await loadTenants().catch(showError);
           renderAll();
-          toast('Tenant restored.');
         })
     );
     $$('[data-purge]', el).forEach(
@@ -1309,14 +1315,14 @@
         (b.onclick = async () => {
           if (!(await confirmBox('Delete forever?', 'This tenant and its saved password will be removed permanently. This cannot be undone.', 'Delete forever', true))) return;
           await call('tenants:purge', b.dataset.purge).catch(showError);
-          await loadTenants();
+          await loadTenants().catch(showError);
           renderAll();
         })
     );
     $('[data-empty]', el).onclick = async () => {
       if (!(await confirmBox('Empty the recycle bin?', `${items.length} tenant(s) will be removed permanently. This cannot be undone.`, 'Empty recycle bin', true))) return;
       await call('tenants:emptyBin').catch(showError);
-      await loadTenants();
+      await loadTenants().catch(showError);
       renderAll();
     };
   }
@@ -1671,7 +1677,12 @@
     const autoLock = $('[data-autolock]', el);
     if (autoLock)
       autoLock.onchange = async () => {
-        state.app.autoLockMinutes = await call('settings:autoLock', Number(autoLock.value)).catch(showError);
+        try {
+          state.app.autoLockMinutes = await call('settings:autoLock', Number(autoLock.value));
+        } catch (ex) {
+          showError(ex);
+          autoLock.value = String(state.app.autoLockMinutes);
+        }
       };
     $('[data-idle]', el).onchange = async (e) => {
       try {
@@ -2013,6 +2024,8 @@
   // ------------------------------------------------------------ events from main
 
   api.on('app:locked', () => {
+    // Close open dialogs properly (removing their keyboard handlers too).
+    for (const close of [...modalClosers]) close(null);
     $('#modal-root').innerHTML = '';
     openModals = 0;
     state.tenants = [];

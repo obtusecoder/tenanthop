@@ -187,6 +187,8 @@ function createWindow() {
   });
   win.on('closed', () => {
     win = null;
+    // Report windows close with TenantHop's main window, so it never keeps running without it.
+    closeReportWindows();
   });
 }
 
@@ -1452,6 +1454,8 @@ function registerIpc() {
     const snap = backups.read(file);
     const safety = vault.snapshot();
     fs.writeFileSync(path.join(dataDir, 'before-restore.json'), JSON.stringify(safety), { mode: 0o600 });
+    cancelReports(); // the restored logins may use a different key
+    closeReportWindows();
     await closeAllTabs();
     vault.writeSnapshot(snap);
     if (!vault.needsPassword()) {

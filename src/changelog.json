@@ -4,7 +4,11 @@
     "changes": [
       "Reports: the Mailboxes tab explains what each column means, and POP, IMAP and SMTP AUTH are shown in their own Older protocols on column.",
       "Reports: a Not included section on the Overview lists any part that couldn't be read, why, and how to get it. Most are simply a licence the tenant doesn't have.",
-      "The Reports page shows which parts a report is missing; click it to open the report at the explanation."
+      "The Reports page shows which parts a report is missing; click it to open the report at the explanation.",
+      "Fixed: closing TenantHop while a report window was open left it running in the background, so it wouldn't open again.",
+      "Fixed: restoring a backup now stops any report that's running first.",
+      "Fixed: locking TenantHop with a dialog open could stop the Esc key working until restart.",
+      "Fixed: the recycle bin no longer says a tenant was restored when restoring failed, and its heading is laid out properly again."
     ]
   },
   {
