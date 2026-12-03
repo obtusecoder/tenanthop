@@ -1,5 +1,12 @@
 # TenantHop
 
+---
+## NOTICE
+Most of this is written by Claude. I had a few powershell scripts that I had written myself years ago but with some MS Modules being depreciated they no longer worked and I didn't feel like putting in the effort to fix or rewrite them. 
+
+Recently started using Claude for another project and decided to send Claude the scripts and get it to figure it out for me. TenantHop is the result of that.
+---
+
 Switch between Microsoft 365 admin tenants without signing out. Save each tenant's admin login once (encrypted), click the tenant, approve the 2FA, and you're in, each tenant in its own private tab. Close the tab and its sign-in is wiped.
 
 Runs on **Windows** and **Linux**. Everything stays on your computer.
