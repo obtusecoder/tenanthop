@@ -1552,3 +1552,69 @@ code.wrap {
   border-radius: 3px;
   padding: 0 5px;
 }
+
+/* Mail check: numbered list of what to change */
+.mc-summary-line {
+  margin: 0 0 10px;
+}
+.mc-actions {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.mc-act {
+  display: grid;
+  grid-template-columns: 120px minmax(0, 1fr);
+  gap: 12px;
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+}
+.mc-act-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  align-self: start;
+}
+.mc-num {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--raised);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11.5px;
+  color: var(--muted);
+  flex: none;
+}
+.mc-act.fix .mc-num {
+  background: color-mix(in srgb, var(--danger) 22%, transparent);
+  color: var(--text);
+}
+.mc-problem {
+  margin: 0 0 6px;
+  font-weight: 500;
+}
+.mc-change {
+  margin: 6px 0;
+}
+.mc-where {
+  margin-bottom: 4px;
+}
+.mc-how {
+  margin: 4px 0 0;
+  color: var(--muted);
+}
+.mc-current {
+  margin-top: 10px;
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+}
+.mc-current summary {
+  cursor: pointer;
+  color: var(--muted);
+  margin-bottom: 8px;
+}
+.mc-act.note .mc-problem {
+  font-weight: 400;
+}

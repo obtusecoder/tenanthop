@@ -1737,13 +1737,33 @@
     }
   }
 
-  const MC_STATUS = { OK: ['OK', 'ok'], WARN: ['Worth tidying', 'warn'], FIX: ['Needs fixing', 'bad'], ERROR: ["Couldn't check", 'warn'] };
+  const MC_STATUS = { OK: ['All good', 'ok'], WARN: ['Changes recommended', 'warn'], FIX: ['Must fix', 'bad'], ERROR: ["Couldn't check", 'warn'] };
+  const MC_LEVEL = { fix: ['Must fix', 'bad'], recommended: ['Recommended', 'warn'], note: ['Note', ''] };
+
+  // "Add a TXT record named _dmarc.contoso.com" etc.
+  function changeWords(c, domain) {
+    const name = c.host === '@' ? domain : `${c.host}.${domain}`;
+    const what = `<b>${esc(c.type)}</b> record <code>${esc(name)}</code>`;
+    if (c.action === 'ADD') return `Add a ${what} with this value:`;
+    if (c.action === 'REPLACE') return `Change the ${what} to:`;
+    return `Edit the ${what}, starting from:`;
+  }
+
+  function mailSummary(m) {
+    const n = (lv) => m.actions.filter((a) => a.level === lv).length;
+    const fix = n('fix');
+    const rec = n('recommended');
+    if (!fix && !rec) return 'Nothing to change: SPF, DKIM and DMARC are all in place.';
+    const parts = [];
+    if (fix) parts.push(`${fix} ${fix === 1 ? 'thing' : 'things'} must be fixed`);
+    if (rec) parts.push(`${rec} ${rec === 1 ? 'change is' : 'changes are'} recommended`);
+    return `${parts.join(' and ')}. Do them in this order:`;
+  }
 
   function mailCard(m) {
     const [label, kind] = MC_STATUS[m.status] || [m.status, ''];
     const head = `<div class="mc-head"><b>${esc(m.domain)}</b><span class="pill ${kind}">${label}</span></div>`;
     if (m.status === 'ERROR') return `<div class="mc">${head}<p class="error">${esc(m.error)}</p></div>`;
-    const host = (h) => (h === '@' ? m.domain : `${h}.${m.domain}`);
     const spf = m.spf || {};
     const dm = m.dmarc || {};
     const dk = m.dkim || {};
@@ -1762,20 +1782,26 @@
       ['DKIM selector2', dkimRow('selector2')],
     ];
     if (dk.enabled != null) rows.push(['DKIM signing', dk.enabled ? 'On in Microsoft 365' : '<span class="bad-text">Off in Microsoft 365</span>']);
-    const issues = m.issues.length
-      ? `<ul class="mc-issues">${m.issues.map((i) => `<li class="${i.level}">${esc(i.text)}</li>`).join('')}</ul>`
-      : '<p class="muted">SPF, DKIM and DMARC are all in place.</p>';
-    const fixes = m.fixes.length
-      ? `<div class="mc-fixes"><div class="mc-sub">Records to give the DNS host</div>${m.fixes
-          .map(
-            (f) => `<div class="mc-fix"><span class="pill ${f.action === 'REVIEW' ? 'warn' : 'bad'}">${f.action}</span>
-              <div class="mc-fix-body"><div class="mc-fix-where"><b>${esc(f.type)}</b> <code>${esc(host(f.host))}</code></div>
-              <div class="mc-fix-value"><code class="wrap">${esc(f.value)}</code><button class="btn small" data-copy-text="${esc(f.value)}">Copy</button></div>
-              ${f.why ? `<p class="muted small">${esc(f.why)}</p>` : ''}</div></div>`
-          )
-          .join('')}</div>`
-      : '';
-    return `<div class="mc">${head}<dl class="mc-facts">${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>${issues}${fixes}</div>`;
+    const actions = (m.actions || []).map((a, i) => {
+      const [lv, lk] = MC_LEVEL[a.level];
+      return `<li class="mc-act ${a.level}">
+        <div class="mc-act-head"><span class="mc-num">${i + 1}</span><span class="pill ${lk}">${lv}</span></div>
+        <div class="mc-act-body">
+          <p class="mc-problem">${esc(a.problem)}</p>
+          ${
+            a.change
+              ? `<div class="mc-change"><div class="mc-where">${changeWords(a.change, m.domain)}</div>
+                 <div class="mc-fix-value"><code class="wrap">${esc(a.change.value)}</code><button class="btn small" data-copy-text="${esc(a.change.value)}">Copy</button></div></div>`
+              : ''
+          }
+          ${a.how ? `<p class="mc-how">${esc(a.how)}</p>` : ''}
+        </div></li>`;
+    });
+    return `<div class="mc">${head}
+      <p class="mc-summary-line">${mailSummary(m)}</p>
+      ${actions.length ? `<ol class="mc-actions">${actions.join('')}</ol>` : ''}
+      <details class="mc-current"${m.status === 'OK' ? ' open' : ''}><summary>Current records</summary><dl class="mc-facts">${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl></details>
+    </div>`;
   }
 
   function drawMailResults() {
@@ -1795,8 +1821,8 @@
     const counts = ['FIX', 'WARN', 'OK', 'ERROR'].map((k) => [k, r.results.filter((x) => x.status === k).length]).filter(([, c]) => c);
     const src = r.source.from === 'tenant' ? ` for ${esc(r.source.name)}` : '';
     box.innerHTML = `
-      <div class="mc-summary"><span>Checked ${n} domain${n === 1 ? '' : 's'} at ${esc(fmtTime(r.checkedAt))}${src}: ${counts.map(([k, c]) => `${c} ${{ FIX: 'need fixing', WARN: 'worth tidying', OK: 'OK', ERROR: "couldn't be checked" }[k]}`).join(', ')}.</span>
-        ${r.fixesText ? '<button class="btn" data-copy-all>Copy all fixes</button>' : ''}</div>
+      <div class="mc-summary"><span>Checked ${n} domain${n === 1 ? '' : 's'} at ${esc(fmtTime(r.checkedAt))}${src}: ${counts.map(([k, c]) => `${c} ${{ FIX: c === 1 ? 'has something to fix' : 'have something to fix', WARN: c === 1 ? 'has recommended changes' : 'have recommended changes', OK: 'all good', ERROR: "couldn't be checked" }[k]}`).join(', ')}.</span>
+        ${r.fixesText ? '<button class="btn" data-copy-all>Copy all changes</button>' : ''}</div>
       ${r.results.map(mailCard).join('')}`;
     $$('[data-copy-text]', box).forEach(
       (b) =>
@@ -1809,7 +1835,7 @@
     if (all)
       all.onclick = () =>
         call('clip:text', r.fixesText)
-          .then(() => toast('All fixes copied, ready to paste into an email or ticket.'))
+          .then(() => toast('All changes copied, ready to paste into an email or ticket.'))
           .catch(showError);
   }
 

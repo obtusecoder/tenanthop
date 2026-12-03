@@ -1,5 +1,13 @@
 [
   {
+    "version": "1.4.2",
+    "changes": [
+      "Mail check results are now a numbered list of what to change, in order: Must fix, Recommended or Note, each with the exact record to add or change and a Copy button.",
+      "Recommended changes (such as DMARC in monitor-only mode or without a reporting address) now come with the record to use too, instead of just \"Worth tidying\".",
+      "Statuses are now All good, Changes recommended, Must fix and Couldn't check."
+    ]
+  },
+  {
     "version": "1.4.1",
     "changes": [
       "A tenant can have other domains besides its main one: use + Add domain when adding or editing it. They're shown in the list and details panel, searchable, and included in exports.",

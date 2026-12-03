@@ -182,7 +182,13 @@ Good to know:
 - **DMARC:** that there's one record, its policy, and whether it has a reporting address.
 - **DKIM:** the two Microsoft 365 records (`selector1._domainkey` and `selector2._domainkey`).
 
-Each domain is marked **OK**, **Worth tidying**, **Needs fixing** or **Couldn't check**. Anything wrong comes with **records to give the DNS host**: what to **ADD**, **REPLACE** or **REVIEW**, the record type, the full name and the value, each with a **Copy** button. **Copy all fixes** copies everything as text for an email or ticket.
+Each domain is marked **All good**, **Changes recommended**, **Must fix** or **Couldn't check**, followed by a numbered list of **what to change, in order**:
+
+- **Must fix:** mail is failing or at risk now (no SPF or DMARC, SPF over 10 lookups, DKIM missing or off).
+- **Recommended:** nothing is failing yet, but it should be changed (SPF ending ?all, DMARC without a reporting address, DMARC still in monitor-only mode).
+- **Note:** nothing to change, just good to know.
+
+Each point says what's wrong, then exactly what to do: *Add a TXT record \_dmarc.contoso.com with this value*, or *Change the TXT record contoso.com to*, with the value and a **Copy** button, and any extra steps (such as turning DKIM on in the Defender portal). DMARC is tightened in two steps: first add a reporting address, then, once the reports show your real mail passing, move to p=quarantine. **Current records** shows what's in DNS now. **Copy all changes** copies the whole list as text for an email or ticket.
 
 - Type one or more domains (or email addresses) and click **Check**.
 - Or pick a **tenant** in the first dropdown and a **domain** in the second (or **All domains**) and click **Check**. Right-clicking a tenant and choosing **Check mail domains** checks all of its domains.

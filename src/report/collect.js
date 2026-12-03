@@ -668,7 +668,7 @@ function findings(d, now = Date.now()) {
     const fixes = d.mailChecks.filter((m) => m.status === 'FIX');
     for (const m of fixes) {
       const first = m.issues.filter((i) => i.level === 'fix').map((i) => i.text.replace(/\.$/, ''));
-      add('bad', `${m.domain}: ${first.slice(0, 2).join('; ')}${first.length > 2 ? ` (+${first.length - 2} more)` : ''}. Fix records are in Mail settings.`, 'mail');
+      add('bad', `${m.domain}: ${first.slice(0, 2).join('; ')}${first.length > 2 ? ` (+${first.length - 2} more)` : ''}. What to change is in Mail settings.`, 'mail');
     }
     const errs = d.mailChecks.filter((m) => m.status === 'ERROR');
     if (errs.length) add('info', `Mail checks couldn't look up DNS for ${errs.map((m) => m.domain).join(', ')}.`, 'mail');

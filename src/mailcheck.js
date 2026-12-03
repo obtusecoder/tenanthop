@@ -138,6 +138,42 @@ function parseDmarc(record) {
 }
 
 // ---------------------------------------------------------------- the check
+//
+// The result is a list of actions, each one thing to do (or a note):
+//   { level: 'fix'         must be fixed: mail fails or is at risk now
+//            'recommended' should be changed, nothing is failing yet
+//            'note'        nothing to change, just good to know
+//     problem: what's wrong, in one sentence
+//     change:  the DNS record to add or change { action: 'ADD'|'REPLACE'|'REVIEW', type, host, value } or null
+//     how:     what to do, in plain words }
+
+const DKIM_PORTAL = 'In the Defender portal (security.microsoft.com) go to Email & collaboration, Policies & rules, Threat policies, Email authentication settings, DKIM, and select the domain.';
+
+// SPF with its ending set to `q` (e.g. "~all"), replacing any ending it had.
+function spfWithAll(record, q) {
+  const terms = spfTerms(record).filter((t) => !/^[+\-~?]?all$/i.test(t));
+  return `v=spf1 ${[...terms, q].join(' ')}`;
+}
+
+// DMARC record rebuilt with some tags changed, keeping the rest in order.
+function dmarcWith(record, changes) {
+  const parts = String(record)
+    .split(';')
+    .map((x) => x.trim())
+    .filter(Boolean);
+  const out = [];
+  const done = new Set();
+  for (const part of parts) {
+    const k = (/^([a-z]+)\s*=/i.exec(part) || [])[1];
+    const key = k ? k.toLowerCase() : '';
+    if (key && key in changes) {
+      done.add(key);
+      if (changes[key] != null) out.push(`${key}=${changes[key]}`);
+    } else out.push(part);
+  }
+  for (const [k, v] of Object.entries(changes)) if (!done.has(k) && v != null) out.push(`${k}=${v}`);
+  return out.join('; ');
+}
 
 /**
  * @param {string} domain
@@ -147,79 +183,140 @@ function parseDmarc(record) {
 async function checkDomain(domain, dns, { dkim = null } = {}) {
   const result = {
     domain,
-    status: 'OK', // OK | WARN | FIX | ERROR
+    status: 'OK', // OK | WARN (changes recommended) | FIX (must fix) | ERROR
     mx: { hosts: [], microsoft: false },
     spf: null,
     dmarc: null,
     dkim: null,
-    issues: [], // { level: 'fix'|'warn', text }
-    fixes: [], // { action: 'ADD'|'REPLACE'|'REVIEW', type, host, value, why }
+    actions: [],
+    issues: [], // older shape, kept for the report's "Things to check": { level: 'fix'|'warn', text }
+    fixes: [], // older shape: { action, type, host, value, why }
     error: '',
   };
-  const issue = (level, text) => result.issues.push({ level, text });
-  const fix = (action, type, host, value, why) => result.fixes.push({ action, type, host, value, why });
+  const act = (level, problem, change, how) => result.actions.push({ level, problem, change: change || null, how: how || '' });
+  const rec = (action, type, host, value) => ({ action, type, host, value });
 
   try {
-    // MX
+    // ---- MX
     const mx = (await must(dns.mx(domain))) || [];
     result.mx.hosts = mx.sort((a, b) => a.priority - b.priority).map((m) => String(m.exchange || '').toLowerCase());
     result.mx.microsoft = result.mx.hosts.some((h) => /\.mail\.protection\.outlook\.com$|\.mx\.microsoft$/.test(h));
-    if (!mx.length) issue('warn', 'No MX record, so this domain can\'t receive mail. Fine if it\'s only used for sending or not used for mail.');
+    if (!mx.length) {
+      act('note', "This domain has no MX record, so it can't receive mail.", null, "Nothing to change if the domain is only used for sending, or not used for mail at all. If it should receive mail through Microsoft 365, add the MX record shown in the Microsoft 365 admin centre under Settings, Domains.");
+    }
 
-    // SPF
+    // ---- SPF
     const txt = joinTxt(await must(dns.txt(domain)));
     const spfRecords = txt.filter((r) => /^v=spf1(\s|$)/i.test(r));
     if (!spfRecords.length) {
       result.spf = { record: '', lookups: 0, breakdown: [] };
-      issue('fix', 'No SPF record. Receiving servers can\'t tell which servers may send for this domain.');
-      fix('ADD', 'TXT', '@', `v=spf1 ${M365_SPF} -all`, 'Lets Microsoft 365 send for the domain. If other services send as this domain too (a website, a mailing service), add their include before -all.');
+      act(
+        'fix',
+        "There's no SPF record, so receiving mail servers can't tell which servers are allowed to send as this domain.",
+        rec('ADD', 'TXT', '@', `v=spf1 ${M365_SPF} -all`),
+        'Add this TXT record. If anything else sends mail as this domain (a website, a mailing list service, a scanner using another provider), add its include before -all.'
+      );
     } else {
-      const record = spfRecords.length > 1 ? mergeSpf(spfRecords) : spfRecords[0];
-      const count = await countSpf(dns, domain, record);
-      const allTerm = spfTerms(record).find((t) => /^[+\-~?]?all$/i.test(t)) || '';
-      const hasRedirect = spfTerms(record).some((t) => /^redirect=/i.test(t));
+      const merged = spfRecords.length > 1 ? mergeSpf(spfRecords) : spfRecords[0];
+      const count = await countSpf(dns, domain, merged);
+      const allTerm = spfTerms(merged).find((t) => /^[+\-~?]?all$/i.test(t)) || '';
+      const hasRedirect = spfTerms(merged).some((t) => /^redirect=/i.test(t));
       result.spf = { record: spfRecords.join('\n'), count: spfRecords.length, lookups: count.lookups, breakdown: count.breakdown, all: allTerm };
-      const needsMs = result.mx.microsoft && !/include:spf\.protection\.outlook\.com/i.test(record) && !hasRedirect;
-      let suggested = record;
-      if (needsMs) suggested = spfWithMicrosoft(suggested);
 
-      if (spfRecords.length > 1) {
-        issue('fix', `${spfRecords.length} SPF records. There must be exactly one, otherwise SPF fails for every message.`);
+      // Everything that can be corrected automatically goes into ONE replacement record.
+      let suggested = merged;
+      const mustFix = [];
+      const shouldFix = [];
+      if (spfRecords.length > 1) mustFix.push(`There are ${spfRecords.length} SPF records. There must be exactly one, otherwise SPF fails for every message.`);
+      if (result.mx.microsoft && !/include:spf\.protection\.outlook\.com/i.test(merged) && !hasRedirect) {
+        mustFix.push("SPF doesn't include Microsoft 365, but this domain's mail goes through Microsoft 365, so mail sent from it can fail SPF.");
+        suggested = spfWithMicrosoft(suggested);
       }
-      if (needsMs) issue('fix', "SPF doesn't include Microsoft 365, but mail is delivered to Microsoft 365, so mail sent from it can fail SPF.");
-      if (spfRecords.length > 1 || needsMs) {
-        fix('REPLACE', 'TXT', '@', suggested, spfRecords.length > 1 ? 'Delete all the SPF records and add this one, which keeps everything from them.' : 'Replace the SPF record with this one; it adds Microsoft 365 and keeps the rest.');
+      if (/^\+?all$/i.test(allTerm)) {
+        mustFix.push('SPF ends with +all, which allows any server in the world to send as this domain.');
+        suggested = spfWithAll(suggested, '~all');
+      } else if (/^\?all$/i.test(allTerm)) {
+        shouldFix.push('SPF ends with ?all, which tells receiving servers not to judge mail from other servers.');
+        suggested = spfWithAll(suggested, '~all');
+      } else if (!allTerm && !hasRedirect) {
+        shouldFix.push('SPF has no "all" at the end, so receiving servers don\'t know what to do with mail from other servers.');
+        suggested = spfWithAll(suggested, '~all');
+      }
+      if (mustFix.length || shouldFix.length) {
+        act(
+          mustFix.length ? 'fix' : 'recommended',
+          [...mustFix, ...shouldFix].join(' '),
+          rec('REPLACE', 'TXT', '@', suggested),
+          spfRecords.length > 1
+            ? 'Delete every SPF record (TXT records starting v=spf1) and add this one instead. It keeps everything that was in them.'
+            : 'Replace the current SPF record (the TXT record starting v=spf1) with this one. Everything else in it stays the same.'
+        );
       }
       if (count.lookups > SPF_LIMIT) {
         const top = count.breakdown.filter((b) => b.lookups > 1).slice(0, 4).map((b) => `${b.term} (${b.lookups})`).join(', ');
-        issue('fix', `SPF needs ${count.lookups} DNS lookups; the limit is ${SPF_LIMIT}, so SPF fails. Biggest: ${top || 'see the breakdown'}.`);
-        fix('REVIEW', 'TXT', '@', suggested, `Remove includes for services that no longer send as this domain, or ask a service for an IP-based record, to get under ${SPF_LIMIT} lookups.`);
+        act(
+          'fix',
+          `SPF needs ${count.lookups} DNS lookups, but the limit is ${SPF_LIMIT}, so SPF fails and mail can be rejected.${top ? ` The biggest are ${top}.` : ''}`,
+          rec('REVIEW', 'TXT', '@', suggested),
+          `This needs a person to decide. Remove includes for services that no longer send as this domain, or ask a service for a record with fewer lookups, until it uses ${SPF_LIMIT} or fewer. This is the record to start from.`
+        );
       } else if (count.lookups >= 9) {
-        issue('warn', `SPF needs ${count.lookups} of the ${SPF_LIMIT} DNS lookups allowed. Adding another service will break it.`);
+        act('note', `SPF uses ${count.lookups} of the ${SPF_LIMIT} DNS lookups allowed.`, null, 'Nothing to change now. Adding another service to SPF will break it, so remove an unused include first if you need to add one.');
       }
-      for (const p of count.problems) issue('fix', p);
-      if (/^\+?all$/i.test(allTerm)) issue('fix', 'SPF ends with +all, which lets any server in the world send as this domain.');
-      else if (/^\?all$/i.test(allTerm)) issue('warn', 'SPF ends with ?all, which tells receivers not to judge. Use ~all or -all.');
-      else if (!allTerm && !hasRedirect) issue('warn', 'SPF has no "all" at the end. Add ~all or -all.');
+      for (const p of count.problems) act('fix', p, null, 'Remove that include from the SPF record, or ask that service for its correct include.');
     }
 
-    // DMARC
+    // ---- DMARC
     const dmarcTxt = joinTxt(await must(dns.txt(`_dmarc.${domain}`))).filter((r) => /^v=DMARC1/i.test(r));
+    const reportsTo = `mailto:dmarc-reports@${domain}`;
     if (!dmarcTxt.length) {
       result.dmarc = { record: '' };
-      issue('fix', 'No DMARC record. Outlook.com, Hotmail, Gmail and Yahoo increasingly reject or junk mail from domains without one.');
-      fix('ADD', 'TXT', '_dmarc', 'v=DMARC1; p=none; pct=100', 'Starts DMARC in monitor-only mode: receivers see the domain has DMARC, and nothing is blocked. Add rua=mailto:you@yourdomain to get reports, and move to p=quarantine once SPF and DKIM pass.');
+      act(
+        'fix',
+        "There's no DMARC record. Outlook.com, Hotmail, Gmail and Yahoo increasingly reject or junk mail from domains without one.",
+        rec('ADD', 'TXT', '_dmarc', `v=DMARC1; p=none; rua=${reportsTo}`),
+        `Add this TXT record. p=none only monitors, so nothing is blocked. Reports go to dmarc-reports@${domain}: create that address as a shared mailbox or alias, or change it to one you already read.`
+      );
     } else {
-      const tags = parseDmarc(dmarcTxt[0]);
-      result.dmarc = { record: dmarcTxt.join('\n'), policy: (tags.p || '').toLowerCase(), rua: tags.rua || '', pct: tags.pct || '' };
-      if (dmarcTxt.length > 1) issue('fix', `${dmarcTxt.length} DMARC records. There must be exactly one, otherwise receivers ignore DMARC.`);
-      if (!tags.p) issue('fix', 'The DMARC record has no policy (p=), so receivers ignore it.');
-      else if (tags.p.toLowerCase() === 'none') issue('warn', 'DMARC is in monitor-only mode (p=none). Fine to start with; move to p=quarantine once SPF and DKIM pass.');
-      if (!tags.rua) issue('warn', 'DMARC has no reporting address (rua=), so nobody sees who is sending as this domain.');
-      if (tags.pct && Number(tags.pct) < 100) issue('warn', `DMARC only applies to ${tags.pct}% of mail (pct=${tags.pct}).`);
+      const record = dmarcTxt[0];
+      const tags = parseDmarc(record);
+      const policy = (tags.p || '').toLowerCase();
+      result.dmarc = { record: dmarcTxt.join('\n'), policy, rua: tags.rua || '', pct: tags.pct || '' };
+      if (dmarcTxt.length > 1) {
+        act('fix', `There are ${dmarcTxt.length} DMARC records. There must be exactly one, otherwise receiving servers ignore DMARC.`, rec('REPLACE', 'TXT', '_dmarc', record), 'Delete every TXT record at _dmarc and keep just this one.');
+      }
+      if (!policy) {
+        act('fix', "The DMARC record has no policy (p=), so receiving servers ignore it.", rec('REPLACE', 'TXT', '_dmarc', dmarcWith(record, { p: 'none' })), 'Replace the DMARC record with this one, which adds the policy.');
+      }
+      // Step 1: reports, so you can see what would be affected before tightening.
+      const step1 = {};
+      if (!tags.rua) step1.rua = reportsTo;
+      if (tags.pct && Number(tags.pct) < 100) step1.pct = null;
+      if (Object.keys(step1).length) {
+        const why = [];
+        if (!tags.rua) why.push('DMARC has no reporting address (rua=), so nobody can see what is sending as this domain or whether it passes');
+        if (tags.pct && Number(tags.pct) < 100) why.push(`DMARC only applies to ${tags.pct}% of mail (pct=${tags.pct})`);
+        act(
+          'recommended',
+          `${why.join('. ')}.`,
+          rec('REPLACE', 'TXT', '_dmarc', dmarcWith(record, step1)),
+          `Replace the DMARC record with this one.${!tags.rua ? ` Reports go to dmarc-reports@${domain}: create that address as a shared mailbox or alias, or change it to one you already read.` : ''}`
+        );
+      }
+      // Step 2: from monitoring to protecting, once the reports look right.
+      if (policy === 'none') {
+        act(
+          'recommended',
+          'DMARC is in monitor-only mode (p=none), so mail pretending to be from this domain is still delivered.',
+          rec('REPLACE', 'TXT', '_dmarc', dmarcWith(record, { ...step1, p: 'quarantine' })),
+          step1.rua
+            ? 'Do this after the change above has collected a couple of weeks of reports showing your real mail passing SPF or DKIM. Otherwise genuine mail may go to junk.'
+            : 'Check the DMARC reports first: once they show your real mail passing SPF or DKIM, replace the record with this one. Otherwise genuine mail may go to junk.'
+        );
+      }
     }
 
-    // DKIM (Microsoft 365 selectors)
+    // ---- DKIM (Microsoft 365 selectors)
     const sel = {};
     for (const s of ['selector1', 'selector2']) {
       const r = await dns.cname(`${s}._domainkey.${domain}`);
@@ -234,44 +331,69 @@ async function checkDomain(domain, dns, { dkim = null } = {}) {
       for (const s of ['selector1', 'selector2']) {
         const want = expected && expected[s];
         if (want && sel[s] !== want) {
-          issue('fix', sel[s] ? `DKIM ${s} points to the wrong place.` : `DKIM ${s} record is missing.`);
-          fix(sel[s] ? 'REPLACE' : 'ADD', 'CNAME', `${s}._domainkey`, want, 'Lets Microsoft 365 sign mail for this domain.');
+          act(
+            'fix',
+            sel[s] ? `The DKIM ${s} record points to the wrong place, so Microsoft 365 can't sign mail for this domain.` : `The DKIM ${s} record is missing, so Microsoft 365 can't sign mail for this domain.`,
+            rec(sel[s] ? 'REPLACE' : 'ADD', 'CNAME', `${s}._domainkey`, want),
+            sel[s] ? 'Change this CNAME record to point here.' : 'Add this CNAME record.'
+          );
         } else if (!want && !sel[s]) {
-          issue('fix', `DKIM ${s} record is missing.`);
-          fix('ADD', 'CNAME', `${s}._domainkey`, `(copy from the Defender portal: Email authentication settings, DKIM, ${domain})`, 'Microsoft gives each domain its own value. Run a report for the tenant to see it here.');
+          act(
+            'fix',
+            `The DKIM ${s} record is missing, so Microsoft 365 can't sign mail for this domain.`,
+            null,
+            `Microsoft gives each domain its own value, so it can't be shown here without a report. ${DKIM_PORTAL} Copy the CNAME values it shows and add them at the DNS host. (Running a report for the tenant shows the exact values here.)`
+          );
         }
       }
       const cnamesOk = expected ? sel.selector1 === expected.selector1 && sel.selector2 === expected.selector2 : sel.selector1 && sel.selector2;
-      if (dkim && !dkim.enabled && cnamesOk) issue('fix', 'The DKIM records are in place but DKIM signing is turned off in Microsoft 365. Turn it on in the Defender portal: Email authentication settings, DKIM.');
-      else if (dkim && !dkim.enabled) issue('fix', 'DKIM signing is turned off in Microsoft 365. Add the records above, wait for DNS to update, then turn it on in the Defender portal.');
+      if (dkim && !dkim.enabled) {
+        act(
+          'fix',
+          'DKIM signing is turned off in Microsoft 365, so mail from this domain isn\'t signed.',
+          null,
+          cnamesOk
+            ? `The DNS records are already in place. ${DKIM_PORTAL} Turn on "Sign messages for this domain with DKIM signatures".`
+            : `First add the DKIM records above and wait for DNS to update (up to an hour). Then: ${DKIM_PORTAL} Turn on "Sign messages for this domain with DKIM signatures".`
+        );
+      }
     }
   } catch (e) {
     if (!(e instanceof LookupFailed)) throw e;
     result.status = 'ERROR';
     result.error = `DNS lookups failed (${e.message}), so this result can't be trusted. Check the internet connection and try again.`;
-    result.issues = [];
-    result.fixes = [];
+    result.actions = [];
     return result;
   }
 
-  result.status = result.issues.some((i) => i.level === 'fix') ? 'FIX' : result.issues.length ? 'WARN' : 'OK';
+  const order = { fix: 0, recommended: 1, note: 2 };
+  result.actions.sort((a, b) => order[a.level] - order[b.level]);
+  result.issues = result.actions.filter((a) => a.level !== 'note').map((a) => ({ level: a.level === 'fix' ? 'fix' : 'warn', text: a.problem }));
+  result.fixes = result.actions.filter((a) => a.change).map((a) => ({ ...a.change, why: a.how }));
+  result.status = result.actions.some((a) => a.level === 'fix') ? 'FIX' : result.actions.some((a) => a.level === 'recommended') ? 'WARN' : 'OK';
   return result;
 }
 
-// Plain text of the fixes, for pasting into a ticket or an email to whoever runs the DNS.
+const LEVEL_WORDS = { fix: 'MUST FIX', recommended: 'RECOMMENDED', note: 'NOTE' };
+
+// Plain text of what to change, for pasting into a ticket or an email to whoever runs the DNS.
 function fixesText(results) {
   const lines = [];
   for (const r of results) {
-    if (!r.fixes || !r.fixes.length) continue;
-    lines.push(`${r.domain}`);
-    for (const f of r.fixes) {
-      lines.push(`  ${f.action}  ${f.type}  ${f.host === '@' ? r.domain : `${f.host}.${r.domain}`}`);
-      lines.push(`    ${f.value}`);
-      if (f.why) lines.push(`    (${f.why})`);
-    }
+    const list = (r.actions || []).filter((a) => a.level !== 'note');
+    if (!list.length) continue;
+    lines.push(r.domain);
+    list.forEach((a, i) => {
+      lines.push(`  ${i + 1}. ${LEVEL_WORDS[a.level]}: ${a.problem}`);
+      if (a.change) {
+        lines.push(`     ${a.change.action} ${a.change.type} record  ${a.change.host === '@' ? r.domain : `${a.change.host}.${r.domain}`}`);
+        lines.push(`     ${a.change.value}`);
+      }
+      if (a.how) lines.push(`     ${a.how}`);
+    });
     lines.push('');
   }
   return lines.join('\n').trim();
 }
 
-module.exports = { checkDomain, parseDomains, cleanDomain, countSpf, mergeSpf, spfWithMicrosoft, parseDmarc, fixesText, SPF_LIMIT };
+module.exports = { checkDomain, parseDomains, cleanDomain, countSpf, mergeSpf, spfWithMicrosoft, spfWithAll, dmarcWith, parseDmarc, fixesText, SPF_LIMIT };

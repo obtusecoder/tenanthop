@@ -26,37 +26,61 @@ test('over the SPF limit, no DMARC, no DKIM (the Outlook.com rejections)', async
   assert.equal(r.spf.record.includes('include:mailer.example'), true, 'TXT split over two strings is joined');
   assert.equal(r.spf.breakdown[0].term, 'include:big.example');
   assert.equal(r.spf.breakdown[0].lookups, 6);
-  assert.match(text(r), /SPF needs 12 DNS lookups; the limit is 10/);
-  assert.match(text(r), /No DMARC record/);
-  assert.match(text(r), /DKIM selector1 record is missing/);
-  const add = r.fixes.find((f) => f.host === '_dmarc');
-  assert.equal(add.action, 'ADD');
-  assert.equal(add.value, 'v=DMARC1; p=none; pct=100');
-  assert.ok(r.fixes.some((f) => f.action === 'REVIEW' && f.type === 'TXT'));
-  assert.ok(r.fixes.some((f) => f.host === 'selector1._domainkey' && /Defender portal/.test(f.value)), 'no exact value known without a report');
+  assert.ok(r.actions.every((a) => a.level === 'fix'), 'everything here is a must-fix');
+  const over = r.actions.find((a) => /12 DNS lookups/.test(a.problem));
+  assert.equal(over.change.action, 'REVIEW');
+  assert.match(over.how, /needs a person to decide/);
+  const dmarc = r.actions.find((a) => a.change && a.change.host === '_dmarc');
+  assert.deepEqual([dmarc.change.action, dmarc.change.value], ['ADD', 'v=DMARC1; p=none; rua=mailto:dmarc-reports@doors.co.uk']);
+  assert.match(dmarc.how, /create that address/);
+  const dk = r.actions.filter((a) => /DKIM selector\d record is missing/.test(a.problem));
+  assert.equal(dk.length, 2);
+  assert.ok(dk.every((a) => a.change === null && /Defender portal/.test(a.how)), 'no made-up record value without a report');
 });
 
 test('two SPF records, SPF without Microsoft, wrong DKIM, DMARC monitor-only', async () => {
   const r = await mc.checkDomain('messy.com', fakeDns(), { dkim: { enabled: false, selector1: 'selector1-messy-com._domainkey.messy.onmicrosoft.com', selector2: 'selector2-messy-com._domainkey.messy.onmicrosoft.com' } });
   assert.equal(r.status, 'FIX');
-  assert.match(text(r), /2 SPF records/);
-  assert.match(text(r), /doesn't include Microsoft 365/);
-  const spfFix = r.fixes.find((f) => f.type === 'TXT' && f.host === '@');
-  assert.equal(spfFix.action, 'REPLACE');
-  assert.equal(spfFix.value, 'v=spf1 include:mailer.example ip4:3.3.3.3 include:spf.protection.outlook.com -all', 'merged, strictest all, Microsoft added');
-  assert.match(text(r), /monitor-only/);
-  assert.match(text(r), /no reporting address/);
-  assert.match(text(r), /DKIM selector2 points to the wrong place/);
-  const dk = r.fixes.find((f) => f.host === 'selector2._domainkey');
-  assert.deepEqual([dk.action, dk.value], ['REPLACE', 'selector2-messy-com._domainkey.messy.onmicrosoft.com']);
-  assert.match(text(r), /DKIM signing is turned off/);
-  assert.ok(!r.fixes.some((f) => f.host === 'selector1._domainkey'), 'selector1 is right: nothing to change');
+  const spf = r.actions.filter((a) => a.change && a.change.type === 'TXT' && a.change.host === '@');
+  assert.equal(spf.length, 1, 'one replacement record covers every SPF problem');
+  assert.match(spf[0].problem, /2 SPF records.*doesn't include Microsoft 365/);
+  assert.equal(spf[0].change.value, 'v=spf1 include:mailer.example ip4:3.3.3.3 include:spf.protection.outlook.com -all', 'merged, strictest all, Microsoft added');
+  assert.match(spf[0].how, /Delete every SPF record/);
+  const dk = r.actions.find((a) => a.change && a.change.host === 'selector2._domainkey');
+  assert.deepEqual([dk.level, dk.change.action, dk.change.value], ['fix', 'REPLACE', 'selector2-messy-com._domainkey.messy.onmicrosoft.com']);
+  assert.ok(!r.actions.some((a) => a.change && a.change.host === 'selector1._domainkey'), 'selector1 is right: nothing to change');
+  assert.ok(r.actions.some((a) => /DKIM signing is turned off/.test(a.problem) && /First add the DKIM records/.test(a.how)));
+  // DMARC p=none, no reports: two recommended steps, in order.
+  const rec = r.actions.filter((a) => a.level === 'recommended');
+  assert.equal(rec.length, 2);
+  assert.equal(rec[0].change.value, 'v=DMARC1; p=none; rua=mailto:dmarc-reports@messy.com', 'step 1: reports');
+  assert.equal(rec[1].change.value, 'v=DMARC1; p=quarantine; rua=mailto:dmarc-reports@messy.com', 'step 2: quarantine');
+  assert.match(rec[1].how, /after the change above/);
+  // Must-fix comes before recommended.
+  const firstRec = r.actions.findIndex((a) => a.level === 'recommended');
+  assert.ok(r.actions.slice(0, firstRec).every((a) => a.level === 'fix'));
+});
+
+test('only recommended changes: status WARN, and each one says exactly what to change', async () => {
+  const dns = fakeDns();
+  const extra = {
+    'warn.com': { mx: [{ exchange: 'warn-com.mail.protection.outlook.com', priority: 0 }], txt: [['v=spf1 include:spf.protection.outlook.com ?all']] },
+    '_dmarc.warn.com': { txt: [['v=DMARC1; p=quarantine; pct=50; rua=mailto:x@warn.com']] },
+    'selector1._domainkey.warn.com': { cname: ['a'] },
+    'selector2._domainkey.warn.com': { cname: ['b'] },
+  };
+  const get = (kind) => async (n) => (extra[n] && extra[n][kind] ? { ok: true, records: extra[n][kind] } : dns[kind](n));
+  const r = await mc.checkDomain('warn.com', { txt: get('txt'), mx: get('mx'), cname: get('cname') });
+  assert.equal(r.status, 'WARN');
+  assert.ok(r.actions.every((a) => a.level === 'recommended' && a.change), 'every recommendation has a record');
+  assert.deepEqual(r.actions.map((a) => a.change.value), ['v=spf1 include:spf.protection.outlook.com ~all', 'v=DMARC1; p=quarantine; rua=mailto:x@warn.com']);
 });
 
 test('DKIM on/off known but not the exact values: records present means just turn signing on', async () => {
   const r = await mc.checkDomain('messy.com', fakeDns(), { dkim: { enabled: false, selector1: '', selector2: '' } });
-  assert.match(text(r), /records are in place but DKIM signing is turned off/);
-  assert.ok(!r.fixes.some((f) => f.type === 'CNAME'), 'nothing to change in DNS when values are unknown and both exist');
+  const off = r.actions.find((a) => /DKIM signing is turned off/.test(a.problem));
+  assert.match(off.how, /records are already in place/);
+  assert.ok(!r.actions.some((a) => a.change && a.change.type === 'CNAME'), 'nothing to change in DNS when values are unknown and both exist');
 });
 
 test('a domain not on Microsoft 365 gets no DKIM complaints', async () => {
@@ -77,6 +101,8 @@ test('SPF helpers', () => {
   assert.equal(mc.spfWithMicrosoft('v=spf1 ip4:1.2.3.4 ~all'), 'v=spf1 ip4:1.2.3.4 include:spf.protection.outlook.com ~all');
   assert.equal(mc.spfWithMicrosoft('v=spf1 include:spf.protection.outlook.com -all'), 'v=spf1 include:spf.protection.outlook.com -all');
   assert.equal(mc.mergeSpf(['v=spf1 a ~all', 'v=spf1 a mx ?all']), 'v=spf1 a mx ~all');
+  assert.equal(mc.spfWithAll('v=spf1 a ?all', '~all'), 'v=spf1 a ~all');
+  assert.equal(mc.dmarcWith('v=DMARC1; p=none; pct=50', { p: 'quarantine', pct: null, rua: 'mailto:a@b.c' }), 'v=DMARC1; p=quarantine; rua=mailto:a@b.c');
   assert.deepEqual(mc.parseDmarc('v=DMARC1; p=reject; rua=mailto:a@b.com'), { v: 'DMARC1', p: 'reject', rua: 'mailto:a@b.com' });
 });
 
@@ -84,7 +110,7 @@ test('fixes as text for an email or ticket', async () => {
   const r = await mc.checkDomain('doors.co.uk', fakeDns());
   const t = mc.fixesText([r]);
   assert.ok(t.startsWith('doors.co.uk\n'));
-  assert.match(t, /^ {2}ADD {2}TXT {2}_dmarc\.doors\.co\.uk\n {4}v=DMARC1; p=none; pct=100$/m);
+  assert.match(t, /^ {2}\d\. MUST FIX: There's no DMARC record.*\n {5}ADD TXT record {2}_dmarc\.doors\.co\.uk\n {5}v=DMARC1; p=none; rua=mailto:dmarc-reports@doors\.co\.uk$/m);
 });
 
 test('DNS: public resolvers first, then the computer\'s own; missing is not an error', async () => {
@@ -141,5 +167,5 @@ test('report: mail domains are checked and problems appear in Things to check', 
   assert.match(checks, /contoso\.com: SPF needs 12 DNS lookups/);
   assert.ok(!/DKIM signing is off for/.test(checks), 'replaced by the fuller DNS check');
   const html = render(d, { tenantName: 'Contoso' });
-  assert.ok(html.includes('Mail domain checks') && html.includes('Records to give the DNS host'));
+  assert.ok(html.includes('Mail domain checks') && html.includes('Do them in this order'));
 });

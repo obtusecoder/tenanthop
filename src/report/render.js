@@ -511,12 +511,33 @@ function devices(d, now) {
     }`;
 }
 
-// One domain's DNS check: what was found, what's wrong, and the records to add or change.
+// One domain's DNS check: a numbered list of what to change, then the records as they are now.
 function mailCheckCard(m) {
-  const STATUS = { OK: ['OK', 'good'], WARN: ['Worth tidying', 'warn'], FIX: ['Needs fixing', 'bad'], ERROR: ["Couldn't check", 'warn'] };
+  const STATUS = { OK: ['All good', 'good'], WARN: ['Changes recommended', 'warn'], FIX: ['Must fix', 'bad'], ERROR: ["Couldn't check", 'warn'] };
+  const LEVEL = { fix: ['Must fix', 'bad'], recommended: ['Recommended', 'warn'], note: ['Note', ''] };
   const [label, kind] = STATUS[m.status] || [m.status, ''];
-  const host = (h) => (h === '@' ? m.domain : `${h}.${m.domain}`);
   if (m.status === 'ERROR') return `<div class="mc"><h3>${esc(m.domain)} ${tag(label, kind)}</h3><p class="note">${esc(m.error)}</p></div>`;
+  const name = (h) => (h === '@' ? m.domain : `${h}.${m.domain}`);
+  const where = (c) => {
+    const what = `<b>${esc(c.type)}</b> record <span class="mono">${esc(name(c.host))}</span>`;
+    return c.action === 'ADD' ? `Add a ${what} with this value:` : c.action === 'REPLACE' ? `Change the ${what} to:` : `Edit the ${what}, starting from:`;
+  };
+  const actions = m.actions || [];
+  const fix = actions.filter((a) => a.level === 'fix').length;
+  const rec = actions.filter((a) => a.level === 'recommended').length;
+  const summaryLine =
+    !fix && !rec
+      ? 'Nothing to change: SPF, DKIM and DMARC are all in place.'
+      : `${[fix && `${fix} ${fix === 1 ? 'thing' : 'things'} must be fixed`, rec && `${rec} ${rec === 1 ? 'change is' : 'changes are'} recommended`].filter(Boolean).join(' and ')}. Do them in this order:`;
+  const list = actions
+    .map((a, i) => {
+      const [lv, lk] = LEVEL[a.level];
+      return `<li class="act ${a.level}"><div class="act-h"><span class="num">${i + 1}</span>${tag(lv, lk)}</div><div>
+        <p class="prob">${esc(a.problem)}</p>
+        ${a.change ? `<p class="where">${where(a.change)}</p><div class="val mono sel">${esc(a.change.value)}</div>` : ''}
+        ${a.how ? `<p class="how">${esc(a.how)}</p>` : ''}</div></li>`;
+    })
+    .join('');
   const spf = m.spf || {};
   const dm = m.dmarc || {};
   const dk = m.dkim || {};
@@ -535,23 +556,9 @@ function mailCheckCard(m) {
     ['DKIM selector2', dkimText('selector2')],
   ];
   if (dk.enabled != null) rows.push(['DKIM signing', dk.enabled ? 'On in Microsoft 365' : '<span class="bad-t">Off in Microsoft 365</span>']);
-  const issues = m.issues.length
-    ? `<ul class="checks">${m.issues.map((i) => `<li class="${i.level === 'fix' ? 'bad' : 'warn'}">${esc(i.text)}</li>`).join('')}</ul>`
-    : '<p class="empty">SPF, DKIM and DMARC are all in place.</p>';
-  const fixes = m.fixes.length
-    ? `<h4>Records to give the DNS host</h4>${table(
-        `fix-${m.domain.replace(/[^a-z0-9]/gi, '-')}`,
-        [{ label: 'Do' }, { label: 'Type' }, { label: 'Name' }, { label: 'Value', wide: true }],
-        m.fixes.map((f) => [
-          cell(tag(f.action, f.action === 'REVIEW' ? 'warn' : 'bad'), f.action),
-          text(f.type),
-          cell(`<span class="mono">${esc(host(f.host))}</span>`, f.host),
-          cell(`<span class="mono pre sel">${esc(f.value)}</span>${f.why ? `<span class="sub">${esc(f.why)}</span>` : ''}`, f.value),
-        ]),
-        { filter: false }
-      )}`
-    : '';
-  return `<div class="mc"><h3>${esc(m.domain)} ${tag(label, kind)}</h3>${facts(rows)}${issues}${fixes}</div>`;
+  return `<div class="mc"><h3>${esc(m.domain)} ${tag(label, kind)}</h3><p>${summaryLine}</p>
+    ${list ? `<ol class="acts">${list}</ol>` : ''}
+    <details class="cur"${m.status === 'OK' ? ' open' : ''}><summary>Current records</summary>${facts(rows)}</details></div>`;
 }
 
 function mailChecks(d) {
@@ -667,6 +674,16 @@ th.wide{min-width:200px}
 .mc .checks{margin:10px 0 0}
 .mc .tw{background:var(--bg)}
 .bad-t{color:var(--bad)}
+.acts{list-style:none;margin:0;padding:0}
+.act{display:grid;grid-template-columns:120px minmax(0,1fr);gap:12px;padding:10px 0;border-top:1px solid var(--line)}
+.act-h{display:flex;align-items:center;gap:8px;align-self:start}
+.num{width:20px;height:20px;border-radius:50%;background:var(--tag);display:inline-flex;align-items:center;justify-content:center;font-size:11.5px;color:var(--mute)}
+.act.fix .num{color:var(--bad)}
+.prob{margin:0 0 6px;font-weight:500}.act.note .prob{font-weight:400}
+.where{margin:6px 0 4px}
+.val{background:var(--bg);border:1px solid var(--line);padding:6px 8px;overflow-wrap:anywhere;white-space:pre-wrap}
+.how{margin:6px 0 0;color:var(--mute)}
+.cur{margin-top:10px;border-top:1px solid var(--line);padding-top:8px}.cur summary{cursor:pointer;color:var(--mute);margin-bottom:6px}
 .sel{user-select:all}
 .rating{font-weight:500;display:block}
 .steps{margin-top:4px}.steps summary{cursor:pointer;color:var(--mute);font-size:12px}
