@@ -53,7 +53,7 @@ To change one later, hover over it in the list and click the pencil.
 ## 4. Sign in to a tenant
 
 1. Click the tenant in the list. Or press `Ctrl+K`, type part of its name, email, domain, tag or notes, and press `Enter`. Use `↑` `↓` to pick when several match.
-2. A new tab opens showing **Signing in to …** while TenantHop types the email and password behind the scenes. The page appears by itself when it's your turn. If you'd rather watch, click **Show the page now**.
+2. A new tab opens showing **Signing in to …**. TenantHop tells Microsoft which admin account is signing in, so Microsoft skips its email screen, and TenantHop types the password behind the scenes. The page appears by itself when it's your turn. If you'd rather watch, click **Show the page now**.
 3. **Do the 2FA step yourself**, whichever way that account uses:
    - **Authenticator app notification:** approve it on your phone (type the number shown if asked).
    - **Authenticator app code:** type the 6-digit code into the page.

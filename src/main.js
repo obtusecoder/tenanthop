@@ -177,8 +177,17 @@ function cleanUserAgent(ua) {
   return ua.replace(/\s(TenantHop|tenanthop|Electron)\/\S+/g, '');
 }
 
-function prepareSession(ses) {
+function prepareSession(ses, loginHint) {
   ses.setUserAgent(cleanUserAgent(ses.getUserAgent()));
+  // Tell Microsoft which account is signing in, so it skips the email screen.
+  // Only touches Microsoft's own sign-in addresses (see addLoginHint).
+  ses.webRequest.onBeforeRequest(
+    { urls: ['https://login.microsoftonline.com/*', 'https://login.microsoft.com/*'] },
+    (details, cb) => {
+      const next = details.resourceType === 'mainFrame' ? autofill.addLoginHint(details.url, loginHint) : null;
+      cb(next ? { redirectURL: next } : {});
+    }
+  );
   const allowed = new Set(['clipboard-sanitized-write', 'fullscreen']);
   ses.setPermissionRequestHandler((_wc, permission, cb) => cb(allowed.has(permission)));
   ses.setPermissionCheckHandler((_wc, permission) => allowed.has(permission));
@@ -250,9 +259,9 @@ function setCreds(tab, creds) {
   }
 }
 
-function createTabView({ tenantId, name, partition, parentId, url, creds, allowPasskeys }) {
+function createTabView({ tenantId, name, partition, parentId, url, creds, allowPasskeys, loginHint }) {
   const ses = session.fromPartition(partition); // no "persist:" prefix = memory only
-  if (!parentId) prepareSession(ses);
+  if (!parentId) prepareSession(ses, loginHint);
 
   const view = new WebContentsView({
     webPreferences: {
@@ -483,6 +492,7 @@ function openTenant(tenantId) {
     url: tenant.startUrl || DEFAULT_START_URL,
     creds: { email: tenant.email, password: tenant.password },
     allowPasskeys: tenant.allowPasskeys,
+    loginHint: tenant.email,
   });
   selectTab(tab.id);
   return tab.id;

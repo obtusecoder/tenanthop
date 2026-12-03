@@ -85,7 +85,8 @@ This is what fixes the "browser gets confused about which tenant" problem.
 
 - Runs only on `https://login.microsoftonline.com` and `https://login.microsoft.com`. Credentials are never typed into any other site.
 - Runs in an **isolated world**: it can fill in the page, but the page's own scripts can't see it or the password.
-- Fills email, then password, presses "No" on *Stay signed in?*, and **stops if Microsoft shows an error**, so a wrong password is never retried.
+- Adds the admin email as a `login_hint` to Microsoft's sign-in address (`addLoginHint()`, via `webRequest` on each tenant session), so Microsoft skips the email screen. Addresses that already have a hint, or ask to pick an account (`prompt=select_account` / `prompt=login`), are left alone.
+- Fills email (if Microsoft still asks), then password, presses "No" on *Stay signed in?*, and **stops if Microsoft shows an error**, so a wrong password is never retried.
 - It leaves the 2FA step to you, which is why push approval, app codes and text codes all work.
 - While it fills things in, the tab shows a **Signing in…** screen instead of the page. The page reappears when Microsoft is waiting for you (2FA), shows an error, or after 15 seconds at most. The rule is `shouldReveal()` in `autofill.js`.
 - Unless a tenant has **Allow passkey / security key sign-in** ticked, `tab-preload.js` tells pages that passkeys aren't supported (the choice reaches it as a `--tenanthop-passkeys` argument).

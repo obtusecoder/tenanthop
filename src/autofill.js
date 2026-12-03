@@ -97,6 +97,9 @@ const REPORT_SCRIPT = 'window.__tenantHop && window.__tenantHop.report ? window.
 //   - Microsoft shows an error                      -> show it now
 //   - password sent and nothing happening for 1s    -> 2FA (or similar) is waiting for you
 //   - email sent, no password step, idle for 4s     -> e.g. passwordless sign-in prompt
+//   - nothing for us to fill in for 2.5s            -> e.g. email screen skipped by the login
+//                                                      hint and no password saved, or a passkey
+//                                                      / phone sign-in prompt
 //   - we left Microsoft's sign-in page              -> signed in, or the tenant's own sign-in system
 //   - 15 seconds have passed                        -> never keep you waiting longer than that
 function shouldReveal({ report, seen, hasPassword, onLoginPage, loading, elapsedMs }) {
@@ -106,7 +109,34 @@ function shouldReveal({ report, seen, hasPassword, onLoginPage, loading, elapsed
   if (loading || !report || report.pending) return false;
   if (seen.pw) return report.idleMs >= 1000;
   if (seen.email) return report.idleMs >= (hasPassword ? 4000 : 1000);
-  return false;
+  return report.idleMs >= 2500;
 }
 
-module.exports = { isLoginUrl, buildScript, shouldReveal, REPORT_SCRIPT, LOGIN_HOSTS };
+// Microsoft's sign-in addresses that start a sign-in (OAuth "authorize").
+const AUTHORIZE_PATH = /^\/[^/]+\/oauth2\/(v2\.0\/)?authorize$/i;
+
+/**
+ * Adds the admin email as a "login hint" to a Microsoft sign-in address, so
+ * Microsoft skips the "enter your email" screen and goes straight to the next step.
+ * Returns the new address, or null when nothing should change (not a sign-in
+ * address, already has a hint, or no email saved).
+ */
+function addLoginHint(url, email) {
+  const hint = String(email || '').trim();
+  if (!hint || !/^[^\s@]+@[^\s@]+$/.test(hint)) return null;
+  let u;
+  try {
+    u = new URL(url);
+  } catch {
+    return null;
+  }
+  if (u.protocol !== 'https:' || !LOGIN_HOSTS.has(u.hostname) || !AUTHORIZE_PATH.test(u.pathname)) return null;
+  if (u.searchParams.has('login_hint')) return null;
+  // "Pick an account" and "sign in again" requests are left as Microsoft sent them.
+  const prompt = (u.searchParams.get('prompt') || '').toLowerCase();
+  if (prompt === 'select_account' || prompt === 'login') return null;
+  u.searchParams.set('login_hint', hint);
+  return u.toString();
+}
+
+module.exports = { isLoginUrl, buildScript, shouldReveal, addLoginHint, REPORT_SCRIPT, LOGIN_HOSTS };

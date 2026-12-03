@@ -3,7 +3,8 @@
     "version": "1.1.4",
     "changes": [
       "Updates download and install without asking first, with a progress bar.",
-      "A list of changes is shown after updating."
+      "A list of changes is shown after updating.",
+      "Signing in skips Microsoft's email screen and goes straight to the password."
     ]
   },
   {
