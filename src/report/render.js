@@ -349,6 +349,15 @@ function licences(d) {
     <p class="lead small">Renews or ends shows the next date Microsoft has for the subscription: the renewal date for one that renews, or the end date for a trial or one set not to renew.</p>`;
 }
 
+// Microsoft rates the effect on users as Low, Moderate or High for some actions and "Unknown"
+// for many. Its written description is shown either way, so the column is never just "Unknown".
+function impactCell(a) {
+  const rated = a.impact && !/^unknown$/i.test(a.impact) ? a.impact : '';
+  const words = a.impactText || '';
+  if (!rated && !words) return cell('<span class="dim">Not described by Microsoft</span>', 'zz');
+  return cell(`${rated ? `<b class="rating">${esc(rated)}</b>` : ''}${words ? `<span class="${rated ? 'sub' : ''} pre">${esc(words)}</span>` : ''}`, `${rated || 'z'}${words}`.toLowerCase());
+}
+
 function secureScore(d) {
   const s = d.secureScore;
   if (!s) return d.notes.secureScore ? `<section><h2>Secure Score</h2>${note(d, 'secureScore')}</section>` : '';
@@ -361,10 +370,18 @@ function secureScore(d) {
       s.actions.length
         ? `<h3>Biggest improvements available</h3>${table(
             'ss',
-            [{ label: 'Action', wide: true }, { label: 'Area' }, { label: 'Points', num: true }, { label: 'Effect on users' }],
-            s.actions.map((a) => [text(a.title), text(a.category), cell(`+${num(Math.round(a.gain))}`, a.gain), text(a.impact)]),
+            [{ label: 'Action', wide: true }, { label: 'Area' }, { label: 'Points', num: true }, { label: 'Effect on users', wide: true }],
+            s.actions.map((a) => [
+              cell(
+                `${esc(a.title)}${a.steps ? `<details class="steps"><summary>How to do it</summary><div class="pre">${esc(a.steps)}</div></details>` : ''}`,
+                a.title.toLowerCase()
+              ),
+              text(a.category),
+              cell(`+${num(Math.round(a.gain))}`, a.gain),
+              impactCell(a),
+            ]),
             { filter: false }
-          )}<p class="lead small">Open Secure Score in the Microsoft Defender portal for the steps for each one.</p>`
+          )}<p class="lead small">Effect on users and the steps are Microsoft's own descriptions. Secure Score in the Microsoft Defender portal has the full details.</p>`
         : ''
     }</section>`;
 }
@@ -592,6 +609,10 @@ th.wide{min-width:200px}
 .tag.good{color:var(--good)}.tag.warn{color:var(--warn)}.tag.bad{color:var(--bad)}
 .warn-t{color:var(--warn)}.nw{white-space:nowrap}
 .lead.small{font-size:12px;margin-top:8px}
+.pre{white-space:pre-line}
+.rating{font-weight:500;display:block}
+.steps{margin-top:4px}.steps summary{cursor:pointer;color:var(--mute);font-size:12px}
+.steps .pre{margin:6px 0 2px;padding:8px 10px;background:var(--bg);border:1px solid var(--line);color:var(--text);font-size:12px;max-width:80ch}
 .chgs{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:8px 32px}
 .chg h3{margin:8px 0 4px;color:var(--text)}
 .chg ul{margin:0;padding:0 0 0 16px}.chg li{padding:2px 0;overflow-wrap:anywhere}

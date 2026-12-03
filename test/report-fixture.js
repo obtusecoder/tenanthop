@@ -50,8 +50,8 @@ function clients({ noPremium = false, noIntune = false, noExchange = false, evil
       ] }];
     }],
     ['security/secureScoreControlProfiles', () => [
-      { id: 'MFARegistrationV2', title: 'Ensure all users can complete multifactor authentication', maxScore: 9, userImpact: 'Moderate' },
-      { id: 'BlockLegacyAuthentication', title: 'Block legacy authentication', maxScore: 8, userImpact: 'Moderate' },
+      { id: 'MFARegistrationV2', title: 'Ensure all users can complete multifactor authentication', maxScore: 9, userImpact: 'Moderate', remediationImpact: 'Users will be prompted to register for MFA the next time they sign in.', remediation: '<p>To register users:</p><ol><li>Go to the <a href="https://entra.microsoft.com">Entra admin center</a>.</li><li>Select <b>Protection</b> &gt; <b>Identity protection</b>.</li></ol>' },
+      { id: 'BlockLegacyAuthentication', title: 'Block legacy authentication', maxScore: 8, userImpact: 'Unknown', remediationImpact: 'Users of older mail apps that use basic sign-in will be blocked.<br>Modern Outlook is not affected.', remediation: 'Create a Conditional Access policy that blocks legacy authentication &amp; test it in report-only mode first.' },
       { id: 'SelfServicePasswordReset', title: 'Enable self-service password reset', maxScore: 1, userImpact: 'Moderate' },
       { id: 'AuditLogSearch', title: 'Turn on audit log search', maxScore: 3, userImpact: 'Low' },
     ]],

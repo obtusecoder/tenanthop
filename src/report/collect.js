@@ -69,6 +69,24 @@ function toBytes(v) {
   return Number.isFinite(n) ? n : null;
 }
 
+// Microsoft's Secure Score texts come as small pieces of HTML: keep the words, lines and list points.
+function plainText(html, max = 2000) {
+  const ENT = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', '#39': "'" };
+  return String(html || '')
+    .replace(/<\s*br\s*\/?>/gi, '\n')
+    .replace(/<\s*li[^>]*>/gi, '\n• ')
+    .replace(/<\/\s*(p|div|li|ol|ul|h\d)\s*>/gi, '\n')
+    .replace(/<[^>]*>/g, '')
+    .replace(/&(#39|[a-z]+);/gi, (m, e) => ENT[e.toLowerCase()] ?? m)
+    .replace(/&#(\d+);/g, (_m, n) => String.fromCharCode(Number(n)))
+    .replace(/[ \t]+/g, ' ')
+    .replace(/ *\n */g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .replace(/\n+•/g, '\n•') // list points on consecutive lines
+    .trim()
+    .slice(0, max);
+}
+
 const asList = (v) => (Array.isArray(v) ? v : v == null || v === '' ? [] : [v]);
 
 // Why a part is missing: 'licence' (the tenant doesn't have it), 'permission'
@@ -397,7 +415,9 @@ async function collect({ graph, exchange }, { onProgress = () => {}, now = Date.
           score: Number(c.score) || 0,
           max,
           gain: Math.max(0, max - (Number(c.score) || 0)),
-          impact: p.userImpact || '',
+          impact: p.userImpact || '', // Low / Moderate / High, or Unknown for many controls
+          impactText: plainText(p.remediationImpact, 600), // what changes for users, in Microsoft's words
+          steps: plainText(p.remediation, 2000), // how to do it
           cost: p.implementationCost || '',
           deprecated: !!p.deprecated,
         };
@@ -645,4 +665,4 @@ function findings(d, now = Date.now()) {
   return out.sort((a, b) => rank[a.level] - rank[b.level]);
 }
 
-module.exports = { collect, findings, toMs, toBytes, friendlyError, errorKind };
+module.exports = { collect, findings, toMs, toBytes, friendlyError, errorKind, plainText };

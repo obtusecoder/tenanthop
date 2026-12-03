@@ -183,6 +183,15 @@ test('licence renewal dates and Secure Score', async () => {
   assert.equal(Math.round((d.secureScore.current / d.secureScore.max) * 100), 35);
   assert.deepEqual(d.secureScore.actions.map((a) => a.title).slice(0, 2), ['Ensure all users can complete multifactor authentication', 'Block legacy authentication']);
   assert.ok(!d.secureScore.actions.some((a) => a.title.includes('audit')), 'actions already done are not listed');
+  const legacy = d.secureScore.actions.find((a) => a.title === 'Block legacy authentication');
+  assert.equal(legacy.impactText, 'Users of older mail apps that use basic sign-in will be blocked.\nModern Outlook is not affected.');
+  assert.match(legacy.steps, /blocks legacy authentication & test it/);
+  assert.match(d.secureScore.actions[0].steps, /• Go to the Entra admin center\.\n• Select Protection > Identity protection\./);
+  const ssHtml = render(d, { tenantName: 'Contoso' });
+  const ssTable = ssHtml.slice(ssHtml.indexOf('id="ss"'), ssHtml.indexOf('</table>', ssHtml.indexOf('id="ss"')));
+  assert.ok(ssTable.length > 0 && !/>Unknown</.test(ssTable), 'Unknown is replaced by Microsoft\'s description');
+  assert.ok(ssTable.includes('Users of older mail apps'));
+  assert.ok(ssHtml.includes('How to do it'));
   const html = render(d, { tenantName: 'Contoso' });
   assert.ok(html.includes('Microsoft Secure Score') && html.includes('Renews or ends'));
   const noScore = await collect(fake.clients({ noPremium: true }), { now: fake.NOW });
