@@ -51,7 +51,8 @@ You can switch between these at any time in **Settings → Security**.
 1. Click **Add tenant** (or press `Ctrl+N`).
 2. Fill in:
    - **Tenant name**, e.g. *Contoso Ltd*
-   - **Domain**, e.g. *contoso.com* or *contoso.onmicrosoft.com*. Click **Look up** (or just move to the next box) and TenantHop finds the tenant ID from Microsoft's public information. If it says no Microsoft 365 tenant uses that domain, check the spelling.
+   - **Main domain**, e.g. *contoso.com* or *contoso.onmicrosoft.com*. Click **Look up** (or just move to the next box) and TenantHop finds the tenant ID from Microsoft's public information. If it says no Microsoft 365 tenant uses that domain, check the spelling.
+   - **+ Add domain** (optional) adds the tenant's other domains, one per box; **Remove** takes one away. They show as *+2* beside the main domain in the list, are listed in the details panel, can be searched, and are checked by **Mail check**. If one of them is the *.onmicrosoft.com* domain, the SharePoint admin centre link uses it.
    - **Admin email**, e.g. *admin@contoso.onmicrosoft.com*
    - **Password**. Click **Show** / **Hide** to see what you typed.
    - **Tags** (optional), separated by commas, e.g. *Retail, Priority*. They become filter buttons above the table.
@@ -183,8 +184,9 @@ Good to know:
 
 Each domain is marked **OK**, **Worth tidying**, **Needs fixing** or **Couldn't check**. Anything wrong comes with **records to give the DNS host**: what to **ADD**, **REPLACE** or **REVIEW**, the record type, the full name and the value, each with a **Copy** button. **Copy all fixes** copies everything as text for an email or ticket.
 
-- Type one or more domains (or email addresses) and click **Check**, or pick a tenant and click **Check tenant**. Right-clicking a tenant and choosing **Check mail domains** does the same.
-- A tenant's domains come from its newest report, which also tells TenantHop the exact DKIM values Microsoft 365 expects and whether DKIM signing is on. Without a report, only the tenant's saved domain is checked, and DKIM values to add point you to the Defender portal.
+- Type one or more domains (or email addresses) and click **Check**.
+- Or pick a **tenant** in the first dropdown and a **domain** in the second (or **All domains**) and click **Check**. Right-clicking a tenant and choosing **Check mail domains** checks all of its domains.
+- A tenant's domains are its main domain and other domains, plus any more found in its newest report (marked *from report*). *.onmicrosoft.com* domains are left out, as Microsoft looks after their mail records. A report also tells TenantHop the exact DKIM values Microsoft 365 expects and whether DKIM signing is on; without one, DKIM values to add point you to the Defender portal.
 - **Couldn't check** means the DNS lookups failed. TenantHop never reports a missing record when it simply couldn't look it up, so don't act on that result; check the internet connection and try again. Lookups go to Cloudflare and Google's public DNS first, then the computer's own DNS if those are blocked.
 - Nothing is changed, and no sign-in is needed.
 

@@ -179,7 +179,7 @@
     reports: [], // saved reports, newest first
     reportJobs: {}, // tenantId -> progress of a report being made
     reportQuery: '',
-    mail: { text: '', tenantId: '', result: null, busy: false }, // Mail check page
+    mail: { text: '', tenantId: '', domain: '', result: null, busy: false }, // Mail check page
     query: '',
     tag: '',
     sort: { key: 'name', dir: 1 },
@@ -415,6 +415,11 @@
     if (state.selectedId && !active.some((t) => t.id === state.selectedId)) state.selectedId = null;
   }
 
+  // Main domain first, then the others.
+  function domainsOf(t) {
+    return [t.domain, ...(t.otherDomains || [])].filter(Boolean);
+  }
+
   function tenantById(id) {
     return state.tenants.find((t) => t.id === id) || null;
   }
@@ -444,7 +449,7 @@
     const list = state.tenants.filter((t) => {
       if (state.tag && !t.tags.some((x) => x.toLowerCase() === state.tag.toLowerCase())) return false;
       if (!words.length) return true;
-      const hay = `${t.name} ${t.domain} ${t.email} ${t.tags.join(' ')} ${t.notes} ${t.tenantId || ''}`.toLowerCase();
+      const hay = `${t.name} ${domainsOf(t).join(' ')} ${t.email} ${t.tags.join(' ')} ${t.notes} ${t.tenantId || ''}`.toLowerCase();
       return words.every((w) => hay.includes(w));
     });
     const { key, dir } = state.sort;
@@ -559,7 +564,7 @@
           return `<tr class="trow${t.id === state.selectedId ? ' sel' : ''}" data-id="${esc(t.id)}">
             <td class="fav"><button class="icon-btn${t.favourite ? ' on' : ''}" data-fav title="${t.favourite ? 'Remove from favourites' : 'Add to favourites'}">${icon('star')}</button></td>
             <td><span class="nm">${markEl(t.name)}${esc(t.name)}</span></td>
-            <td class="muted">${esc(t.domain)}</td>
+            <td class="muted">${esc(t.domain)}${t.otherDomains && t.otherDomains.length ? ` <span class="more" title="${esc(t.otherDomains.join(', '))}">+${t.otherDomains.length}</span>` : ''}</td>
             <td class="muted">${esc(t.email)}</td>
             <td>${t.tags.map((g) => `<span class="tag">${esc(g)}</span>`).join('')}</td>
             <td class="muted">${esc(fmtWhen(t.lastUsedAt))}</td>
@@ -630,6 +635,7 @@
       <button class="btn primary wide" data-open>${open ? 'Switch to tab' : 'Sign in'}</button>
       <dl>
         <dt>Admin account</dt><dd class="one" title="${esc(t.email)}">${esc(t.email) || '<span class="muted">Not saved</span>'}</dd>
+        ${t.otherDomains && t.otherDomains.length ? `<dt>Other domains</dt><dd>${t.otherDomains.map(esc).join('<br />')}</dd>` : ''}
         <dt>Tenant ID</dt><dd>${t.tenantId ? esc(t.tenantId) : t.domain || t.email ? '<button class="link-btn" data-lookup>Look up</button>' : '<span class="muted">Add a domain to look it up</span>'}</dd>
         <dt>Status</dt><dd class="${st.cls}">${st.text}</dd>
         <dt>Passkey sign-in</dt><dd>${t.allowPasskeys ? 'On' : 'Off'}</dd>
@@ -738,8 +744,13 @@
     }
   }
 
+  function odRow(value) {
+    return `<div class="inline-row od-row"><input name="od" maxlength="255" value="${esc(value)}" placeholder="contoso.co.uk" aria-label="Other domain" />
+      <button type="button" class="btn" data-od-remove title="Remove this domain">Remove</button></div>`;
+  }
+
   async function editTenant(id) {
-    let t = { name: '', domain: '', tenantId: '', email: '', password: '', tags: [], notes: '', startUrl: '', allowPasskeys: false };
+    let t = { name: '', domain: '', otherDomains: [], tenantId: '', email: '', password: '', tags: [], notes: '', startUrl: '', allowPasskeys: false };
     if (id) {
       try {
         t = await call('tenants:get', id);
@@ -752,11 +763,16 @@
       `<form autocomplete="off" novalidate>
         <h2>${id ? 'Edit tenant' : 'Add tenant'}</h2>
         <label>Tenant name<input name="name" maxlength="120" value="${esc(t.name)}" placeholder="Contoso Ltd" /></label>
-        <label>Domain
+        <label>Main domain
           <div class="inline-row"><input name="domain" maxlength="255" value="${esc(t.domain)}" placeholder="contoso.com or contoso.onmicrosoft.com" />
           <button type="button" class="btn" data-lookup>Look up</button></div>
         </label>
         <p class="lookup" data-lookup-out>${tenantId ? `Tenant ID ${esc(tenantId)}` : ''}</p>
+        <div class="other-domains">
+          <span class="od-label">Other domains</span>
+          <div class="od-list" data-od-list>${(t.otherDomains || []).map((d) => odRow(d)).join('')}</div>
+          <button type="button" class="link-btn" data-add-domain>+ Add domain</button>
+        </div>
         <div class="grid2">
           <label>Admin email<input name="email" type="email" maxlength="320" value="${esc(t.email)}" placeholder="admin@contoso.onmicrosoft.com" /></label>
           <label>Password
@@ -812,6 +828,16 @@
           }
         };
         $('[data-lookup]', root).onclick = () => lookup(false);
+        // Other domains: + adds a row, Remove takes one away.
+        const odList = $('[data-od-list]', root);
+        const wireRows = () => $$('[data-od-remove]', odList).forEach((b) => (b.onclick = () => b.closest('.od-row').remove()));
+        wireRows();
+        $('[data-add-domain]', root).onclick = () => {
+          odList.insertAdjacentHTML('beforeend', odRow(''));
+          wireRows();
+          const inputs = $$('input', odList);
+          inputs[inputs.length - 1].focus();
+        };
         f.domain.addEventListener('change', () => {
           if (f.domain.value.trim() !== lastLooked) {
             tenantId = '';
@@ -832,6 +858,7 @@
             name: f.name.value,
             email: f.email.value,
             domain: f.domain.value,
+            otherDomains: $$('[data-od-list] input', root).map((i) => i.value.trim()).filter(Boolean),
             tenantId,
             password: f.password.value,
             tags: f.tags.value,
@@ -1614,6 +1641,7 @@
   // ---- mail check
   function checkTenantMail(id) {
     state.mail.tenantId = id;
+    state.mail.domain = '';
     goPage('mail');
     runMailCheck({ tenantId: id });
   }
@@ -1644,11 +1672,12 @@
             <button class="btn primary">Check</button>
           </form>
           <form id="mc-tenant" class="row" novalidate>
-            <span class="muted">or every domain of</span>
-            <select id="mc-tenant-pick" class="autow">${tenants.map((t) => `<option value="${esc(t.id)}" ${t.id === state.mail.tenantId ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select>
-            <button class="btn" ${tenants.length ? '' : 'disabled'}>Check tenant</button>
+            <span class="muted">or a tenant</span>
+            <select id="mc-tenant-pick" class="autow" aria-label="Tenant">${tenants.map((t) => `<option value="${esc(t.id)}" ${t.id === state.mail.tenantId ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select>
+            <select id="mc-domain-pick" class="autow" aria-label="Domain"><option value="">All domains</option></select>
+            <button class="btn" ${tenants.length ? '' : 'disabled'}>Check</button>
           </form>
-          <p class="hint">A tenant's domains come from its newest report, which also gives the exact DKIM values Microsoft 365 expects. Without a report, only the domain saved with the tenant is checked.</p>
+          <p class="hint" id="mc-domain-hint">A tenant's domains are the ones saved with it, plus any more found in its newest report. A report also gives the exact DKIM values Microsoft 365 expects.</p>
         </div>
         <div id="mc-results"></div>
       </div>`;
@@ -1658,15 +1687,54 @@
       e.preventDefault();
       runMailCheck({ text: input.value });
     };
+    const tPick = $('#mc-tenant-pick', el);
+    const dPick = $('#mc-domain-pick', el);
+    if (!state.mail.tenantId && tenants.length) state.mail.tenantId = tenants[0].id;
+    tPick.onchange = () => {
+      state.mail.tenantId = tPick.value;
+      state.mail.domain = '';
+      loadDomainPick();
+    };
+    dPick.onchange = () => (state.mail.domain = dPick.value);
+    loadDomainPick();
     $('#mc-tenant', el).onsubmit = (e) => {
       e.preventDefault();
-      const id = $('#mc-tenant-pick', el).value;
+      const id = tPick.value;
       if (!id) return;
       state.mail.tenantId = id;
-      runMailCheck({ tenantId: id });
+      runMailCheck(dPick.value ? { tenantId: id, domain: dPick.value } : { tenantId: id });
     };
     drawMailResults();
     if (!state.mail.result) input.focus();
+  }
+
+  // Fills the domain dropdown with the chosen tenant's domains.
+  async function loadDomainPick() {
+    const pick = $('#mc-domain-pick');
+    const id = state.mail.tenantId;
+    if (!pick || !id) return;
+    let info = { domains: [], reportAt: null, dkimKnown: false };
+    try {
+      info = await call('mail:tenantDomains', id);
+    } catch (ex) {
+      showError(ex);
+    }
+    if (!$('#mc-domain-pick') || state.mail.tenantId !== id) return; // changed meanwhile
+    const n = info.domains.length;
+    pick.innerHTML =
+      `<option value="">${n === 1 ? 'Its domain' : `All ${n} domains`}</option>` +
+      info.domains
+        .map((d, i) => `<option value="${esc(d.name)}" ${d.name === state.mail.domain ? 'selected' : ''}>${esc(d.name)}${i === 0 && d.from === 'saved' ? ' (main)' : d.from === 'report' ? ' (from report)' : ''}</option>`)
+        .join('');
+    pick.disabled = n < 2;
+    const hint = $('#mc-domain-hint');
+    if (hint) {
+      hint.textContent = !n
+        ? 'This tenant has no domain saved. Add one with Edit on the Tenants page, or run a report to find its domains.'
+        : info.reportAt
+          ? `Domains saved with the tenant, plus any more found in its report from ${fmtAgo(info.reportAt)}, which also gives the exact DKIM values Microsoft 365 expects.`
+          : 'Domains saved with the tenant. Run a report to also find any others and the exact DKIM values Microsoft 365 expects.';
+    }
   }
 
   const MC_STATUS = { OK: ['OK', 'ok'], WARN: ['Worth tidying', 'warn'], FIX: ['Needs fixing', 'bad'], ERROR: ["Couldn't check", 'warn'] };
@@ -1725,7 +1793,7 @@
     }
     const n = r.results.length;
     const counts = ['FIX', 'WARN', 'OK', 'ERROR'].map((k) => [k, r.results.filter((x) => x.status === k).length]).filter(([, c]) => c);
-    const src = r.source.from === 'report' ? ` from ${esc(r.source.name)}'s report of ${esc(fmtWhen(r.source.reportAt))}` : r.source.from === 'tenant' ? ` (${esc(r.source.name)}; run a report to check all its domains)` : '';
+    const src = r.source.from === 'tenant' ? ` for ${esc(r.source.name)}` : '';
     box.innerHTML = `
       <div class="mc-summary"><span>Checked ${n} domain${n === 1 ? '' : 's'} at ${esc(fmtTime(r.checkedAt))}${src}: ${counts.map(([k, c]) => `${c} ${{ FIX: 'need fixing', WARN: 'worth tidying', OK: 'OK', ERROR: "couldn't be checked" }[k]}`).join(', ')}.</span>
         ${r.fixesText ? '<button class="btn" data-copy-all>Copy all fixes</button>' : ''}</div>
@@ -2174,7 +2242,7 @@
     const portal = words.length >= 2 && !wantsReport ? portalFor(last) : null;
     const tWords = portal || wantsReport ? words.slice(0, -1) : words;
     const matches = state.tenants.filter((t) => {
-      const hay = `${t.name} ${t.domain} ${t.email} ${t.tags.join(' ')}`.toLowerCase();
+      const hay = `${t.name} ${domainsOf(t).join(' ')} ${t.email} ${t.tags.join(' ')}`.toLowerCase();
       return tWords.every((w) => hay.includes(w));
     });
     const rank = (t) => (t.name.toLowerCase().startsWith(tWords[0] || '') ? 0 : 1) + (t.favourite ? 0 : 0.5);

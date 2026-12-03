@@ -17,7 +17,7 @@ const { parseCSV, escapeCell, unguard } = require('./csv');
 const BIN_DAYS = 30;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const EXPORT_FORMAT = 'tenanthop-export';
-const CSV_COLUMNS = ['name', 'domain', 'tenantId', 'email', 'password', 'tags', 'notes', 'startUrl', 'favourite', 'allowPasskeys', 'pinNotes'];
+const CSV_COLUMNS = ['name', 'domain', 'otherDomains', 'tenantId', 'email', 'password', 'tags', 'notes', 'startUrl', 'favourite', 'allowPasskeys', 'pinNotes'];
 const ACTIVITY_KEEP_DAYS = 365;
 const ACTIVITY_MAX = 20000;
 const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -45,6 +45,23 @@ function cleanTags(v) {
     }
   }
   return out;
+}
+
+function cleanDomainName(v) {
+  let d = String(v ?? '').trim().toLowerCase();
+  if (d.includes('@')) d = d.split('@').pop();
+  return d.replace(/^https?:\/\//, '').split(/[/?#\s]/)[0].replace(/\.$/, '').slice(0, 255);
+}
+
+// The tenant's other domains (the main one is kept separately): cleaned, no repeats.
+function cleanDomainList(v, main = '') {
+  const list = Array.isArray(v) ? v : String(v ?? '').split(/[,;\s]+/);
+  const out = [];
+  for (const item of list) {
+    const d = cleanDomainName(item);
+    if (d && d !== main && !out.includes(d)) out.push(d);
+  }
+  return out.slice(0, 50);
 }
 
 function cleanUrl(v) {
@@ -178,9 +195,11 @@ class Vault {
   sanitise(input, existing = {}) {
     const name = cleanText(input.name ?? existing.name, 120);
     if (!name) throw new Error('NAME_REQUIRED');
+    const domain = cleanText(input.domain ?? existing.domain, 255).toLowerCase();
     return {
       name,
-      domain: cleanText(input.domain ?? existing.domain, 255).toLowerCase(),
+      domain, // the main domain
+      otherDomains: cleanDomainList(input.otherDomains !== undefined ? input.otherDomains : existing.otherDomains || [], domain),
       email: cleanText(input.email ?? existing.email, 320),
       password: input.password !== undefined ? String(input.password) : existing.password || '',
       tags: cleanTags(input.tags ?? existing.tags),
@@ -345,9 +364,10 @@ class Vault {
   activeForExport() {
     return this.data.tenants
       .filter((t) => !t.deletedAt)
-      .map(({ name, domain, tenantId, email, password, tags, notes, startUrl, favourite, allowPasskeys, pinNotes }) => ({
+      .map(({ name, domain, otherDomains, tenantId, email, password, tags, notes, startUrl, favourite, allowPasskeys, pinNotes }) => ({
         name,
         domain,
+        otherDomains: otherDomains || [],
         tenantId: tenantId || '',
         email,
         password,
@@ -373,7 +393,7 @@ class Vault {
     for (const t of this.activeForExport()) {
       lines.push(
         CSV_COLUMNS.map((col) => {
-          const v = col === 'tags' ? t.tags.join('; ') : typeof t[col] === 'boolean' ? (t[col] ? 'yes' : '') : t[col];
+          const v = col === 'tags' || col === 'otherDomains' ? t[col].join('; ') : typeof t[col] === 'boolean' ? (t[col] ? 'yes' : '') : t[col];
           // Passwords are written exactly as stored so they survive a re-import.
           return escapeCell(v, { guardFormula: col !== 'password' });
         }).join(',')
@@ -401,7 +421,8 @@ class Vault {
     const header = rows[0].map((h) => h.trim().toLowerCase().replace(/[^a-z]/g, ''));
     const alias = {
       name: ['name', 'tenant', 'tenantname', 'client', 'customer', 'company', 'title'],
-      domain: ['domain', 'tenantdomain', 'url', 'website'],
+      domain: ['domain', 'tenantdomain', 'url', 'website', 'maindomain'],
+      otherDomains: ['otherdomains', 'extradomains', 'domains', 'moredomains'],
       email: ['email', 'username', 'login', 'user', 'adminemail', 'emailaddress', 'upn'],
       password: ['password', 'pass', 'pwd'],
       tags: ['tags', 'tag', 'group', 'category', 'folder'],
@@ -422,6 +443,7 @@ class Vault {
       return {
         name: unguard(get('name')) || unguard(get('domain')) || unguard(get('email')),
         domain: unguard(get('domain')),
+        otherDomains: unguard(get('otherDomains')),
         email: unguard(get('email')),
         password: get('password'),
         tags: unguard(get('tags')),

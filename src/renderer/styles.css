@@ -1526,3 +1526,29 @@ code.wrap {
 .mc-fix p {
   margin: 2px 0 0;
 }
+
+/* Other domains in the tenant form */
+.other-domains {
+  margin: -4px 0 12px;
+}
+.od-list .od-row {
+  margin-bottom: 6px;
+}
+.od-list:empty {
+  display: none;
+}
+.od-label {
+  display: none;
+  font-weight: 500;
+  margin-bottom: 6px;
+}
+.other-domains:has(.od-row) .od-label {
+  display: block;
+}
+.more {
+  color: var(--muted);
+  font-size: 11.5px;
+  background: var(--raised);
+  border-radius: 3px;
+  padding: 0 5px;
+}

@@ -538,11 +538,22 @@ function openTenant(tenantId, { url } = {}) {
   return tab.id;
 }
 
+// Every domain saved with a tenant: the main one first, then the others.
+function tenantDomains(t) {
+  return [t.domain, ...(t.otherDomains || [])].filter(Boolean);
+}
+
+// The domain admin centre links are built from: the .onmicrosoft.com one when there is one
+// (SharePoint's admin address comes from it), otherwise the main domain.
+function portalDomain(t) {
+  return tenantDomains(t).find((d) => /\.onmicrosoft\.com$/i.test(d)) || t.domain;
+}
+
 // Open a tenant straight into one admin centre (right-click menu, details panel, Ctrl+K).
 // Already signed in: a new ↗ tab in the same session. Otherwise: sign in, landing there.
 function openTenantAt(tenantId, key) {
   const tenant = vault.get(tenantId);
-  const portal = portalByKey(key, tenant.domain);
+  const portal = portalByKey(key, portalDomain(tenant));
   if (!portal) throw new Error('NOT_FOUND');
   const tab = mainTabFor(tenantId);
   if (tab) return openChildTab(tab, portal.url).id;
@@ -573,7 +584,7 @@ function showTenantMenu(id, x, y) {
   const act = (action) => () => send('ui:tenant-action', { id, action });
   const items = [
     { label: open ? 'Switch to tab' : 'Sign in', click: safely(() => openTenant(id)) },
-    { label: 'Open in', submenu: portalLinks(t.domain).map((p) => ({ label: p.label, click: safely(() => openTenantAt(id, p.key)) })) },
+    { label: 'Open in', submenu: portalLinks(portalDomain(t)).map((p) => ({ label: p.label, click: safely(() => openTenantAt(id, p.key)) })) },
     { label: 'Check mail domains', click: act('mailcheck') },
     reportJobs.has(id)
       ? { label: 'Report running…', enabled: false }
@@ -678,7 +689,7 @@ function showPortalsMenu(id, x, y) {
   if (!tab) return;
   let domain = '';
   try {
-    domain = vault.get(tab.tenantId).domain;
+    domain = portalDomain(vault.get(tab.tenantId));
   } catch {
     /* tenant deleted meanwhile */
   }
@@ -1063,7 +1074,7 @@ async function runReport(job, tenant) {
     return net.fetch(u, o);
   };
   const tid = graphToken.tid || exoToken?.tid;
-  const initial = tenant.domain && /onmicrosoft\.com$/i.test(tenant.domain) ? tenant.domain : '';
+  const initial = tenantDomains(tenant).find((d) => /onmicrosoft\.com$/i.test(d)) || '';
   const graph = graphClient(graphToken.accessToken, fetchFn);
   const exchange = exoToken
     ? exchangeClient(exoToken.accessToken, tid, `UPN:${exoToken.upn || tenant.email}`, fetchFn, {
@@ -1260,8 +1271,8 @@ function closeReportWindows() {
 
 const MAILCHECK_MAX = 30;
 
-// The domains to check for a tenant: every mail domain from its newest report (with the
-// DKIM values Exchange expects), or just its own domain when it has no report yet.
+// A tenant's mail domains: the ones saved with it (main first), then any more found in its
+// newest report. The report also gives the exact DKIM values Exchange expects.
 function tenantMailDomains(tenantId) {
   const t = vault.get(tenantId);
   let latest = null;
@@ -1271,24 +1282,28 @@ function tenantMailDomains(tenantId) {
     /* no reports */
   }
   const snap = latest && latest.snap;
-  if (snap && Array.isArray(snap.mailDomains) && snap.mailDomains.length) {
-    const dkim = new Map((snap.dkim || []).map((k) => [String(k.domain).toLowerCase(), k]));
-    return { domains: snap.mailDomains, dkim, from: 'report', reportAt: latest.meta.createdAt, name: t.name };
-  }
-  const own = mailcheck.cleanDomain(t.domain) || mailcheck.cleanDomain(t.email);
-  const domains = own && !/\.onmicrosoft\.com$/.test(own) ? [own] : [];
-  return { domains, dkim: new Map(), from: 'tenant', name: t.name };
+  const list = [];
+  const add = (d, from) => {
+    const clean = mailcheck.cleanDomain(d);
+    if (clean && !/\.onmicrosoft\.com$/.test(clean) && !list.some((x) => x.name === clean)) list.push({ name: clean, from });
+  };
+  for (const d of tenantDomains(t)) add(d, 'saved');
+  if (!list.length) add(t.email, 'saved'); // no domain saved: the admin email's domain
+  for (const d of (snap && snap.mailDomains) || []) add(d, 'report');
+  const dkim = new Map(((snap && snap.dkim) || []).map((k) => [String(k.domain).toLowerCase(), k]));
+  return { domains: list, dkim, reportAt: latest ? latest.meta.createdAt : null, name: t.name };
 }
 
-async function runMailCheck({ text, tenantId } = {}) {
+async function runMailCheck({ text, tenantId, domain } = {}) {
   let domains;
   let dkim = new Map();
   let source = { from: 'typed' };
   if (tenantId) {
     const r = tenantMailDomains(tenantId);
-    domains = r.domains;
+    domains = r.domains.map((d) => d.name);
+    if (domain) domains = domains.filter((d) => d === String(domain).toLowerCase());
     dkim = r.dkim;
-    source = { from: r.from, reportAt: r.reportAt || null, tenantId, name: r.name };
+    source = { from: 'tenant', reportAt: r.reportAt, tenantId, name: r.name, single: !!domain };
   } else {
     domains = mailcheck.parseDomains(text);
   }
@@ -1296,9 +1311,9 @@ async function runMailCheck({ text, tenantId } = {}) {
   if (domains.length > MAILCHECK_MAX) throw new Error('MAILCHECK_TOO_MANY');
   const dns = makeDns();
   const results = [];
-  for (const domain of domains) {
-    const k = dkim.get(domain.toLowerCase());
-    results.push(await mailcheck.checkDomain(domain, dns, { dkim: k ? { enabled: k.enabled, selector1: k.selector1, selector2: k.selector2 } : null }));
+  for (const d of domains) {
+    const k = dkim.get(d.toLowerCase());
+    results.push(await mailcheck.checkDomain(d, dns, { dkim: k ? { enabled: k.enabled, selector1: k.selector1, selector2: k.selector2 } : null }));
   }
   return { results, source, checkedAt: Date.now(), fixesText: mailcheck.fixesText(results) };
 }
@@ -1395,6 +1410,10 @@ function registerIpc() {
   handle('tabs:open', (tenantId) => openTenant(tenantId));
   handle('reports:run', (tenantId) => startReport(tenantId));
   handle('mail:check', (arg) => runMailCheck(arg || {}));
+  handle('mail:tenantDomains', (tenantId) => {
+    const r = tenantMailDomains(tenantId);
+    return { domains: r.domains, reportAt: r.reportAt, dkimKnown: r.dkim.size > 0 };
+  });
   handle('clip:text', (text) => {
     clipboard.writeText(String(text || '').slice(0, 50000));
   });
@@ -1449,7 +1468,7 @@ function registerIpc() {
   handle('portals:list', (tenantId) => {
     let domain = '';
     try {
-      domain = tenantId ? vault.get(tenantId).domain : '';
+      domain = tenantId ? portalDomain(vault.get(tenantId)) : '';
     } catch {
       /* unknown tenant: generic links */
     }

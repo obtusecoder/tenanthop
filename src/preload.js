@@ -24,6 +24,7 @@ const channels = [
   'tabs:open',
   'reports:run',
   'mail:check',
+  'mail:tenantDomains',
   'clip:text',
   'reports:runMany',
   'reports:pdf',

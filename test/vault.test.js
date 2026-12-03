@@ -236,3 +236,30 @@ test('favourites and per-tenant passkeys are saved, exported and imported', () =
     assert.equal(p.allowPasskeys, false);
   }
 });
+
+test('a tenant can have other domains besides its main one', () => {
+  const v = new Vault({ dir: tmpDir(), os: fakeOS() });
+  v.create();
+  const t = v.add({ name: 'Contoso', domain: 'contoso.com', otherDomains: ['Contoso.co.uk', ' https://contoso.ie/ ', 'contoso.com', 'contoso.co.uk', '', 'admin@fabrikam.com'] });
+  assert.deepEqual(t.otherDomains, ['contoso.co.uk', 'contoso.ie', 'fabrikam.com'], 'cleaned, no repeats, main not repeated');
+  // Changing something else keeps them; changing the main domain keeps them too.
+  assert.deepEqual(v.update(t.id, { favourite: true }).otherDomains, ['contoso.co.uk', 'contoso.ie', 'fabrikam.com']);
+  assert.deepEqual(v.update(t.id, { domain: 'contoso.co.uk' }).otherDomains, ['contoso.ie', 'fabrikam.com'], 'a domain that became the main one is not listed twice');
+  assert.deepEqual(v.update(t.id, { otherDomains: [] }).otherDomains, []);
+  // Older tenants (saved before other domains existed) simply have none.
+  const old = v.add({ name: 'Old', domain: 'old.com' });
+  delete v.find(old.id).otherDomains;
+  assert.deepEqual(v.update(old.id, { notes: 'x' }).otherDomains, []);
+
+  // Exports keep them.
+  v.update(t.id, { otherDomains: ['contoso.ie', 'contoso.de'] });
+  const csv = v.exportCSV();
+  assert.match(csv, /contoso\.ie; contoso\.de/);
+  const enc = v.exportEncrypted('a long password');
+  for (const [text, opts] of [[csv, {}], [enc, { password: 'a long password' }]]) {
+    const w = new Vault({ dir: tmpDir(), os: fakeOS() });
+    w.create();
+    w.import(text, opts);
+    assert.deepEqual(w.list().find((x) => x.name === 'Contoso').otherDomains, ['contoso.ie', 'contoso.de']);
+  }
+});

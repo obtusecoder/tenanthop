@@ -1,5 +1,12 @@
 [
   {
+    "version": "1.4.1",
+    "changes": [
+      "A tenant can have other domains besides its main one: use + Add domain when adding or editing it. They're shown in the list and details panel, searchable, and included in exports.",
+      "Mail check: pick a tenant, then one of its domains or all of them."
+    ]
+  },
+  {
     "version": "1.4.0",
     "changes": [
       "New Mail check page: checks any domain's MX, SPF (including the 10-lookup limit), DMARC and Microsoft 365 DKIM records from public DNS, and gives the exact records to add or change, with copy buttons.",
