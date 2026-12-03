@@ -115,7 +115,7 @@ TenantHop closes a tenant's tabs (and clears its sign-in) once none of them has 
 | Admin centres | Opens another admin centre for **this** tenant, in an extra tab. You're already signed in. |
 | Sign in again | Signs this tenant out completely and back in with the saved login. Use it if Microsoft signs you out, or something gets stuck. You do the 2FA again. |
 | ✉ / key | Copy the admin email / password. The password is cleared from the clipboard after 30 seconds. |
-| Notes | Shows that tenant's notes beside the page |
+| Notes | Shows that tenant's notes beside the page. Click **Keep open** in the notes to open them by themselves whenever that tenant's tab is in front |
 | ⛶ | Full screen (`F11`) |
 
 ### Find on a page and zoom
@@ -139,17 +139,28 @@ Right-click inside a page for cut, copy, paste, back and reload.
 
 ## 7. Reports
 
-A report is a snapshot of one tenant: users, admins and their MFA methods, licences, groups, mailboxes, devices and mail settings, with a list of **things to check** at the top (admins without MFA, mailboxes forwarding mail, DKIM turned off, spare licences and so on).
+A report is a snapshot of one tenant: users, admins and their MFA methods, licences and when they renew, Microsoft Secure Score, groups, mailboxes, devices and mail settings. At the top it shows **what changed since the tenant's last report** and a list of **things to check** (admins without MFA, mailboxes forwarding mail, DKIM turned off, trials ending, spare licences and so on).
 
 **To run one:** right-click a tenant and choose **Run report**, or select it and click **Run report** in the details panel. You can also type the tenant name and *report* in `Ctrl+K`.
 
 - If the tenant isn't open, TenantHop opens it and signs in as usual. Finish MFA if asked and the report carries on by itself.
 - **The first time for each tenant**, Microsoft shows a permissions screen for *Microsoft Graph Command Line Tools* (Microsoft's own app, the same one its PowerShell modules use). Tick **Consent on behalf of your organization** and click **Accept**. That's needed once per tenant; afterwards it doesn't appear again. The app then shows under *Enterprise applications* in that tenant. Nothing has to be registered or set up.
+  - Version 1.3.1 added Secure Score, which needs one more read permission, so tenants you reported on with 1.3.0 show the screen once more.
 - Progress shows in the details panel, on the **Reports** page and in the status bar. **Cancel** stops it.
 - When it's done the report opens in its own window. Click the tabs along the top, click a column heading to sort, and type in **Filter** to narrow a long table.
-- In the report window, right-click for **Save a copy** (an `.html` file you can email or open in any browser) or **Print**. `Ctrl+S` and `Ctrl+P` do the same.
+- In the report window, right-click for **Save a copy** (an `.html` file you can email or open in any browser), **Save as PDF** (every tab, in light colours, ready to send to a client) or **Print**. `Ctrl+S`, `Ctrl+Shift+S` and `Ctrl+P` do the same.
 
-The **Reports** page lists every saved report, newest first, with **Open**, **Save a copy** and **Delete**. The details panel shows the latest three for the selected tenant.
+### Several tenants at once
+
+On the **Reports** page, click **Run for several tenants**, tick the tenants (or click a tag to tick all of its tenants) and click **Run reports**. They run one after another. If one needs you to sign in or do MFA, TenantHop opens it and waits, then carries on with the next. The last one opens when they're all done; the rest are on the Reports page. Reports started from the right-click menu join the same queue.
+
+### The Reports page
+
+- Lists every saved report, newest first, with **Open**, **Save a copy**, **PDF** and **Delete**.
+- **Changes** shows how many things changed since that tenant's previous report; click it to open the report at the list.
+- **Search** at the top filters by tenant name. Type 3 or more letters of a person's name or an email address to also see **People and mailboxes**: who matches in each tenant's newest report, for when you're not sure which client someone is with. Reports made before 1.3.1 can't be searched; run them again.
+- The details panel on the All tenants page shows when the tenant's last report was made, and the newest three.
+- To stop reports piling up, choose **Settings → Reports → Keep the newest 5/10/20/50 reports of each tenant**. Older ones are deleted when a new one is saved.
 
 Good to know:
 

@@ -1261,6 +1261,8 @@ dd.one {
 }
 .doc table.list td.actions {
   white-space: nowrap;
+  max-width: none;
+  overflow: visible;
 }
 .doc table.list td.actions .btn + .btn {
   margin-left: 6px;
@@ -1325,4 +1327,58 @@ dd.one {
   .meter i {
     transition: none;
   }
+}
+
+/* Reports page search spans the page. */
+.q.wide-q {
+  width: 100%;
+  max-width: 720px;
+  margin: 0 0 20px;
+}
+#rpeople:not(:empty) {
+  margin-bottom: 26px;
+}
+.picklist {
+  max-height: 46vh;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 4px 10px;
+  margin: 10px 0;
+}
+.picklist label.check {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 5px 0;
+  margin: 0;
+}
+.picklist .muted.small {
+  margin-left: auto;
+}
+.row.chips {
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.last-report {
+  margin: 0 0 8px;
+  color: var(--muted);
+}
+.last-report b {
+  color: var(--text);
+  font-weight: 500;
+}
+.notes-head .pin {
+  margin-left: auto;
+  margin-right: 6px;
+  font-size: 12px;
+}
+.notes-head .pin.on {
+  color: var(--text);
+}
+.modal.wide {
+  width: 620px;
+}
+.doc table.list col.c-act4 {
+  width: 290px;
 }

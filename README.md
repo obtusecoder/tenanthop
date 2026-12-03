@@ -65,6 +65,7 @@ src/
     signin.js    Runs that sign-in inside the tenant's tab session (hidden unless you're needed)
     api.js       Read-only Graph and Exchange Online clients (paging, throttling)
     collect.js   Gathers each part of the report and the "things to check"
+    changes.js   Summary kept with each report: "changes since last time" and search
     skus.js      Friendly licence names
     render.js    Builds the self-contained report page
     store.js     Saves reports encrypted with the vault key
@@ -121,11 +122,13 @@ This is what fixes the "browser gets confused about which tenant" problem.
 ### Tenant reports (`report/`)
 
 - **Sign-in:** an OAuth authorisation-code request with PKCE, using Microsoft's public client IDs for *Microsoft Graph Command Line Tools* (`14d82eec-…`) and *Exchange REST API Based PowerShell* (`fb78d390-…`). It runs in a hidden window that shares the tenant tab's private session, so an existing sign-in is reused and the window only appears for consent, MFA or an account picker. Tokens stay in memory for the run and are never saved.
-- **Graph** (read-only scopes: `Directory.Read.All`, `UserAuthenticationMethod.Read.All`, `AuditLog.Read.All`, `Policy.Read.All`, `Reports.Read.All`, `DeviceManagementManagedDevices.Read.All`) for the company, users, licences, roles, MFA methods, groups, devices and Conditional Access.
+- **Graph** (read-only scopes: `Directory.Read.All`, `UserAuthenticationMethod.Read.All`, `AuditLog.Read.All`, `Policy.Read.All`, `Reports.Read.All`, `DeviceManagementManagedDevices.Read.All`, `SecurityEvents.Read.All`) for the company, users, licences and their renewal dates (`/directory/subscriptions`), roles, MFA methods, groups, devices, Conditional Access and Secure Score.
 - **Exchange Online** through the admin API that the ExchangeOnlineManagement v3 module itself uses (`/adminapi/beta/<tenant>/InvokeCommand`), running only `Get-` cmdlets: mailboxes, statistics, CAS settings, permissions, contacts, mobile devices, transport rules, connectors, DKIM, organisation and transport settings, and message trace.
 - Each part is collected separately; a part that fails is explained in the report and the rest carries on.
 - The page is plain HTML, CSS and a little script with nothing loaded from outside. It's shown in a window with its own session that blocks all network requests.
-- Stored as two AES-256-GCM files per report (`<id>.meta` and `<id>.report`, gzip-compressed) in `reports/` in the data folder.
+- Stored as AES-256-GCM files per report in `reports/` in the data folder: `<id>.meta` (list details), `<id>.report` (the page, gzip) and `<id>.snap` (a small summary: users, admins, licences, mailboxes, groups, devices). The newest `.snap` of a tenant is compared with the next report for "Changes since", and the newest per tenant is searched for people.
+- Reports run through a queue, one at a time, because each may need you for sign-in or MFA.
+- **Save as PDF** loads the report in a hidden window and uses Chromium's `printToPDF` with the page's print styles (every tab, light colours).
 
 ### 5. Backups (`backups.js`)
 

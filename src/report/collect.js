@@ -79,6 +79,7 @@ function errorKind(e, key) {
   const msg = String((e && e.message) || '');
   if (/premium|P1|P2|license|licence/i.test(msg) || code === 'Authentication_RequestFromNonPremiumTenantOrB2CTenant') return 'licence';
   if (key === 'intune' && (status === 400 || /not applicable|not.*licensed/i.test(msg))) return 'licence';
+  if (key === 'secureScore' && status === 404) return 'none';
   if (status === 403 || code === 'Authorization_RequestDenied' || /forbidden|access is denied|denied/i.test(msg)) return 'permission';
   return 'error';
 }
@@ -114,6 +115,7 @@ async function collect({ graph, exchange }, { onProgress = () => {}, now = Date.
     devices: [],
     managedDevices: [],
     security: { securityDefaults: null, caPolicies: null },
+    secureScore: null, // { current, max, average, at, actions: [...] }
     mailboxes: [],
     contacts: [],
     mailUsers: [],
@@ -181,6 +183,30 @@ async function collect({ graph, exchange }, { onProgress = () => {}, now = Date.
       });
     }
     data.licences.sort((a, b) => Number(a.free) - Number(b.free) || b.total - a.total);
+  });
+
+  // When each licence renews or ends, from the tenant's subscriptions.
+  step('renewals', 'Licence renewal dates', async () => {
+    const subs = await graph.all('directory/subscriptions');
+    const bySku = new Map();
+    for (const s of subs) {
+      const list = bySku.get(s.skuPartNumber) || [];
+      list.push({
+        status: s.status || '',
+        trial: !!s.isTrial,
+        next: toMs(s.nextLifecycleDateTime),
+        seats: Number(s.totalLicenses) || 0,
+      });
+      bySku.set(s.skuPartNumber, list);
+    }
+    for (const l of data.licences) {
+      const list = (bySku.get(l.code) || []).filter((x) => x.status !== 'Deleted');
+      if (!list.length) continue;
+      const dated = list.filter((x) => x.next).sort((a, b) => a.next - b.next);
+      l.nextDate = dated.length ? dated[0].next : null; // the soonest one
+      l.trial = list.some((x) => x.trial);
+      l.subStatus = list.some((x) => /Expired|Suspended|LockedOut/.test(x.status)) ? 'Expired' : list.some((x) => x.status === 'Warning') ? 'Warning' : 'Enabled';
+    }
   });
 
   step('users', 'Users', async () => {
@@ -347,6 +373,45 @@ async function collect({ graph, exchange }, { onProgress = () => {}, now = Date.
       data.security.caPolicies = null;
       note('ca', friendlyError(e), errorKind(e, 'ca'));
     }
+  });
+
+  step('secureScore', 'Secure Score', async () => {
+    const scores = await graph.all('security/secureScores?$top=1');
+    const latest = scores[0];
+    if (!latest) throw Object.assign(new Error('No Secure Score yet.'), { status: 404 });
+    let profiles = [];
+    try {
+      profiles = await graph.all('security/secureScoreControlProfiles');
+    } catch {
+      /* the score still shows without the recommendations */
+    }
+    const byId = new Map(profiles.map((p) => [p.id, p]));
+    const avg = (latest.averageComparativeScores || []).find((a) => a.basis === 'AllTenants');
+    const actions = (latest.controlScores || [])
+      .map((c) => {
+        const p = byId.get(c.controlName) || {};
+        const max = Number(p.maxScore) || 0;
+        return {
+          title: p.title || c.controlName,
+          category: c.controlCategory || p.controlCategory || '',
+          score: Number(c.score) || 0,
+          max,
+          gain: Math.max(0, max - (Number(c.score) || 0)),
+          impact: p.userImpact || '',
+          cost: p.implementationCost || '',
+          deprecated: !!p.deprecated,
+        };
+      })
+      .filter((a) => a.gain > 0 && !a.deprecated)
+      .sort((a, b) => b.gain - a.gain)
+      .slice(0, 5);
+    data.secureScore = {
+      current: Number(latest.currentScore) || 0,
+      max: Number(latest.maxScore) || 0,
+      average: avg ? Number(avg.averageScore) || null : null,
+      at: toMs(latest.createdDateTime),
+      actions,
+    };
   });
 
   // ---------------------------------------------------------- Exchange Online
@@ -548,8 +613,13 @@ function findings(d, now = Date.now()) {
   if (spare.length) add('info', `Unassigned paid licences: ${spare.map((l) => `${l.total - l.used} × ${l.name}`).join(', ')}.`, 'licences');
   const over = d.licences.filter((l) => l.used > l.total && l.total > 0);
   if (over.length) add('warn', `More licences assigned than owned: ${over.map((l) => l.name).join(', ')}.`, 'licences');
-  const expiring = d.licences.filter((l) => l.warning > 0 || /warning|suspended/i.test(l.status));
-  if (expiring.length) add('warn', `Licences expiring or suspended: ${expiring.map((l) => l.name).join(', ')}.`, 'licences');
+  const expiring = d.licences.filter((l) => l.warning > 0 || /warning|suspended/i.test(l.status) || l.subStatus === 'Expired' || l.subStatus === 'Warning');
+  if (expiring.length) add('warn', `Licences expired or about to stop working: ${expiring.map((l) => l.name).join(', ')}.`, 'licences');
+  const soon = d.licences.filter((l) => !expiring.includes(l) && l.nextDate && l.nextDate - now <= 30 * DAY && l.nextDate >= now - DAY);
+  const trials = soon.filter((l) => l.trial);
+  if (trials.length) add('warn', `Trial ending within 30 days: ${trials.map((l) => `${l.name} (${new Date(l.nextDate).toISOString().slice(0, 10)})`).join(', ')}.`, 'licences');
+  const renewing = soon.filter((l) => !l.trial && !l.free);
+  if (renewing.length) add('info', `Renewing or ending within 30 days: ${renewing.map((l) => l.name).join(', ')}.`, 'licences');
 
   const forwarding = d.mailboxes.filter((m) => m.forwardTo);
   if (forwarding.length) add('warn', `${forwarding.length} mailbox${forwarding.length === 1 ? ' forwards' : 'es forward'} mail: ${forwarding.map((m) => `${m.name} → ${m.forwardTo}`).join(', ')}.`, 'mailboxes');

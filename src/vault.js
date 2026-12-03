@@ -17,7 +17,7 @@ const { parseCSV, escapeCell, unguard } = require('./csv');
 const BIN_DAYS = 30;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const EXPORT_FORMAT = 'tenanthop-export';
-const CSV_COLUMNS = ['name', 'domain', 'tenantId', 'email', 'password', 'tags', 'notes', 'startUrl', 'favourite', 'allowPasskeys'];
+const CSV_COLUMNS = ['name', 'domain', 'tenantId', 'email', 'password', 'tags', 'notes', 'startUrl', 'favourite', 'allowPasskeys', 'pinNotes'];
 const ACTIVITY_KEEP_DAYS = 365;
 const ACTIVITY_MAX = 20000;
 const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -189,6 +189,7 @@ class Vault {
       tenantId: input.tenantId !== undefined ? cleanGuid(input.tenantId) : existing.tenantId || '',
       favourite: input.favourite !== undefined ? yes(input.favourite) : !!existing.favourite,
       allowPasskeys: input.allowPasskeys !== undefined ? yes(input.allowPasskeys) : !!existing.allowPasskeys,
+      pinNotes: input.pinNotes !== undefined ? yes(input.pinNotes) : !!existing.pinNotes,
     };
   }
 
@@ -344,7 +345,7 @@ class Vault {
   activeForExport() {
     return this.data.tenants
       .filter((t) => !t.deletedAt)
-      .map(({ name, domain, tenantId, email, password, tags, notes, startUrl, favourite, allowPasskeys }) => ({
+      .map(({ name, domain, tenantId, email, password, tags, notes, startUrl, favourite, allowPasskeys, pinNotes }) => ({
         name,
         domain,
         tenantId: tenantId || '',
@@ -355,6 +356,7 @@ class Vault {
         startUrl,
         favourite: !!favourite,
         allowPasskeys: !!allowPasskeys,
+        pinNotes: !!pinNotes,
       }));
   }
 
@@ -408,6 +410,7 @@ class Vault {
       favourite: ['favourite', 'favorite', 'pinned', 'star'],
       tenantId: ['tenantid', 'directoryid'],
       allowPasskeys: ['allowpasskeys', 'passkeys', 'passkey'],
+      pinNotes: ['pinnotes', 'keepnotesopen'],
     };
     const idx = {};
     for (const [field, names] of Object.entries(alias)) {
@@ -427,6 +430,7 @@ class Vault {
         favourite: get('favourite'),
         tenantId: get('tenantId'),
         allowPasskeys: get('allowPasskeys'),
+        pinNotes: get('pinNotes'),
       };
     });
   }

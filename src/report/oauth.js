@@ -21,6 +21,7 @@ const GRAPH_SCOPES = [
   'https://graph.microsoft.com/Policy.Read.All',
   'https://graph.microsoft.com/Reports.Read.All',
   'https://graph.microsoft.com/DeviceManagementManagedDevices.Read.All',
+  'https://graph.microsoft.com/SecurityEvents.Read.All', // Secure Score (added in 1.3.1: asks for consent once more)
   'openid',
   'profile',
 ];

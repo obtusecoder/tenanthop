@@ -35,6 +35,7 @@ const { collect } = require('./report/collect');
 const reportPage = require('./report/render');
 const { ReportStore } = require('./report/store');
 const { authority: reportAuthority } = require('./report/oauth');
+const { snapshotOf, diff: reportDiff } = require('./report/changes');
 
 const CLIPBOARD_CLEAR_MS = 30 * 1000;
 const PASSWORD_FILL_LOADS = 3; // stop re-filling after this many sign-in page loads
@@ -54,7 +55,8 @@ protocol.registerSchemesAsPrivileged([{ scheme: 'tenanthop-report', privileges: 
 
 const dataDir = app.getPath('userData');
 const settingsFile = path.join(dataDir, 'settings.json');
-const DEFAULT_SETTINGS = { theme: 'system', backupDir: null, autoLockMinutes: 15, idleCloseHours: 4, checkUpdates: true, bounds: null };
+const DEFAULT_SETTINGS = { theme: 'system', backupDir: null, autoLockMinutes: 15, idleCloseHours: 4, checkUpdates: true, bounds: null, reportKeep: 0 };
+const REPORT_KEEP_CHOICES = [0, 5, 10, 20, 50];
 
 const settingsExisted = fs.existsSync(settingsFile); // false on a brand-new install
 let settings = loadSettings();
@@ -963,36 +965,68 @@ function waitForSignIn(tab, job) {
   });
 }
 
+// Reports run one at a time, in the order asked for, because each may need you
+// for sign-in or MFA. The others wait in the queue.
+const reportQueue = [];
+let reportBusy = false;
+
 function startReport(tenantId) {
   if (reportJobs.has(tenantId)) return reportJobs.get(tenantId).status;
   const tenant = vault.get(tenantId);
+  const waiting = reportBusy || reportQueue.length > 0;
   const job = {
     tenantId,
     cancelled: false,
     abort: null,
-    status: { tenantId, name: tenant.name, state: 'signin', step: 'Signing in', done: 0, total: 1, startedAt: Date.now() },
+    status: { tenantId, name: tenant.name, state: waiting ? 'queued' : 'signin', step: waiting ? 'Waiting for the reports before it' : 'Signing in', done: 0, total: 1, startedAt: Date.now() },
   };
   reportJobs.set(tenantId, job);
+  reportQueue.push(job);
   send('report:progress', { ...job.status });
-  runReport(job, tenant)
-    .then((meta) => {
-      reportProgress(job, { state: 'done', step: 'Ready', reportId: meta.id });
+  pumpReports();
+  return job.status;
+}
+
+// Several tenants at once (from the Reports page).
+function startReports(ids) {
+  const list = (Array.isArray(ids) ? ids : []).filter((id) => typeof id === 'string');
+  return list.map((id) => {
+    try {
+      return startReport(id);
+    } catch (e) {
+      return { tenantId: id, state: 'failed', error: e.message };
+    }
+  });
+}
+
+async function pumpReports() {
+  if (reportBusy) return;
+  const job = reportQueue.shift();
+  if (!job) return;
+  reportBusy = true;
+  try {
+    if (job.cancelled) throw new Error('REPORT_CANCELLED');
+    reportProgress(job, { state: 'signin', step: 'Signing in', startedAt: Date.now() });
+    const meta = await runReport(job, vault.get(job.tenantId));
+    reportProgress(job, { state: 'done', step: 'Ready', reportId: meta.id });
+    // With several queued, only the last one opens by itself; the rest are on the Reports page.
+    if (!reportQueue.length) {
       try {
         openReportWindow(meta.id);
       } catch {
         /* it's saved; it can be opened from the Reports page */
       }
-    })
-    .catch((e) => {
-      let code = e && /^REPORT_/.test(e.message) ? e.message : 'REPORT_FAILED';
-      if (code === 'REPORT_SIGNIN_CANCELLED' || job.cancelled) code = 'REPORT_CANCELLED'; // closing the sign-in window = cancel
-      reportProgress(job, { state: code === 'REPORT_CANCELLED' ? 'cancelled' : 'failed', error: code, detail: (e && e.detail) || (code === 'REPORT_FAILED' ? String(e && e.message) : '') });
-    })
-    .finally(() => {
-      job.abort = null;
-      reportJobs.delete(tenantId);
-    });
-  return job.status;
+    }
+  } catch (e) {
+    let code = e && /^REPORT_/.test(e.message) ? e.message : 'REPORT_FAILED';
+    if (code === 'REPORT_SIGNIN_CANCELLED' || job.cancelled) code = 'REPORT_CANCELLED'; // closing the sign-in window = cancel
+    reportProgress(job, { state: code === 'REPORT_CANCELLED' ? 'cancelled' : 'failed', error: code, detail: (e && e.detail) || (code === 'REPORT_FAILED' ? String(e && e.message) : '') });
+  } finally {
+    job.abort = null;
+    reportJobs.delete(job.tenantId);
+    reportBusy = false;
+    pumpReports();
+  }
 }
 
 async function runReport(job, tenant) {
@@ -1037,15 +1071,41 @@ async function runReport(job, tenant) {
   const data = await collect({ graph, exchange }, { exchangeError, onProgress: (p) => reportProgress(job, p) });
   if (job.cancelled) throw new Error('REPORT_CANCELLED');
   const adminUpn = graphToken.upn || tenant.email;
-  const html = reportPage.render(data, { tenantName: tenant.name, adminUpn, appVersion: app.getVersion() });
-  return reports.save({ tenantId: tenant.id, tenantName: tenant.name, html, summary: reportPage.summary(data), createdAt: data.generatedAt, adminUpn });
+  // Compare with this tenant's previous report, if there is one.
+  const snapshot = snapshotOf(data);
+  let changes = null;
+  try {
+    const prev = reports.latestSnapshot(tenant.id);
+    changes = prev ? reportDiff(prev.snap, snapshot) : null;
+  } catch {
+    /* no comparison this time */
+  }
+  const html = reportPage.render(data, { tenantName: tenant.name, adminUpn, appVersion: app.getVersion(), changes });
+  const meta = reports.save({
+    tenantId: tenant.id,
+    tenantName: tenant.name,
+    html,
+    summary: reportPage.withChanges(reportPage.summary(data), changes),
+    createdAt: data.generatedAt,
+    adminUpn,
+    snapshot,
+  });
+  if (settings.reportKeep) reports.prune(settings.reportKeep, tenant.id);
+  return meta;
 }
 
 function cancelReports(tenantId) {
-  for (const job of reportJobs.values()) {
+  for (const job of [...reportJobs.values()]) {
     if (tenantId && job.tenantId !== tenantId) continue;
     job.cancelled = true;
     if (job.abort) job.abort();
+    // Still waiting in the queue: take it out straight away.
+    const i = reportQueue.indexOf(job);
+    if (i >= 0) {
+      reportQueue.splice(i, 1);
+      reportJobs.delete(job.tenantId);
+      reportProgress(job, { state: 'cancelled', error: 'REPORT_CANCELLED' });
+    }
   }
 }
 
@@ -1093,6 +1153,36 @@ async function saveReportCopy(id, parent = win) {
   return r.filePath;
 }
 
+// Lists that are folded away in the report are opened before printing.
+const OPEN_DETAILS = "document.querySelectorAll('details').forEach(function (d) { d.open = true; })";
+
+function printReport(wc) {
+  wc.executeJavaScript(OPEN_DETAILS).catch(() => {});
+  wc.print({});
+}
+
+// Saves a report as a PDF: drawn in a hidden window with the print layout (every tab, light colours).
+async function saveReportPdf(id, parent = win) {
+  const meta = reports.list().find((m) => m.id === id);
+  if (!meta || meta.unreadable) throw new Error('REPORT_MISSING');
+  const r = await dialog.showSaveDialog(parent, {
+    title: 'Save the report as a PDF',
+    defaultPath: path.join(app.getPath('documents'), reportFileName(meta).replace(/\.html$/, '.pdf')),
+    filters: [{ name: 'PDF', extensions: ['pdf'] }],
+  });
+  if (r.canceled || !r.filePath) return null;
+  const w = new BrowserWindow({ show: false, width: 1200, height: 900, webPreferences: { session: getReportSession(), sandbox: true, contextIsolation: true, nodeIntegration: false } });
+  try {
+    await w.loadURL(`tenanthop-report://${id}/`);
+    await w.webContents.executeJavaScript(OPEN_DETAILS);
+    const pdf = await w.webContents.printToPDF({ printBackground: true, landscape: true, pageSize: 'A4', margins: { marginType: 'default' } });
+    fs.writeFileSync(r.filePath, pdf);
+    return r.filePath;
+  } finally {
+    if (!w.isDestroyed()) w.destroy();
+  }
+}
+
 function openReportWindow(id, part) {
   const hash = /^[a-z]+$/.test(part || '') ? `#${part}` : '';
   for (const w of reportWindows) {
@@ -1128,15 +1218,19 @@ function openReportWindow(id, part) {
     if (!String(url).startsWith(`tenanthop-report://${id}`)) e.preventDefault();
   });
   const save = () => saveReportCopy(id, w).catch(() => {});
+  const savePdf = () => saveReportPdf(id, w).catch(() => {});
   wc.on('before-input-event', (e, input) => {
     if (input.type !== 'keyDown' || !(input.control || input.meta)) return;
     const key = input.key.toLowerCase();
-    if (key === 's') {
+    if (key === 's' && input.shift) {
+      e.preventDefault();
+      savePdf();
+    } else if (key === 's') {
       e.preventDefault();
       save();
     } else if (key === 'p') {
       e.preventDefault();
-      wc.print({});
+      printReport(wc);
     } else if (key === 'w') {
       e.preventDefault();
       w.close();
@@ -1145,7 +1239,11 @@ function openReportWindow(id, part) {
   wc.on('context-menu', (_e, p) => {
     const items = [];
     if (p.selectionText) items.push({ role: 'copy' }, { type: 'separator' });
-    items.push({ label: 'Save a copy…', accelerator: 'CmdOrCtrl+S', click: save }, { label: 'Print…', accelerator: 'CmdOrCtrl+P', click: () => wc.print({}) });
+    items.push(
+      { label: 'Save a copy…', accelerator: 'CmdOrCtrl+S', click: save },
+      { label: 'Save as PDF…', accelerator: 'CmdOrCtrl+Shift+S', click: savePdf },
+      { label: 'Print…', accelerator: 'CmdOrCtrl+P', click: () => printReport(wc) }
+    );
     Menu.buildFromTemplate(items).popup({ window: w });
   });
   w.loadURL(`tenanthop-report://${id}/${hash}`).catch(() => {});
@@ -1180,6 +1278,7 @@ function appState() {
     autoLockMinutes: settings.autoLockMinutes,
     idleCloseHours: settings.idleCloseHours,
     checkUpdates: settings.checkUpdates,
+    reportKeep: settings.reportKeep || 0,
     update: latestUpdate,
     lastUpdateCheck,
     whatsNew: pendingWhatsNew,
@@ -1245,6 +1344,15 @@ function registerIpc() {
 
   handle('tabs:open', (tenantId) => openTenant(tenantId));
   handle('reports:run', (tenantId) => startReport(tenantId));
+  handle('reports:runMany', (ids) => startReports(ids));
+  handle('reports:pdf', (id) => saveReportPdf(id));
+  handle('reports:search', (q) => reports.search(String(q || '').slice(0, 100)));
+  handle('settings:reportKeep', (n) => {
+    settings.reportKeep = REPORT_KEEP_CHOICES.includes(Number(n)) ? Number(n) : 0;
+    saveSettings();
+    const removed = settings.reportKeep ? reports.prune(settings.reportKeep) : 0;
+    return { keep: settings.reportKeep, removed };
+  });
   handle('reports:cancel', (tenantId) => cancelReports(tenantId));
   handle('reports:running', () => runningReports());
   handle('reports:list', () => reports.list());

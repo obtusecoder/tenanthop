@@ -89,6 +89,17 @@
     return d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', ...(d.getFullYear() !== today.getFullYear() ? { year: 'numeric' } : {}) });
   }
 
+  // "today", "yesterday", "5 days ago", "3 weeks ago", "4 months ago"
+  function fmtAgo(ms) {
+    const startOf = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+    const days = Math.round((startOf(new Date()) - startOf(new Date(ms))) / 864e5);
+    if (days <= 0) return 'today';
+    if (days === 1) return 'yesterday';
+    if (days < 14) return `${days} days ago`;
+    if (days < 60) return `${Math.round(days / 7)} weeks ago`;
+    return `${Math.round(days / 30)} months ago`;
+  }
+
   function fmtDuration(ms) {
     if (ms == null) return '—';
     const mins = Math.round(ms / 60000);
@@ -914,13 +925,34 @@
     return hit ? hit[1] : t.pageTitle ? t.pageTitle.slice(0, 24) : '↗';
   }
 
+  // Notes open with the toggle button; a tenant with "Keep open" ticked shows them whenever its tab is in front.
+  function notesShown(tenant) {
+    if (!tenant || !tenant.notes) return false;
+    return tenant.pinNotes ? state.notesHiddenFor !== tenant.id : state.notesOpen;
+  }
+
   function renderNotes() {
     const t = activeTab();
     const tenant = t && tenantById(t.tenantId);
-    const showIt = !!(state.notesOpen && tenant && tenant.notes);
+    if (state.notesHiddenFor && (!tenant || tenant.id !== state.notesHiddenFor)) state.notesHiddenFor = null; // hidden until you switch away
+    const showIt = notesShown(tenant);
     $('#notes-panel').hidden = !showIt;
     $('#tb-notes').classList.toggle('on', showIt);
-    if (showIt) $('#notes-body').textContent = tenant.notes;
+    if (showIt) {
+      $('#notes-body').textContent = tenant.notes;
+      const pin = $('#notes-pin');
+      pin.classList.toggle('on', !!tenant.pinNotes);
+      pin.title = tenant.pinNotes ? "Stop opening these notes with this tenant's tab" : "Open these notes whenever this tenant's tab is in front";
+      pin.textContent = tenant.pinNotes ? 'Kept open' : 'Keep open';
+    }
+  }
+
+  function setNotesOpen(open) {
+    const t = activeTab();
+    const tenant = t && tenantById(t.tenantId);
+    if (tenant && tenant.pinNotes) state.notesHiddenFor = open ? null : tenant.id;
+    else state.notesOpen = open;
+    renderNotes();
   }
 
   $('#tabstrip').addEventListener('click', (e) => {
@@ -977,13 +1009,23 @@
     call('tabs:portals', { id: state.activeTabId, x: r.left, y: r.bottom + 2 }).catch(showError);
   };
   $('#tb-notes').onclick = () => {
-    state.notesOpen = !state.notesOpen;
-    renderNotes();
+    const t = activeTab();
+    setNotesOpen(!notesShown(t && tenantById(t.tenantId)));
   };
   $('#notes-close').innerHTML = icon('close');
-  $('#notes-close').onclick = () => {
-    state.notesOpen = false;
-    renderNotes();
+  $('#notes-close').onclick = () => setNotesOpen(false);
+  $('#notes-pin').onclick = async () => {
+    const t = activeTab();
+    const tenant = t && tenantById(t.tenantId);
+    if (!tenant) return;
+    try {
+      await call('tenants:update', { id: tenant.id, data: { pinNotes: !tenant.pinNotes } });
+      await loadTenants();
+      state.notesOpen = true; // stays open after un-pinning, until you close it
+      renderNotes();
+    } catch (ex) {
+      showError(ex);
+    }
   };
 
   // ---- find on page
@@ -1403,52 +1445,165 @@
     $$('.meter i', root).forEach((i) => i.style.setProperty('width', `${i.dataset.pct}%`));
   }
 
+  // The Reports page: drawn once, then its parts (running, saved, people found) update on their own,
+  // so typing in the search box is never interrupted.
   function renderReports(el) {
-    const jobs = Object.values(state.reportJobs);
-    const q = state.reportQuery.trim().toLowerCase();
-    const list = state.reports.filter((r) => !q || String(r.tenantName).toLowerCase().includes(q));
     el.innerHTML = `
       <div class="doc">
         <div class="doc-head">
-          <div class="dt"><h2>Reports</h2><p class="muted">A report shows a tenant's users, admins and their MFA, licences, groups, mailboxes, devices and mail settings, with a list of things worth checking. To make one, right-click a tenant and choose Run report. Reports are saved encrypted on this computer.</p></div>
-          ${state.reports.length > 6 ? `<div class="q small">${icon('search')}<input type="search" id="rsearch" placeholder="Filter by tenant" value="${esc(state.reportQuery)}" autocomplete="off" spellcheck="false" /></div>` : ''}
+          <div class="dt"><h2>Reports</h2><p class="muted">A report shows a tenant's users, admins and their MFA, licences, groups, mailboxes, devices and mail settings, with what changed since the last one and a list of things worth checking. Right-click a tenant and choose Run report, or run several at once. Reports are saved encrypted on this computer.</p></div>
+          <button class="btn" data-run-many>Run for several tenants…</button>
         </div>
-        ${jobs.length ? `<h3>Running</h3><div class="jobs">${jobs.map(reportJobLine).join('')}</div>` : ''}
-        ${
-          list.length
-            ? `${jobs.length ? '<h3>Saved</h3>' : ''}<table class="list"><colgroup><col class="c-name" /><col class="c-date" /><col /><col /><col /><col /><col class="c-act" /></colgroup>
-            <thead><tr><th>Tenant</th><th>Made</th><th>Users</th><th>Mailboxes</th><th>To check</th><th>Not included</th><th></th></tr></thead><tbody>${list
-              .map((r) => {
-                const s = r.summary || {};
-                return r.unreadable
-                  ? `<tr><td class="muted">Unknown tenant</td><td>${esc(reportWhen(r.createdAt))}</td><td colspan="4" class="muted">Can't be opened (made before a backup was restored)</td>
-                     <td class="actions"><button class="btn small danger" data-rdel="${esc(r.id)}">Delete</button></td></tr>`
-                  : `<tr data-rid="${esc(r.id)}"><td><span class="nm">${markEl(r.tenantName)}${esc(r.tenantName)}</span></td><td>${esc(reportWhen(r.createdAt))}</td>
-                     <td>${s.users ?? '—'}</td><td>${s.mailboxes ?? '<span class="muted">—</span>'}</td>
-                     <td>${s.issues ? `<span class="warn-text">${s.issues}</span>` : '<span class="muted">None</span>'}</td>
-                     <td>${missingCell(r)}</td>
-                     <td class="actions"><button class="btn small" data-ropen="${esc(r.id)}">Open</button><button class="btn small" data-rsave="${esc(r.id)}">Save a copy…</button><button class="btn small danger" data-rdel="${esc(r.id)}">Delete</button></td></tr>`;
-              })
-              .join('')}</tbody></table>`
-            : jobs.length
-              ? ''
-              : `<p class="empty">${q ? 'No reports for that tenant.' : 'No reports yet. Right-click a tenant and choose Run report.'}</p>`
-        }
+        <div class="q wide-q">${icon('search')}<input type="search" id="rsearch" placeholder="Search tenants, or a person or mailbox across the latest reports" value="${esc(state.reportQuery)}" autocomplete="off" spellcheck="false" /></div>
+        <div id="rjobs"></div>
+        <div id="rpeople"></div>
+        <div id="rtable"></div>
       </div>`;
-    paint(el);
-    paintMeters(el);
-    wireReportButtons(el);
+    $('[data-run-many]', el).onclick = runManyDialog;
     const rs = $('#rsearch', el);
-    if (rs) {
-      rs.oninput = () => {
-        state.reportQuery = rs.value;
-        renderReports(el);
-        const again = $('#rsearch', el);
-        again.focus();
-        again.setSelectionRange(again.value.length, again.value.length);
-      };
+    let timer = null;
+    rs.oninput = () => {
+      state.reportQuery = rs.value;
+      drawReportTable();
+      clearTimeout(timer);
+      timer = setTimeout(searchPeople, 250);
+    };
+    drawReportJobs();
+    drawReportTable();
+    searchPeople();
+  }
+
+  function drawReportJobs() {
+    const box = $('#rjobs');
+    if (!box) return;
+    const jobs = Object.values(state.reportJobs);
+    box.innerHTML = jobs.length ? `<h3>Running</h3><div class="jobs">${jobs.map((j) => reportJobLine(j)).join('')}</div>` : '';
+    paint(box);
+    paintMeters(box);
+    wireReportButtons(box);
+  }
+
+  function changesCell(r) {
+    const s = r.summary || {};
+    if (s.changes == null) return '<span class="muted">—</span>';
+    if (!s.changes) return '<span class="muted">None</span>';
+    return `<button class="link-btn" data-ropen="${esc(r.id)}" data-part="changes">${s.changes} since ${esc(fmtWhen(s.changesSince))}</button>`;
+  }
+
+  function drawReportTable() {
+    const box = $('#rtable');
+    if (!box) return;
+    const q = state.reportQuery.trim().toLowerCase();
+    const list = state.reports.filter((r) => !q || String(r.tenantName).toLowerCase().includes(q));
+    const hasJobs = Object.keys(state.reportJobs).length > 0;
+    box.innerHTML = list.length
+      ? `${hasJobs || q ? `<h3>${q ? 'Reports for matching tenants' : 'Saved'}</h3>` : ''}<table class="list"><colgroup><col class="c-name" /><col class="c-date" /><col /><col /><col /><col /><col /><col class="c-act4" /></colgroup>
+        <thead><tr><th>Tenant</th><th>Made</th><th>Users</th><th>Mailboxes</th><th>Changes</th><th>To check</th><th>Not included</th><th></th></tr></thead><tbody>${list
+          .map((r) => {
+            const s = r.summary || {};
+            return r.unreadable
+              ? `<tr><td class="muted">Unknown tenant</td><td>${esc(fmtDate(r.createdAt))}</td><td colspan="5" class="muted">Can't be opened (made before a backup was restored)</td>
+                 <td class="actions"><button class="btn small danger" data-rdel="${esc(r.id)}">Delete</button></td></tr>`
+              : `<tr data-rid="${esc(r.id)}"><td><span class="nm">${markEl(r.tenantName)}${esc(r.tenantName)}</span></td><td>${esc(fmtDate(r.createdAt))}</td>
+                 <td>${s.users ?? '—'}</td><td>${s.mailboxes ?? '<span class="muted">—</span>'}</td>
+                 <td>${changesCell(r)}</td>
+                 <td>${s.issues ? `<span class="warn-text">${s.issues}</span>` : '<span class="muted">None</span>'}</td>
+                 <td>${missingCell(r)}</td>
+                 <td class="actions"><button class="btn small" data-ropen="${esc(r.id)}">Open</button><button class="btn small" data-rsave="${esc(r.id)}">Save a copy…</button><button class="btn small" data-rpdf="${esc(r.id)}">PDF…</button><button class="btn small danger" data-rdel="${esc(r.id)}">Delete</button></td></tr>`;
+          })
+          .join('')}</tbody></table>`
+      : hasJobs
+        ? ''
+        : q
+          ? q.length < 3
+            ? '<p class="empty">No reports for a tenant with that name.</p>'
+            : ''
+          : '<p class="empty">No reports yet. Right-click a tenant and choose Run report.</p>';
+    paint(box);
+    wireReportButtons(box);
+    $$('tr[data-rid]', box).forEach((tr) => (tr.ondblclick = () => openReport(tr.dataset.rid)));
+  }
+
+  // People and mailboxes in each tenant's newest report.
+  async function searchPeople() {
+    const box = $('#rpeople');
+    if (!box) return;
+    const q = state.reportQuery.trim();
+    if (q.length < 3) {
+      box.innerHTML = '';
+      return;
     }
-    $$('tr[data-rid]', el).forEach((tr) => (tr.ondblclick = () => openReport(tr.dataset.rid)));
+    let hits = [];
+    try {
+      hits = await call('reports:search', q);
+    } catch (ex) {
+      showError(ex);
+    }
+    if (state.reportQuery.trim() !== q || !$('#rpeople')) return; // typed on since
+    box.innerHTML = hits.length
+      ? `<h3>People and mailboxes</h3><table class="list"><colgroup><col class="c-name" /><col class="c-date" /><col /><col /><col class="c-act" /></colgroup>
+        <thead><tr><th>Name</th><th>Address</th><th>What</th><th>Tenant</th><th></th></tr></thead><tbody>${hits
+          .map(
+            (h) => `<tr><td>${esc(h.name)}</td><td class="muted">${esc(h.address)}</td><td class="muted">${esc(h.kind)}</td>
+            <td><span class="nm">${markEl(h.tenantName)}${esc(h.tenantName)}</span> <span class="muted small">report ${esc(fmtWhen(h.createdAt))}</span></td>
+            <td class="actions"><button class="btn small" data-ropen="${esc(h.reportId)}">Open report</button></td></tr>`
+          )
+          .join('')}</tbody></table>`
+      : `<p class="muted">Nobody called "${esc(q)}" in the latest reports. Reports made before version 1.3.1 can't be searched; run them again to include them.</p>`;
+    paint(box);
+    wireReportButtons(box);
+  }
+
+  // Pick tenants (by tag or one by one) and queue a report for each.
+  async function runManyDialog() {
+    const tenants = [...state.tenants].sort((a, b) => a.name.localeCompare(b.name));
+    if (!tenants.length) return toast('Add a tenant first.');
+    const tags = allTags();
+    const ids = await modal(
+      `<form novalidate><h2>Run reports for several tenants</h2>
+        <p class="muted">Reports run one after another. If a tenant needs you to sign in or do MFA, TenantHop opens it and waits for you, then moves on to the next.</p>
+        ${tags.length ? `<div class="row chips">${tags.map((t) => `<button type="button" class="chip" data-pick-tag="${esc(t)}">${esc(t)}</button>`).join('')}<button type="button" class="chip" data-pick-all>All</button><button type="button" class="chip" data-pick-none>None</button></div>` : ''}
+        <div class="picklist">${tenants
+          .map((t) => `<label class="check"><input type="checkbox" name="t" value="${esc(t.id)}" ${state.reportJobs[t.id] ? 'disabled' : ''} /><span class="nm">${markEl(t.name)}${esc(t.name)}</span>${t.tags.length ? `<span class="muted small">${esc(t.tags.join(', '))}</span>` : ''}${state.reportJobs[t.id] ? '<span class="muted small">already running</span>' : ''}</label>`)
+          .join('')}</div>
+        <p class="error" data-err></p>
+        <div class="modal-actions"><button type="button" class="btn" data-cancel>Cancel</button><button class="btn primary" data-run-go>Run reports</button></div></form>`,
+      (root, close) => {
+        const boxes = $$('input[name=t]', root).filter((b) => !b.disabled);
+        const goBtn = $("[data-run-go]", root);
+        const count = () => {
+          const n = boxes.filter((b) => b.checked).length;
+          goBtn.textContent = n ? `Run ${n} report${n === 1 ? '' : 's'}` : 'Run reports';
+        };
+        boxes.forEach((b) => (b.onchange = count));
+        $$('[data-pick-tag]', root).forEach(
+          (c) =>
+            (c.onclick = () => {
+              const tag = c.dataset.pickTag.toLowerCase();
+              for (const b of boxes) if (tenantById(b.value).tags.some((x) => x.toLowerCase() === tag)) b.checked = true;
+              count();
+            })
+        );
+        const all = $('[data-pick-all]', root);
+        if (all) all.onclick = () => (boxes.forEach((b) => (b.checked = true)), count());
+        const none = $('[data-pick-none]', root);
+        if (none) none.onclick = () => (boxes.forEach((b) => (b.checked = false)), count());
+        $('form', root).onsubmit = (e) => {
+          e.preventDefault();
+          const picked = boxes.filter((b) => b.checked).map((b) => b.value);
+          if (!picked.length) return ($('[data-err]', root).textContent = 'Tick at least one tenant.');
+          close(picked);
+        };
+      },
+      { cls: 'wide' }
+    );
+    if (!ids) return;
+    try {
+      await call('reports:runMany', ids);
+      toast(`${ids.length} report${ids.length === 1 ? '' : 's'} queued.`);
+    } catch (ex) {
+      showError(ex);
+    }
   }
 
   // Which parts a report is missing. Clicking opens the report at its explanation.
@@ -1488,6 +1643,22 @@
           }
         })
     );
+    $$('[data-rpdf]', root).forEach(
+      (b) =>
+        (b.onclick = async () => {
+          const label = b.textContent;
+          b.disabled = true;
+          b.textContent = 'Saving…';
+          try {
+            if (await call('reports:pdf', b.dataset.rpdf)) toast('PDF saved.');
+          } catch (ex) {
+            showError(ex);
+          } finally {
+            b.disabled = false;
+            b.textContent = label;
+          }
+        })
+    );
     $$('[data-cancel-report]', root).forEach((b) => (b.onclick = () => call('reports:cancel', b.dataset.cancelReport).catch(showError)));
     $$('[data-run-report]', root).forEach((b) => (b.onclick = () => runReport(b.dataset.runReport)));
   }
@@ -1521,7 +1692,10 @@
 
   // Redraws only what shows reports, so typing elsewhere isn't interrupted.
   function refreshReportViews() {
-    if (!state.activeTabId && state.page === 'reports') renderReports($('#page'));
+    if (!state.activeTabId && state.page === 'reports') {
+      drawReportJobs();
+      drawReportTable();
+    }
     if (!state.activeTabId && state.page === 'tenants') renderDetail();
     renderStatus();
   }
@@ -1542,13 +1716,8 @@
     const isNew = !state.reportJobs[j.tenantId];
     state.reportJobs[j.tenantId] = j;
     if (!state.activeTabId && state.page === 'reports') {
-      const box = $('.jobs');
-      if (box && !isNew) {
-        box.innerHTML = Object.values(state.reportJobs).map(reportJobLine).join('');
-        paint(box);
-        paintMeters(box);
-        wireReportButtons(box);
-      } else renderReports($('#page'));
+      drawReportJobs();
+      if (isNew) drawReportTable();
     }
     if (!state.activeTabId && state.page === 'tenants' && state.selectedId === j.tenantId) {
       const box = $('#detail-report');
@@ -1566,8 +1735,10 @@
     if (!t) return '';
     const job = state.reportJobs[t.id];
     if (job) return reportJobLine(job, { compact: true });
-    const mine = state.reports.filter((r) => r.tenantId === t.id).slice(0, 3);
-    return `<button class="btn small" data-run-report="${esc(t.id)}">Run report</button>
+    const mine = state.reports.filter((r) => r.tenantId === t.id && !r.unreadable).slice(0, 3);
+    const last = mine[0];
+    return `<p class="last-report">${last ? `Last report <b>${esc(fmtAgo(last.createdAt))}</b>` : 'No report yet'}</p>
+      <button class="btn small" data-run-report="${esc(t.id)}">Run report</button>
       ${mine.length ? `<ul class="rlist">${mine.map((r) => `<li><button class="link-btn" data-ropen="${esc(r.id)}">${esc(reportWhen(r.createdAt))}</button>${r.summary && r.summary.issues ? `<span class="warn-text">${r.summary.issues} to check</span>` : ''}</li>`).join('')}</ul>` : ''}`;
   }
 
@@ -1603,6 +1774,14 @@
           `<div class="row"><button class="btn" data-bk-now>Back up now</button><button class="btn" data-bk-open>Open folder</button><button class="btn" data-bk-change>Change folder…</button></div>
            <p class="mono small" id="bk-dir">${esc(a.backupDir)}</p>
            <div id="bk-list"></div>`
+        )}
+        ${sec(
+          'Reports',
+          'Older reports of a tenant can be deleted automatically when a new one is saved.',
+          `<div class="row"><label class="check flat">Keep
+            <select data-report-keep class="autow">${[0, 5, 10, 20, 50]
+              .map((n) => `<option value="${n}" ${Number(a.reportKeep || 0) === n ? 'selected' : ''}>${n ? `the newest ${n} reports of each tenant` : 'every report'}</option>`)
+              .join('')}</select></label></div>`
         )}
         ${sec(
           'Import and export',
@@ -1674,6 +1853,28 @@
           showError(ex);
         }
       };
+    $('[data-report-keep]', el).onchange = async (e) => {
+      const sel = e.target;
+      const n = Number(sel.value);
+      if (n) {
+        const over = new Map();
+        for (const r of state.reports) over.set(r.tenantId, (over.get(r.tenantId) || 0) + 1);
+        const toGo = [...over.values()].reduce((sum, c) => sum + Math.max(0, c - n), 0);
+        if (toGo && !(await confirmBox('Delete older reports?', `${toGo} older report${toGo === 1 ? '' : 's'} will be deleted now, keeping the newest ${n} of each tenant.`, 'Delete older reports', true))) {
+          sel.value = String(state.app.reportKeep || 0);
+          return;
+        }
+      }
+      try {
+        const r = await call('settings:reportKeep', n);
+        state.app.reportKeep = r.keep;
+        await loadReports();
+        if (r.removed) toast(`${r.removed} older report${r.removed === 1 ? '' : 's'} deleted.`);
+      } catch (ex) {
+        showError(ex);
+        sel.value = String(state.app.reportKeep || 0);
+      }
+    };
     const autoLock = $('[data-autolock]', el);
     if (autoLock)
       autoLock.onchange = async () => {

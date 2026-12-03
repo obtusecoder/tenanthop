@@ -35,6 +35,26 @@ function clients({ noPremium = false, noIntune = false, noExchange = false, evil
       { skuId: SKU.EXO, skuPartNumber: 'EXCHANGESTANDARD', appliesTo: 'User', capabilityStatus: 'Enabled', consumedUnits: 1, prepaidUnits: { enabled: 1, warning: 0, suspended: 0 } },
       { skuId: SKU.FLOW, skuPartNumber: 'FLOW_FREE', appliesTo: 'User', capabilityStatus: 'Enabled', consumedUnits: 2, prepaidUnits: { enabled: 10000, warning: 0, suspended: 0 } },
     ]],
+    ['directory/subscriptions', () => [
+      { skuId: SKU.SPB, skuPartNumber: 'SPB', status: 'Enabled', totalLicenses: 5, isTrial: false, nextLifecycleDateTime: iso(NOW + 200 * DAY) },
+      { skuId: SKU.EXO, skuPartNumber: 'EXCHANGESTANDARD', status: 'Enabled', totalLicenses: 1, isTrial: true, nextLifecycleDateTime: iso(NOW + 12 * DAY) },
+      { skuId: SKU.FLOW, skuPartNumber: 'FLOW_FREE', status: 'Enabled', totalLicenses: 10000, isTrial: false, nextLifecycleDateTime: null },
+    ]],
+    ['security/secureScores?$top=1', () => {
+      if (noPremium) throw err(403, 'Forbidden', 'Insufficient privileges to complete the operation.');
+      return [{ currentScore: 41.5, maxScore: 120, createdDateTime: iso(NOW - DAY), averageComparativeScores: [{ basis: 'AllTenants', averageScore: 52.3 }], controlScores: [
+        { controlName: 'MFARegistrationV2', controlCategory: 'Identity', score: 0 },
+        { controlName: 'BlockLegacyAuthentication', controlCategory: 'Identity', score: 0 },
+        { controlName: 'SelfServicePasswordReset', controlCategory: 'Identity', score: 1 },
+        { controlName: 'AuditLogSearch', controlCategory: 'Data', score: 3 },
+      ] }];
+    }],
+    ['security/secureScoreControlProfiles', () => [
+      { id: 'MFARegistrationV2', title: 'Ensure all users can complete multifactor authentication', maxScore: 9, userImpact: 'Moderate' },
+      { id: 'BlockLegacyAuthentication', title: 'Block legacy authentication', maxScore: 8, userImpact: 'Moderate' },
+      { id: 'SelfServicePasswordReset', title: 'Enable self-service password reset', maxScore: 1, userImpact: 'Moderate' },
+      { id: 'AuditLogSearch', title: 'Turn on audit log search', maxScore: 3, userImpact: 'Low' },
+    ]],
     ['users?$top=999&$select=id,signInActivity', () => {
       if (noPremium) throw premiumError();
       return users.map((u, i) => ({ id: u.id, signInActivity: { lastSignInDateTime: iso(NOW - (i === 2 ? 200 : i + 1) * DAY) } }));

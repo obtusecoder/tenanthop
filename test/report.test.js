@@ -174,6 +174,75 @@ test('collect: without Entra P1, Intune or Exchange the rest still works', async
   assert.match(d.checks.map((c) => c.text).join('\n'), /Ben Jones/);
 });
 
+test('licence renewal dates and Secure Score', async () => {
+  const d = await collect(fake.clients(), { now: fake.NOW });
+  const exo = d.licences.find((l) => l.code === 'EXCHANGESTANDARD');
+  assert.equal(exo.trial, true);
+  assert.equal(exo.nextDate, fake.NOW + 12 * 864e5);
+  assert.match(d.checks.map((c) => c.text).join('\n'), /Trial ending within 30 days: Exchange Online \(Plan 1\)/);
+  assert.equal(Math.round((d.secureScore.current / d.secureScore.max) * 100), 35);
+  assert.deepEqual(d.secureScore.actions.map((a) => a.title).slice(0, 2), ['Ensure all users can complete multifactor authentication', 'Block legacy authentication']);
+  assert.ok(!d.secureScore.actions.some((a) => a.title.includes('audit')), 'actions already done are not listed');
+  const html = render(d, { tenantName: 'Contoso' });
+  assert.ok(html.includes('Microsoft Secure Score') && html.includes('Renews or ends'));
+  const noScore = await collect(fake.clients({ noPremium: true }), { now: fake.NOW });
+  assert.equal(noScore.secureScore, null);
+  assert.equal(noScore.noteKinds.secureScore, 'permission');
+});
+
+test('changes since the last report', async () => {
+  const { snapshotOf, diff, findIn } = require('../src/report/changes');
+  const before = await collect(fake.clients(), { now: fake.NOW });
+  const after = await collect(fake.clients(), { now: fake.NOW + 7 * 864e5 });
+  // A week later: a new user, Dan removed, Cara blocked, Ben stopped forwarding, a new admin, one more licence.
+  after.users = after.users.filter((u) => !u.upn.startsWith('dan'));
+  after.users.push({ id: 'u-new', name: 'Nina New', upn: 'nina@contoso.com', mail: 'nina@contoso.com', enabled: true, guest: false, licences: ['Microsoft 365 Business Premium'] });
+  after.users.find((u) => u.upn.startsWith('cara')).enabled = false;
+  after.mailboxes.find((m) => m.name === 'Ben Jones').forwardTo = '';
+  after.roles.find((r) => r.name === 'Global Administrator').members.push({ id: 'u-new', name: 'Nina New', upn: 'nina@contoso.com', kind: 'user' });
+  after.licences.find((l) => l.code === 'SPB').total = 6;
+  const ch = diff(snapshotOf(before), snapshotOf(after));
+  const by = Object.fromEntries(ch.groups.map((g) => [g.title, g.items]));
+  assert.deepEqual(by['New users'], ['Nina New – nina@contoso.com']);
+  assert.deepEqual(by['Users removed'], ['Dan Old – dan@contoso.com']);
+  assert.deepEqual(by['Blocked from signing in'], ['Cara Patel']);
+  assert.deepEqual(by['New admin roles'], ['Nina New – Global Administrator']);
+  assert.deepEqual(by['Licences bought or removed'], ['Microsoft 365 Business Premium: 5 → 6 owned']);
+  assert.deepEqual(by['Mail forwarding'], ['Ben Jones stopped forwarding to ben@gmail.com']);
+  assert.equal(ch.since, fake.NOW);
+  assert.equal(diff(snapshotOf(before), snapshotOf(before)).count, 0);
+  assert.equal(diff(null, snapshotOf(before)), null, 'first report: nothing to compare');
+  const html = render(after, { tenantName: 'Contoso', changes: ch });
+  assert.ok(html.includes('Changes since') && html.includes('Nina New'));
+  // Search
+  const snap = snapshotOf(before);
+  assert.deepEqual(findIn(snap, 'ben').map((h) => h.address), ['ben@contoso.com']);
+  assert.ok(findIn(snap, 'accountant').some((h) => h.kind === 'Contact'));
+  assert.ok(findIn(snap, 'info@').some((h) => h.kind === 'Shared mailbox'));
+  assert.deepEqual(findIn(snap, 'b'), [], 'needs at least 2 letters');
+});
+
+test('saved summaries: latest per tenant, search and keeping the newest', async () => {
+  const { snapshotOf } = require('../src/report/changes');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'th-rep2-'));
+  const key = crypto.randomBytes(32);
+  const store = new ReportStore(dir, () => key);
+  const d = await collect(fake.clients(), { now: fake.NOW });
+  const snap = snapshotOf(d);
+  const old = store.save({ tenantId: 't1', tenantName: 'Contoso', html: 'a', createdAt: 1, snapshot: snap });
+  store.save({ tenantId: 't1', tenantName: 'Contoso', html: 'b', createdAt: 2 }); // made before 1.3.1: no summary
+  store.save({ tenantId: 't2', tenantName: 'Fabrikam', html: 'c', createdAt: 3, snapshot: { ...snap, users: [] } });
+  assert.equal(store.latestSnapshot('t1').meta.id, old.id, 'skips reports without a summary');
+  assert.equal(store.latestSnapshot('t3'), null);
+  const hits = store.search('amy');
+  assert.ok(hits.length && hits.every((h) => h.tenantName === 'Contoso'));
+  for (let i = 0; i < 4; i++) store.save({ tenantId: 't2', tenantName: 'Fabrikam', html: `x${i}`, createdAt: 10 + i });
+  assert.equal(store.prune(2), 3, 'Contoso keeps both, Fabrikam keeps 2 of 5');
+  assert.equal(store.list().filter((m) => m.tenantId === 't2').length, 2);
+  assert.ok(store.list().some((m) => m.id === old.id), "another tenant's reports are untouched");
+  assert.equal(store.prune(0), 0, '0 keeps everything');
+});
+
 test('missing parts say why and how to fix them', async () => {
   const { missingParts } = require('../src/report/render');
   const d = await collect(fake.clients({ noPremium: true, noIntune: true }), { now: fake.NOW });

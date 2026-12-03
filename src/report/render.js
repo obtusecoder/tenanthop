@@ -54,6 +54,8 @@ function table(id, cols, rows, { empty = 'Nothing to show.', filter = true } = {
 const PART_NAMES = {
   org: 'Company details',
   licences: 'Licences',
+  renewals: 'Licence renewal dates',
+  secureScore: 'Secure Score',
   users: 'Users',
   signins: 'Last sign-in times',
   roles: 'Admin roles',
@@ -76,7 +78,7 @@ const PART_NAMES = {
   recentMail: 'Recent mail',
 };
 const TAB_OF = {
-  org: 'overview', security: 'overview', ca: 'overview', licences: 'licences', users: 'users', signins: 'users', roles: 'admins', mfa: 'admins',
+  org: 'overview', security: 'overview', ca: 'overview', secureScore: 'overview', licences: 'licences', renewals: 'licences', users: 'users', signins: 'users', roles: 'admins', mfa: 'admins',
   groups: 'groups', devices: 'devices', intune: 'devices', mobile: 'devices', exchange: 'mailboxes', mailboxes: 'mailboxes', mailboxSizes: 'mailboxes',
   protocols: 'mailboxes', permissions: 'mailboxes', contacts: 'contacts', mailflow: 'mail', dkim: 'mail', mailSettings: 'mail', recentMail: 'recent',
 };
@@ -88,11 +90,15 @@ function howToFix(key, kind) {
     if (key === 'intune') return 'Nothing is wrong. This tenant doesn\'t have Intune, which comes with Microsoft 365 Business Premium, E3 and E5.';
     return `Nothing is wrong. This needs ${P1}, and this tenant doesn't have it.`;
   }
+  if (kind === 'permission' && key === 'secureScore') {
+    return 'Run the report again signed in as a Global Administrator (or Security Reader) and accept the updated permissions when Microsoft asks. If the screen doesn\'t appear, grant admin consent for Microsoft Graph Command Line Tools in the Entra admin centre.';
+  }
   if (kind === 'permission') {
     return 'Run the report again signed in as a Global Administrator. If you already are, the permissions were probably accepted for your account only: in the Entra admin centre go to Enterprise applications, open Microsoft Graph Command Line Tools, choose Permissions, and click Grant admin consent.';
   }
   if (kind === 'exchange') return 'Run the report again. If it keeps happening, check that the account has an Exchange admin role (Global Administrators do) and that the tenant has Exchange Online.';
   if (kind === 'info') return '';
+  if (kind === 'none') return "Microsoft hasn't worked out a Secure Score for this tenant yet. New tenants get one within a day or two.";
   return 'Microsoft returned an error, which is usually temporary. Run the report again.';
 }
 
@@ -168,6 +174,7 @@ function overview(d, meta) {
   const lic = d.licences.filter((l) => !l.free);
   return `
     <div class="figures">${figures.map(([k, v, sub, t]) => `<a class="fig" href="#${t}"><b>${v}</b><span>${esc(k)}</span>${sub ? `<em>${esc(sub)}</em>` : ''}</a>`).join('')}</div>
+    ${changesSection(meta.changes)}
     <div class="cols">
       <div>
         <section><h2>Things to check</h2>${checks}</section>
@@ -186,12 +193,29 @@ function overview(d, meta) {
         ['Conditional Access', caOn == null ? `<span class="dim">${esc(d.notes.ca || 'Not available')}</span>` : `${plural(caOn, 'policy', 'policies')} on${d.security.caPolicies.length > caOn ? `, ${d.security.caPolicies.length - caOn} off or report-only` : ''}`],
       ])}</section>
     </div>
-    ${lic.length ? `<section><h2>Paid licences</h2>${licenceTable(lic, 'ov-lic', false)}</section>` : ''}
+    ${secureScore(d)}
+    ${lic.length ? `<section><h2>Paid licences</h2>${licenceTable(lic, 'ov-lic', false, d.generatedAt)}</section>` : ''}
     ${
       d.security.caPolicies && d.security.caPolicies.length
         ? `<section><h2>Conditional Access policies</h2>${table('ca', [{ label: 'Policy', wide: true }, { label: 'State' }, { label: 'Changed' }], d.security.caPolicies.map((p) => [text(p.name), cell(p.state === 'On' ? tag('On', 'good') : p.state === 'Off' ? tag('Off') : tag(p.state, 'warn'), p.state), maybeWhen(p.modified)]), { filter: false })}</section>`
         : ''
     }`;
+}
+
+// What changed since this tenant's previous report.
+function changesSection(ch) {
+  if (!ch) return '';
+  const since = esc(date(ch.since));
+  if (!ch.count) return `<section id="changes"><h2>Changes since ${since}</h2><p class="empty">Nothing changed since the last report.</p></section>`;
+  const SHOW = 8;
+  const group = (g) => {
+    const first = g.items.slice(0, SHOW).map((x) => `<li>${esc(x)}</li>`).join('');
+    const rest = g.items.slice(SHOW);
+    return `<div class="chg"><h3>${esc(g.title)} <span class="dim">${g.items.length}</span></h3><ul>${first}</ul>${
+      rest.length ? `<details><summary>${rest.length} more</summary><ul>${rest.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></details>` : ''
+    }</div>`;
+  };
+  return `<section id="changes"><h2>Changes since ${since} <span class="dim">${ch.count}</span></h2><div class="chgs">${ch.groups.map(group).join('')}</div></section>`;
 }
 
 function notIncluded(d) {
@@ -203,17 +227,40 @@ function notIncluded(d) {
       .join('')}</ul></section>`;
 }
 
-function licenceTable(list, id, filter = true) {
+function licenceTable(list, id, filter = true, now = Date.now()) {
+  const hasDates = list.some((l) => l.nextDate !== undefined);
+  const status = (l) => {
+    if (l.subStatus === 'Expired') return tag('Expired', 'bad');
+    if (l.subStatus === 'Warning') return tag('Expired, still working for now', 'warn');
+    if (l.warning) return tag(`${l.warning} expiring`, 'warn');
+    if (l.suspended) return tag(`${l.suspended} suspended`, 'bad');
+    if (l.trial) return tag('Trial');
+    return /Enabled/i.test(l.status) || !l.status ? '' : tag(l.status, 'warn');
+  };
+  const renews = (l) => {
+    if (!l.nextDate) return cell('', 0);
+    const soon = l.nextDate - now <= 30 * DAY;
+    return cell(`<span class="nw${soon ? ' warn-t' : ''}">${esc(date(l.nextDate))}</span>`, l.nextDate);
+  };
   return table(
     id,
-    [{ label: 'Licence', wide: true }, { label: 'Assigned', num: true }, { label: 'Owned', num: true }, { label: '' }, { label: 'Spare', num: true }, { label: 'Status' }],
+    [
+      { label: 'Licence', wide: true },
+      { label: 'Assigned', num: true },
+      { label: 'Owned', num: true },
+      { label: '' },
+      { label: 'Spare', num: true },
+      ...(hasDates ? [{ label: 'Renews or ends' }] : []),
+      { label: 'Status' },
+    ],
     list.map((l) => [
       cell(`${esc(l.name)}${l.name !== l.code ? `<span class="sub">${esc(l.code)}</span>` : ''}`, l.name.toLowerCase()),
       cell(num(l.used), l.used),
       cell(num(l.total), l.total),
       cell(bar(l.used, l.total), l.total ? l.used / l.total : 0),
       cell(l.total - l.used > 0 && !l.free ? `<b>${num(l.total - l.used)}</b>` : num(Math.max(0, l.total - l.used)), l.total - l.used),
-      cell(l.warning ? tag(`${l.warning} expiring`, 'warn') : l.suspended ? tag(`${l.suspended} suspended`, 'bad') : /Enabled/i.test(l.status) || !l.status ? '' : tag(l.status, 'warn'), l.status),
+      ...(hasDates ? [renews(l)] : []),
+      cell(status(l), l.subStatus || l.status),
     ]),
     { filter }
   );
@@ -298,7 +345,28 @@ function groups(d) {
 }
 
 function licences(d) {
-  return `${note(d, 'licences')}${licenceTable(d.licences, 'lic')}`;
+  return `${note(d, 'licences', 'renewals')}${licenceTable(d.licences, 'lic', true, d.generatedAt)}
+    <p class="lead small">Renews or ends shows the next date Microsoft has for the subscription: the renewal date for one that renews, or the end date for a trial or one set not to renew.</p>`;
+}
+
+function secureScore(d) {
+  const s = d.secureScore;
+  if (!s) return d.notes.secureScore ? `<section><h2>Secure Score</h2>${note(d, 'secureScore')}</section>` : '';
+  const pct = s.max ? Math.round((s.current / s.max) * 100) : 0;
+  const avgPct = s.average != null && s.max ? Math.round((s.average / s.max) * 100) : null;
+  return `<section><h2>Microsoft Secure Score</h2>
+    <div class="score"><b>${pct}%</b><span>${num(Math.round(s.current))} of ${num(Math.round(s.max))} points${avgPct != null ? `. Average for all organisations: ${avgPct}%` : ''}${s.at ? `. Worked out ${esc(date(s.at))}` : ''}.</span>
+    <span class="bar big"><i style="width:${pct}%"></i>${avgPct != null ? `<em style="left:${avgPct}%" title="Average for all organisations"></em>` : ''}</span></div>
+    ${
+      s.actions.length
+        ? `<h3>Biggest improvements available</h3>${table(
+            'ss',
+            [{ label: 'Action', wide: true }, { label: 'Area' }, { label: 'Points', num: true }, { label: 'Effect on users' }],
+            s.actions.map((a) => [text(a.title), text(a.category), cell(`+${num(Math.round(a.gain))}`, a.gain), text(a.impact)]),
+            { filter: false }
+          )}<p class="lead small">Open Secure Score in the Microsoft Defender portal for the steps for each one.</p>`
+        : ''
+    }</section>`;
 }
 
 function mailboxes(d) {
@@ -523,6 +591,18 @@ th.wide{min-width:200px}
 .tag{display:inline-block;padding:0 6px;border-radius:3px;background:var(--tag);color:var(--mute);font-size:11.5px;line-height:18px;white-space:nowrap}
 .tag.good{color:var(--good)}.tag.warn{color:var(--warn)}.tag.bad{color:var(--bad)}
 .warn-t{color:var(--warn)}.nw{white-space:nowrap}
+.lead.small{font-size:12px;margin-top:8px}
+.chgs{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:8px 32px}
+.chg h3{margin:8px 0 4px;color:var(--text)}
+.chg ul{margin:0;padding:0 0 0 16px}.chg li{padding:2px 0;overflow-wrap:anywhere}
+.chg details summary{cursor:pointer;color:var(--mute);padding:2px 0}
+#changes{scroll-margin-top:60px}
+h3{font-size:13px;font-weight:500;margin:16px 0 8px;color:var(--mute)}
+.score{display:grid;grid-template-columns:auto 1fr;gap:2px 14px;align-items:baseline;max-width:760px}
+.score b{font-size:28px;font-weight:500;line-height:1}
+.score span{color:var(--mute)}
+.bar.big{grid-column:1/-1;height:8px;margin-top:8px;position:relative;overflow:visible}
+.bar.big em{position:absolute;top:-3px;width:2px;height:14px;background:var(--text);opacity:.6}
 .note .fix,.missing .fix{display:block;margin-top:4px;color:var(--text)}
 .missing{list-style:none;margin:0;padding:0}
 .missing li{padding:8px 0;border-bottom:1px solid var(--line)}
@@ -541,7 +621,10 @@ th.wide{min-width:200px}
 .bar i{display:block;height:100%;background:var(--acc)}
 .bar.full i{background:var(--warn)}.bar.over i{background:var(--bad)}
 td .bar{display:inline-block;width:100px;vertical-align:middle;margin:0 0 0 8px}
-@media print{nav,.tools{display:none}.tab{display:block!important;break-before:page}.tab:first-of-type{break-before:auto}body{background:#fff;color:#000}.tw{overflow:visible}th{position:static}}
+@media print{:root{--bg:#fff;--panel:#fff;--line:#d3d7da;--text:#1b1f23;--mute:#555c63;--dim:#80878e;--acc:#59626b;--good:#3e6e55;--warn:#7a6330;--bad:#9c3b33;--tag:#eceeef;color-scheme:light}
+nav,.tools,.key{display:none}.tab{display:block!important;break-before:page}.tab:first-of-type{break-before:auto}body{background:#fff}.tw{overflow:visible;border-color:#d3d7da}th{position:static}tr{break-inside:avoid}
+h2,h3{break-after:avoid}.score,.chg,.facts div,.checks li{break-inside:avoid}
+.tab::before{content:attr(aria-label);display:block;font-size:16px;font-weight:600;margin:0 0 12px}.tab#t-overview::before{display:none}}
 `;
 
 const SCRIPT = `
@@ -610,4 +693,9 @@ function summary(d) {
   };
 }
 
-module.exports = { render, summary, esc, missingParts };
+// Adds what changed since the last report to a summary (kept with the report).
+function withChanges(sum, changes) {
+  return changes ? { ...sum, changes: changes.count, changesSince: changes.since } : sum;
+}
+
+module.exports = { render, summary, withChanges, esc, missingParts };
