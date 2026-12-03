@@ -110,6 +110,16 @@ jobs:
     needs: [version, build]
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v5
+      - name: Release notes from src/changelog.json
+        run: |
+          node -e '
+            const v = require("./package.json").version;
+            const e = require("./src/changelog.json").find((x) => x.version === v);
+            const lines = e ? e.changes.map((c) => "- " + c) : ["- TenantHop " + v];
+            require("fs").writeFileSync("release-notes.md", lines.join("\n") + "\n");
+          '
+          cat release-notes.md
       - uses: actions/download-artifact@v5
         with:
           path: out
@@ -119,5 +129,5 @@ jobs:
           tag_name: ${{ github.event_name == 'release' && github.event.release.tag_name || format('v{0}', needs.version.outputs.version) }}
           name: ${{ github.event_name == 'release' && github.event.release.name || format('TenantHop {0}', needs.version.outputs.version) }}
           target_commitish: ${{ github.sha }}
-          generate_release_notes: ${{ github.event_name == 'push' }}
+          body_path: ${{ github.event_name == 'push' && 'release-notes.md' || '' }}
           files: out/*

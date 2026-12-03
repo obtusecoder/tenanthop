@@ -36,6 +36,8 @@ const channels = [
   'app:checkUpdates',
   'app:openRelease',
   'app:installUpdate',
+  'app:whatsNewSeen',
+  'app:changelog',
   'tabs:signInAgain',
   'tabs:zoom',
   'tabs:find',

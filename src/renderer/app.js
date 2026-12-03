@@ -46,6 +46,14 @@
     return MESSAGES[code] || `Something went wrong: ${code}`;
   }
 
+  // true when version a is higher than version b ("1.2.0" > "1.1.9")
+  function isNewerVersion(a, b) {
+    const pa = String(a).split('.').map(Number);
+    const pb = String(b).split('.').map(Number);
+    for (let i = 0; i < 3; i++) if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) > (pb[i] || 0);
+    return false;
+  }
+
   function esc(s) {
     return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
   }
@@ -263,6 +271,7 @@
     $('#btn-lock').hidden = !a.needsPassword;
     renderThemeButton();
     renderUpdate();
+    maybeShowWhatsNew();
     loadTenants().then(() => {
       renderAll();
       sendBounds();
@@ -775,23 +784,23 @@
     const u = state.app && state.app.update;
     $('#update-banner').hidden = !u;
     if (!u || state.updating) return;
-    $('#update-text').textContent = `TenantHop ${u.version} is available.`;
+    $('#update-text').textContent = `TenantHop ${u.version} is available`;
     $('#update-get').textContent = u.canInstall ? 'Update now' : 'Download';
-    $('#update-get').disabled = false;
+    $('#update-get').hidden = false;
+    $('#update-progress').hidden = true;
+  }
+  function showProgress(text, percent) {
+    $('#update-text').textContent = text;
+    $('#update-get').hidden = true;
+    $('#update-progress').hidden = false;
+    $('#update-bar').style.width = `${Math.max(0, Math.min(100, percent))}%`;
   }
   $('#update-get').onclick = async () => {
     const u = state.app && state.app.update;
     if (!u) return;
     if (!u.canInstall) return call('app:openRelease', u.url).catch(showError);
-    const ok = await confirmBox(
-      `Update to TenantHop ${esc(u.version)}?`,
-      'TenantHop will download the update, close, install it and reopen by itself. <strong>Open tenant tabs will close</strong> and their sign-ins will be cleared. Your saved tenants and settings are kept.',
-      'Update now'
-    );
-    if (!ok) return;
     state.updating = true;
-    $('#update-get').disabled = true;
-    $('#update-text').textContent = `Downloading ${u.version}…`;
+    showProgress('Downloading update… 0%', 0);
     try {
       await call('app:installUpdate');
     } catch (ex) {
@@ -801,10 +810,33 @@
     }
   };
   api.on('app:update-progress', ({ percent, installing, failed }) => {
-    if (failed) return;
-    const u = state.app && state.app.update;
-    $('#update-text').textContent = installing ? 'Installing… TenantHop will restart.' : `Downloading ${u ? u.version : 'update'}… ${percent}%`;
+    if (failed || !state.updating) return;
+    if (installing) showProgress('Installing…', 100);
+    else showProgress(`Downloading update… ${percent}%`, percent);
   });
+
+  // ---- what's new (once, after an update)
+  function whatsNewHtml(entries) {
+    return entries
+      .map(
+        (e) => `<h3>Version ${esc(e.version)}</h3><ul>${e.changes.map((c) => `<li>${esc(c)}</li>`).join('')}</ul>`
+      )
+      .join('');
+  }
+  async function showWhatsNew(w) {
+    await modal(
+      `<div class="whats-new"><h2>What's new in TenantHop ${esc(w.version)}</h2>${whatsNewHtml(w.entries)}
+        <div class="modal-actions"><button class="btn primary" data-cancel>OK</button></div></div>`,
+      () => {}
+    );
+  }
+  async function maybeShowWhatsNew() {
+    const w = state.app && state.app.whatsNew;
+    if (!w || state.whatsNewShown) return;
+    state.whatsNewShown = true;
+    call('app:whatsNewSeen').catch(() => {});
+    await showWhatsNew(w);
+  }
   api.on('app:update', (u) => {
     if (state.app) state.app.update = u;
     renderUpdate();
@@ -1014,7 +1046,8 @@
       <div class="section"><h3>About</h3>
         <p>TenantHop ${esc(a.version)}${a.update ? ` · <strong>version ${esc(a.update.version)} is available</strong>` : ''}</p>
         <div class="row"><label class="check flat"><input type="checkbox" data-upd ${a.checkUpdates ? 'checked' : ''} /> Check for new versions automatically</label>
-          <button class="btn small" data-upd-now>Check now</button></div>
+          <button class="btn small" data-upd-now>Check now</button>
+          <button class="btn small" data-changelog>What's new</button></div>
         <p class="hint mt8">Everything stays on this computer: no accounts and no tracking. TenantHop only talks to Microsoft's sign-in and admin pages and, if update checks are on, reads the public release list on GitHub twice a day.</p>
         <p class="mono small">Data folder: ${esc(a.dataDir)}</p>
       </div>`;
@@ -1074,6 +1107,15 @@
     $('[data-upd]', el).onchange = async (e) => {
       try {
         state.app.checkUpdates = await call('settings:checkUpdates', e.target.checked);
+      } catch (ex) {
+        showError(ex);
+      }
+    };
+    $('[data-changelog]', el).onclick = async () => {
+      try {
+        const log = await call('app:changelog');
+        const current = log.filter((e) => !isNewerVersion(e.version, a.version));
+        await showWhatsNew({ version: a.version, entries: current.slice(0, 6) });
       } catch (ex) {
         showError(ex);
       }

@@ -1,0 +1,50 @@
+[
+  {
+    "version": "1.1.4",
+    "changes": [
+      "Updates download and install without asking first, with a progress bar.",
+      "A list of changes is shown after updating."
+    ]
+  },
+  {
+    "version": "1.1.3",
+    "changes": ["Test release for the new in-app updater."]
+  },
+  {
+    "version": "1.1.2",
+    "changes": [
+      "Update now downloads and installs new versions from inside TenantHop.",
+      "Downloads are checked against GitHub's fingerprint before installing."
+    ]
+  },
+  {
+    "version": "1.1.0",
+    "changes": [
+      "Sign in again button on the toolbar.",
+      "Zoom with Ctrl + / Ctrl - / Ctrl 0.",
+      "Find on the page with Ctrl+F. Tenant search is now Ctrl+K.",
+      "Admin centres menu: Exchange, Entra, Intune, Defender, Purview, Teams, SharePoint and Azure for the same tenant.",
+      "Favourites: star a tenant to keep it at the top of the list.",
+      "Tenant tabs left unused for 4 hours close themselves (change this in Settings).",
+      "TenantHop tells you when a new version is available.",
+      "Passkey sign-in can now be turned on per tenant.",
+      "Hide the tenant list with Ctrl+B, and full screen with F11.",
+      "Tabs are sized to fit their names."
+    ]
+  },
+  {
+    "version": "1.0.2",
+    "changes": [
+      "A Signing in screen hides the email and password being filled in.",
+      "No more \"choose a security key\" pop-up when signing in."
+    ]
+  },
+  {
+    "version": "1.0.1",
+    "changes": ["Show/Hide button for passwords.", "No scrollbar on the tab bar."]
+  },
+  {
+    "version": "1.0.0",
+    "changes": ["First release."]
+  }
+]

@@ -760,14 +760,40 @@ label.check.flat {
 
 /* ---------- 1.1 additions ---------- */
 .update-banner {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
   background: var(--accent-soft);
   border-radius: var(--radius);
   padding: 8px 10px;
   font-size: 13px;
+}
+.update-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 26px;
+}
+.progress {
+  height: 6px;
+  margin-top: 8px;
+  border-radius: 3px;
+  background: var(--border);
+  overflow: hidden;
+}
+.progress > div {
+  height: 100%;
+  width: 0;
+  background: var(--accent);
+  transition: width 0.2s;
+}
+.whats-new h3 {
+  margin: 14px 0 4px;
+}
+.whats-new ul {
+  margin: 0;
+  padding-left: 20px;
+}
+.whats-new li {
+  margin: 4px 0;
 }
 .find-bar {
   display: flex;

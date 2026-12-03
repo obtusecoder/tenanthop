@@ -2,7 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { portalLinks, sharePointAdminUrl } = require('../src/portals');
-const { isNewer, isReleaseUrl, checkLatest, pickAsset, downloadAsset } = require('../src/updates');
+const { isNewer, isReleaseUrl, checkLatest, pickAsset, downloadAsset, changesSince } = require('../src/updates');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -111,4 +111,22 @@ test('update: download is checked for size and fingerprint', async () => {
   // Server error.
   await assert.rejects(downloadAsset(good, path.join(dir, 'e.exe'), async () => ({ ok: false })), /UPDATE_DOWNLOAD_FAILED/);
   assert.deepEqual(fs.readdirSync(dir), ['a.exe']);
+});
+
+test("what's new: shows the versions you skipped, newest first", () => {
+  const log = [{ version: '1.2.0' }, { version: '1.1.4' }, { version: '1.1.3' }, { version: '1.1.2' }];
+  const v = (list) => list.map((e) => e.version);
+  assert.deepEqual(v(changesSince(log, '1.1.3', '1.1.4')), ['1.1.4']);
+  assert.deepEqual(v(changesSince(log, '1.1.2', '1.2.0')), ['1.2.0', '1.1.4', '1.1.3']);
+  assert.deepEqual(v(changesSince(log, null, '1.1.4')), ['1.1.4'], 'unknown previous version: just this one');
+  assert.deepEqual(v(changesSince(log, '1.1.4', '1.1.4')), []);
+});
+
+test('changelog has an entry for the current version, newest first', () => {
+  const log = require('../src/changelog.json');
+  const { version } = require('../package.json');
+  assert.ok(log.some((e) => e.version === version), `add an entry for ${version} to src/changelog.json`);
+  assert.ok(!isNewer(version, log[0].version), 'the newest changelog entry must not be older than package.json');
+  for (const e of log) assert.ok(Array.isArray(e.changes) && e.changes.length, `${e.version} needs at least one change`);
+  for (let i = 1; i < log.length; i++) assert.ok(isNewer(log[i - 1].version, log[i].version), 'keep newest first');
 });

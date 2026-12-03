@@ -45,6 +45,7 @@ const dataDir = app.getPath('userData');
 const settingsFile = path.join(dataDir, 'settings.json');
 const DEFAULT_SETTINGS = { theme: 'system', backupDir: null, autoLockMinutes: 15, idleCloseHours: 4, checkUpdates: true, bounds: null };
 
+const settingsExisted = fs.existsSync(settingsFile); // false on a brand-new install
 let settings = loadSettings();
 let win = null;
 let vault = null;
@@ -673,6 +674,32 @@ async function checkForUpdates({ manual = false } = {}) {
 
 let installing = false;
 
+// ---------------------------------------------------------------- what's new
+
+let pendingWhatsNew = null; // shown once after TenantHop has been updated
+
+function loadChangelog() {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(__dirname, 'changelog.json'), 'utf8'));
+  } catch {
+    return [];
+  }
+}
+
+function noteVersionAfterStart() {
+  const current = app.getVersion();
+  if (!settingsExisted) {
+    // Brand-new install: nothing to announce.
+  } else if (settings.lastVersion !== current) {
+    // Updated. Versions before 1.1.4 didn't record lastVersion, so it may be missing.
+    const from = settings.lastVersion && updates.isNewer(current, settings.lastVersion) ? settings.lastVersion : null;
+    const entries = updates.changesSince(loadChangelog(), from, current);
+    if (entries.length) pendingWhatsNew = { version: current, entries };
+  }
+  settings.lastVersion = current;
+  saveSettings();
+}
+
 // Downloads the new version, checks it, then installs it and restarts TenantHop.
 async function installUpdate() {
   if (!latestUpdate) throw new Error('NO_UPDATE');
@@ -738,6 +765,7 @@ function appState() {
     idleCloseHours: settings.idleCloseHours,
     checkUpdates: settings.checkUpdates,
     update: latestUpdate,
+    whatsNew: pendingWhatsNew,
     backupDir: backupDir(),
     dataDir,
   };
@@ -882,6 +910,10 @@ function registerIpc() {
   });
   handle('app:checkUpdates', () => checkForUpdates({ manual: true }));
   handle('app:installUpdate', () => installUpdate());
+  handle('app:whatsNewSeen', () => {
+    pendingWhatsNew = null;
+  });
+  handle('app:changelog', () => loadChangelog());
   handle('app:openRelease', (url) => {
     if (!updates.isReleaseUrl(url)) throw new Error('FORBIDDEN');
     return shell.openExternal(url);
@@ -1013,6 +1045,7 @@ app.whenReady().then(() => {
   createWindow();
   startAutoLockWatch();
   startIdleWatch();
+  noteVersionAfterStart();
   setTimeout(() => checkForUpdates(), 10 * 1000);
   setInterval(() => checkForUpdates(), 12 * 60 * 60 * 1000);
   runBackupIfDue();

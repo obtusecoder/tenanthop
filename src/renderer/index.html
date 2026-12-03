@@ -71,8 +71,11 @@
           <input type="search" id="search" placeholder="Search tenants  (Ctrl+K)" autocomplete="off" spellcheck="false" />
         </div>
         <div class="update-banner" id="update-banner" hidden>
-          <span id="update-text"></span>
-          <button class="btn small primary" id="update-get">Download</button>
+          <div class="update-row">
+            <span id="update-text"></span>
+            <button class="btn small primary" id="update-get">Update now</button>
+          </div>
+          <div class="progress" id="update-progress" hidden><div id="update-bar"></div></div>
         </div>
         <div class="filters">
           <select id="filter-tag" title="Filter by tag"></select>

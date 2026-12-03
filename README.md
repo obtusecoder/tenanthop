@@ -19,8 +19,9 @@ GitHub builds TenantHop automatically ([`.github/workflows/build.yml`](.github/w
 | Publish a release by hand on GitHub | Builds and attaches the installers to it | **Releases** page |
 | Actions → *Build TenantHop* → **Run workflow** | Builds on demand | **Artifacts** |
 
-**To publish a new version,** change `"version"` in `package.json` (e.g. `1.1.2` → `1.1.3`) and push it to `main`. About 5 minutes later release `v1.1.3` appears on the Releases page with the `.exe`, `.AppImage` and `.deb`, and installed copies of TenantHop offer **Update now**.
+**To publish a new version,** add an entry for it at the top of `src/changelog.json` (plain-English list of changes), change `"version"` in `package.json` (e.g. `1.1.3` → `1.1.4`), and push both to `main`. About 5 minutes later release `v1.1.3` appears on the Releases page with the `.exe`, `.AppImage` and `.deb`, and installed copies of TenantHop offer **Update now**.
 
+- The changelog entry becomes the release notes on GitHub, and installed copies show it in a "What's new" window after updating. The tests fail if the version has no entry.
 - Only a version that has never been released publishes anything. Other pushes just build.
 - If the tests or a build fail, nothing is published.
 - An existing release is never overwritten. To fix a bad release, raise the version again.

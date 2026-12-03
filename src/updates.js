@@ -122,4 +122,17 @@ async function downloadAsset(asset, dest, fetchFn, onProgress = () => {}) {
   }
 }
 
-module.exports = { isNewer, parseVersion, isReleaseUrl, checkLatest, pickAsset, downloadAsset, RELEASES_PAGE };
+/**
+ * Changelog entries to show after an update: everything newer than `from`, up to
+ * and including `to`, newest first. `from` = null means "updated from an unknown
+ * older version" (e.g. before TenantHop remembered its version), so just show `to`.
+ */
+function changesSince(changelog, from, to) {
+  const list = Array.isArray(changelog) ? changelog : [];
+  const picked = list.filter((e) =>
+    from == null ? e.version === to : isNewer(e.version, from) && !isNewer(e.version, to)
+  );
+  return picked.sort((a, b) => (isNewer(a.version, b.version) ? -1 : 1));
+}
+
+module.exports = { isNewer, parseVersion, isReleaseUrl, checkLatest, pickAsset, downloadAsset, changesSince, RELEASES_PAGE };

@@ -167,7 +167,7 @@ In **Settings → Import and export**:
 
 ## 10. Updates
 
-TenantHop checks GitHub for a new version when it starts and twice a day. When there is one, a blue bar at the top of the tenant list says so. Click **Update now**: TenantHop downloads the update, checks it against the fingerprint GitHub publishes for it, closes, installs it and reopens. Open tenant tabs close (their sign-ins are cleared); your tenants and settings are kept. On Linux with the `.deb`, the button says **Download** instead and opens the release page, because installing a `.deb` needs `sudo`. You can also click **Check now**, or turn the automatic check off, in **Settings → About**.
+TenantHop checks GitHub for a new version when it starts and twice a day. When there is one, a blue bar at the top of the tenant list says so. Click **Update now**: a progress bar shows the download, then TenantHop closes, installs the update and reopens, showing what's changed. The download is checked against the fingerprint GitHub publishes for it before anything is installed. Open tenant tabs close (their sign-ins are cleared); your tenants and settings are kept. On Linux with the `.deb`, the button says **Download** instead and opens the release page, because installing a `.deb` needs `sudo`. To see recent changes any time, use **Settings → About → What's new**.
 
 ---
 
