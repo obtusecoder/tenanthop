@@ -1410,16 +1410,17 @@
         ${jobs.length ? `<h3>Running</h3><div class="jobs">${jobs.map(reportJobLine).join('')}</div>` : ''}
         ${
           list.length
-            ? `${jobs.length ? '<h3>Saved</h3>' : ''}<table class="list"><colgroup><col class="c-name" /><col class="c-date" /><col /><col /><col /><col class="c-act" /></colgroup>
-            <thead><tr><th>Tenant</th><th>Made</th><th>Users</th><th>Mailboxes</th><th>To check</th><th></th></tr></thead><tbody>${list
+            ? `${jobs.length ? '<h3>Saved</h3>' : ''}<table class="list"><colgroup><col class="c-name" /><col class="c-date" /><col /><col /><col /><col /><col class="c-act" /></colgroup>
+            <thead><tr><th>Tenant</th><th>Made</th><th>Users</th><th>Mailboxes</th><th>To check</th><th>Not included</th><th></th></tr></thead><tbody>${list
               .map((r) => {
                 const s = r.summary || {};
                 return r.unreadable
-                  ? `<tr><td class="muted">Unknown tenant</td><td>${esc(reportWhen(r.createdAt))}</td><td colspan="3" class="muted">Can't be opened (made before a backup was restored)</td>
+                  ? `<tr><td class="muted">Unknown tenant</td><td>${esc(reportWhen(r.createdAt))}</td><td colspan="4" class="muted">Can't be opened (made before a backup was restored)</td>
                      <td class="actions"><button class="btn small danger" data-rdel="${esc(r.id)}">Delete</button></td></tr>`
                   : `<tr data-rid="${esc(r.id)}"><td><span class="nm">${markEl(r.tenantName)}${esc(r.tenantName)}</span></td><td>${esc(reportWhen(r.createdAt))}</td>
                      <td>${s.users ?? '—'}</td><td>${s.mailboxes ?? '<span class="muted">—</span>'}</td>
-                     <td>${s.issues ? `<span class="warn-text">${s.issues}</span>` : '<span class="muted">None</span>'}${s.partial ? ' <span class="muted">(some parts missing)</span>' : ''}</td>
+                     <td>${s.issues ? `<span class="warn-text">${s.issues}</span>` : '<span class="muted">None</span>'}</td>
+                     <td>${missingCell(r)}</td>
                      <td class="actions"><button class="btn small" data-ropen="${esc(r.id)}">Open</button><button class="btn small" data-rsave="${esc(r.id)}">Save a copy…</button><button class="btn small danger" data-rdel="${esc(r.id)}">Delete</button></td></tr>`;
               })
               .join('')}</tbody></table>`
@@ -1444,8 +1445,20 @@
     $$('tr[data-rid]', el).forEach((tr) => (tr.ondblclick = () => openReport(tr.dataset.rid)));
   }
 
+  // Which parts a report is missing. Clicking opens the report at its explanation.
+  function missingCell(r) {
+    const s = r.summary || {};
+    if (!s.partial) return '<span class="muted">Nothing</span>';
+    const list = Array.isArray(s.missing) ? s.missing : [];
+    const n = list.length;
+    const title = list.map((m) => `${m.name}${m.kind === 'licence' ? ' (not in this tenant\'s licences)' : ''}`).join('\n');
+    // Reports made before 1.3.1 don't record which parts are missing.
+    if (!n) return '<span class="muted" title="This report was made before TenantHop listed the missing parts. Run the report again to see which parts and why.">Some parts</span>';
+    return `<button class="link-btn" data-ropen="${esc(r.id)}" data-part="missing" title="${esc(title)}">${n} part${n === 1 ? '' : 's'}, see why</button>`;
+  }
+
   function wireReportButtons(root) {
-    $$('[data-ropen]', root).forEach((b) => (b.onclick = () => openReport(b.dataset.ropen)));
+    $$('[data-ropen]', root).forEach((b) => (b.onclick = () => openReport(b.dataset.ropen, b.dataset.part)));
     $$('[data-rsave]', root).forEach(
       (b) =>
         (b.onclick = async () => {
@@ -1473,9 +1486,9 @@
     $$('[data-run-report]', root).forEach((b) => (b.onclick = () => runReport(b.dataset.runReport)));
   }
 
-  async function openReport(id) {
+  async function openReport(id, part) {
     try {
-      await call('reports:open', id);
+      await call('reports:open', part ? { id, part } : id);
     } catch (ex) {
       showError(ex);
     }

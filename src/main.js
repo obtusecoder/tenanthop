@@ -1091,10 +1091,12 @@ async function saveReportCopy(id, parent = win) {
   return r.filePath;
 }
 
-function openReportWindow(id) {
+function openReportWindow(id, part) {
+  const hash = /^[a-z]+$/.test(part || '') ? `#${part}` : '';
   for (const w of reportWindows) {
     if (w.reportId === id && !w.isDestroyed()) {
       if (w.isMinimized()) w.restore();
+      if (hash) w.loadURL(`tenanthop-report://${id}/${hash}`).catch(() => {});
       w.focus();
       return;
     }
@@ -1144,7 +1146,7 @@ function openReportWindow(id) {
     items.push({ label: 'Save a copy…', accelerator: 'CmdOrCtrl+S', click: save }, { label: 'Print…', accelerator: 'CmdOrCtrl+P', click: () => wc.print({}) });
     Menu.buildFromTemplate(items).popup({ window: w });
   });
-  w.loadURL(`tenanthop-report://${id}/`).catch(() => {});
+  w.loadURL(`tenanthop-report://${id}/${hash}`).catch(() => {});
 }
 
 function closeReportWindows() {
@@ -1244,7 +1246,7 @@ function registerIpc() {
   handle('reports:cancel', (tenantId) => cancelReports(tenantId));
   handle('reports:running', () => runningReports());
   handle('reports:list', () => reports.list());
-  handle('reports:open', (id) => openReportWindow(id));
+  handle('reports:open', (arg) => (arg && typeof arg === 'object' ? openReportWindow(arg.id, arg.part) : openReportWindow(arg)));
   handle('reports:save', (id) => saveReportCopy(id));
   handle('reports:remove', (id) => {
     for (const w of reportWindows) if (w.reportId === id && !w.isDestroyed()) w.close();

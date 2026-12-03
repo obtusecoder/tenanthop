@@ -174,6 +174,31 @@ test('collect: without Entra P1, Intune or Exchange the rest still works', async
   assert.match(d.checks.map((c) => c.text).join('\n'), /Ben Jones/);
 });
 
+test('missing parts say why and how to fix them', async () => {
+  const { missingParts } = require('../src/report/render');
+  const d = await collect(fake.clients({ noPremium: true, noIntune: true }), { now: fake.NOW });
+  const parts = missingParts(d);
+  const by = Object.fromEntries(parts.map((p) => [p.key, p]));
+  assert.equal(by.intune.kind, 'licence');
+  assert.match(by.intune.fix, /doesn't have Intune/);
+  assert.equal(by.signins.kind, 'licence');
+  assert.match(by.signins.fix, /Entra ID P1/);
+  assert.equal(by.mfa.kind, 'licence');
+  const html = render(d, { tenantName: 'Contoso' });
+  assert.ok(html.includes('id="missing"'));
+  assert.ok(html.includes('Not included'));
+  const s = summary(d);
+  assert.equal(s.partial, true);
+  assert.ok(s.missing.some((m) => m.name === 'Intune devices' && m.kind === 'licence'));
+  // Trimmed lists (e.g. only the newest 1,000 messages) are not "missing".
+  d.notes.recentMail = 'Showing the newest 1,000 messages.';
+  d.noteKinds.recentMail = 'info';
+  assert.ok(!missingParts(d).some((p) => p.key === 'recentMail'));
+  // A permission problem explains how to grant consent.
+  const { errorKind } = require('../src/report/collect');
+  assert.equal(errorKind({ status: 403, code: 'Authorization_RequestDenied', message: 'Insufficient privileges' }, 'devices'), 'permission');
+});
+
 test('report page: escapes tenant data and works without Exchange', async () => {
   const d = await collect(fake.clients({ evilName: true }), { now: fake.NOW });
   const html = render(d, { tenantName: 'Contoso <Ltd>', adminUpn: 'admin@contoso.com', appVersion: '1.3.0' });

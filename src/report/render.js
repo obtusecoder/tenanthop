@@ -50,11 +50,68 @@ function table(id, cols, rows, { empty = 'Nothing to show.', filter = true } = {
   return `${tools}<div class="tw"><table id="${id}"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`;
 }
 
+// What each part of the report is called, for the "Not included" list.
+const PART_NAMES = {
+  org: 'Company details',
+  licences: 'Licences',
+  users: 'Users',
+  signins: 'Last sign-in times',
+  roles: 'Admin roles',
+  mfa: 'MFA methods',
+  groups: 'Groups',
+  devices: 'Devices in Entra ID',
+  intune: 'Intune devices',
+  security: 'Security defaults',
+  ca: 'Conditional Access policies',
+  exchange: 'Exchange Online (mailboxes, contacts, mail settings and recent mail)',
+  mailboxes: 'Mailboxes',
+  mailboxSizes: 'Mailbox sizes',
+  protocols: 'Mail app settings per mailbox',
+  permissions: 'Shared mailbox access',
+  contacts: 'Contacts and mail users',
+  mobile: 'Phones and tablets',
+  mailflow: 'Mail flow rules and connectors',
+  dkim: 'DKIM signing',
+  mailSettings: 'Exchange settings',
+  recentMail: 'Recent mail',
+};
+const TAB_OF = {
+  org: 'overview', security: 'overview', ca: 'overview', licences: 'licences', users: 'users', signins: 'users', roles: 'admins', mfa: 'admins',
+  groups: 'groups', devices: 'devices', intune: 'devices', mobile: 'devices', exchange: 'mailboxes', mailboxes: 'mailboxes', mailboxSizes: 'mailboxes',
+  protocols: 'mailboxes', permissions: 'mailboxes', contacts: 'contacts', mailflow: 'mail', dkim: 'mail', mailSettings: 'mail', recentMail: 'recent',
+};
+const P1 = 'Microsoft Entra ID P1, which comes with Microsoft 365 Business Premium, E3 and E5';
+
+// How to get a missing part, in plain words.
+function howToFix(key, kind) {
+  if (kind === 'licence') {
+    if (key === 'intune') return 'Nothing is wrong. This tenant doesn\'t have Intune, which comes with Microsoft 365 Business Premium, E3 and E5.';
+    return `Nothing is wrong. This needs ${P1}, and this tenant doesn't have it.`;
+  }
+  if (kind === 'permission') {
+    return 'Run the report again signed in as a Global Administrator. If you already are, the permissions were probably accepted for your account only: in the Entra admin centre go to Enterprise applications, open Microsoft Graph Command Line Tools, choose Permissions, and click Grant admin consent.';
+  }
+  if (kind === 'exchange') return 'Run the report again. If it keeps happening, check that the account has an Exchange admin role (Global Administrators do) and that the tenant has Exchange Online.';
+  if (kind === 'info') return '';
+  return 'Microsoft returned an error, which is usually temporary. Run the report again.';
+}
+
+// The parts that couldn't be included, with why and how to fix each.
+function missingParts(d) {
+  const kinds = d.noteKinds || {};
+  return Object.keys(d.notes)
+    .filter((k) => kinds[k] !== 'info')
+    .map((k) => ({ key: k, name: PART_NAMES[k] || k, why: d.notes[k], kind: kinds[k] || 'error', fix: howToFix(k, kinds[k] || 'error'), tab: TAB_OF[k] || 'overview' }));
+}
+
 function note(d, ...keys) {
+  const kinds = d.noteKinds || {};
   return keys
-    .map((k) => d.notes[k])
-    .filter(Boolean)
-    .map((n) => `<p class="note">${esc(n)}</p>`)
+    .filter((k) => d.notes[k])
+    .map((k) => {
+      const fix = howToFix(k, kinds[k] || (d.noteKinds ? 'error' : 'info'));
+      return `<p class="note">${esc(d.notes[k])}${fix ? `<span class="fix">${esc(fix)}</span>` : ''}</p>`;
+    })
     .join('');
 }
 
@@ -112,7 +169,10 @@ function overview(d, meta) {
   return `
     <div class="figures">${figures.map(([k, v, sub, t]) => `<a class="fig" href="#${t}"><b>${v}</b><span>${esc(k)}</span>${sub ? `<em>${esc(sub)}</em>` : ''}</a>`).join('')}</div>
     <div class="cols">
-      <section><h2>Things to check</h2>${checks}</section>
+      <div>
+        <section><h2>Things to check</h2>${checks}</section>
+        ${notIncluded(d)}
+      </div>
       <section><h2>Company</h2>${note(d, 'org')}${facts([
         ['Name', esc(o.name || meta.tenantName)],
         ['Tenant ID', o.id ? `<span class="mono">${esc(o.id)}</span>` : ''],
@@ -132,6 +192,15 @@ function overview(d, meta) {
         ? `<section><h2>Conditional Access policies</h2>${table('ca', [{ label: 'Policy', wide: true }, { label: 'State' }, { label: 'Changed' }], d.security.caPolicies.map((p) => [text(p.name), cell(p.state === 'On' ? tag('On', 'good') : p.state === 'Off' ? tag('Off') : tag(p.state, 'warn'), p.state), maybeWhen(p.modified)]), { filter: false })}</section>`
         : ''
     }`;
+}
+
+function notIncluded(d) {
+  const parts = missingParts(d);
+  if (!parts.length) return '';
+  return `<section id="missing"><h2>Not included <span class="dim">${parts.length}</span></h2>
+    <ul class="missing">${parts
+      .map((p) => `<li><a href="#${p.tab}"><b>${esc(p.name)}</b></a>${p.kind === 'licence' ? '' : `<span class="why">${esc(p.why)}</span>`}${p.fix ? `<span class="fix">${esc(p.fix)}</span>` : ''}</li>`)
+      .join('')}</ul></section>`;
 }
 
 function licenceTable(list, id, filter = true) {
@@ -235,11 +304,23 @@ function licences(d) {
 function mailboxes(d) {
   if (d.notes.exchange) return note(d, 'exchange');
   if (d.notes.mailboxes) return note(d, 'mailboxes');
-  const legacy = (p) => {
+  // Older protocols that are switched on for the mailbox.
+  const older = (p) => {
     if (!p) return cell('', '');
     const on = [p.pop && 'POP', p.imap && 'IMAP', p.smtpAuth && 'SMTP AUTH'].filter(Boolean);
-    const off = [!p.outlook && 'Outlook', !p.web && 'Web', !p.mobile && 'Mobile'].filter(Boolean);
-    return cell([...on.map((x) => tag(x, 'warn')), ...off.map((x) => tag(`No ${x}`))].join(' '), on.join() + off.join());
+    return cell(on.length ? esc(on.join(', ')) : '<span class="dim">None</span>', on.join());
+  };
+  const settings = (m) => {
+    const p = m.protocols || {};
+    const list = [
+      m.archive && 'Archive on',
+      m.litigationHold && 'Litigation hold',
+      m.hidden && 'Hidden from address book',
+      p.outlook === false && 'Outlook blocked',
+      p.web === false && 'Outlook on the web blocked',
+      p.mobile === false && 'Phone mail apps blocked',
+    ].filter(Boolean);
+    return cell(list.map((x) => tag(x)).join(' '), list.join());
   };
   const sizeCell = (m) => {
     if (m.size == null) return cell('', -1);
@@ -249,7 +330,17 @@ function mailboxes(d) {
   const section = (type, title, extra = []) => {
     const list = d.mailboxes.filter((m) => m.type === type);
     if (!list.length) return '';
-    const cols = [{ label: 'Name', wide: true }, { label: 'Address' }, { label: 'Size', num: true }, { label: 'Items', num: true }, { label: 'Last used' }, ...extra.map((e) => ({ label: e.label })), { label: 'Forwards to' }, { label: 'Notes' }];
+    const cols = [
+      { label: 'Name', wide: true },
+      { label: 'Address' },
+      { label: 'Size', num: true },
+      { label: 'Items', num: true },
+      { label: 'Last used' },
+      ...extra.map((e) => ({ label: e.label })),
+      { label: 'Forwards to' },
+      { label: 'Older protocols on' },
+      { label: 'Settings' },
+    ];
     return `<section><h2>${esc(title)} <span class="dim">${list.length}</span></h2>${table(
       `mb-${type}`,
       cols,
@@ -260,15 +351,20 @@ function mailboxes(d) {
         cell(num(m.items), m.items ?? -1),
         maybeWhen(m.lastLogon),
         ...extra.map((e) => e.cell(m)),
-        cell(m.forwardTo ? `<span class="warn-t">${esc(m.forwardTo)}</span>${m.keepCopy ? '<span class="sub">keeps a copy</span>' : ''}` : '', m.forwardTo),
-        cell(
-          [m.archive && tag('Archive'), m.litigationHold && tag('Litigation hold'), m.hidden && tag('Hidden'), legacy(m.protocols).html].filter(Boolean).join(' '),
-          ''
-        ),
+        cell(m.forwardTo ? `<span class="warn-t">${esc(m.forwardTo)}</span>${m.keepCopy ? '<span class="sub">keeps a copy</span>' : '<span class="sub">no copy kept</span>'}` : '', m.forwardTo),
+        older(m.protocols),
+        settings(m),
       ])
     )}</section>`;
   };
-  return `${note(d, 'mailboxSizes', 'protocols')}
+  const key = `<details class="key"><summary>What the columns mean</summary><dl>
+    <div><dt>Size</dt><dd>How much the mailbox holds. The bar shows how full it is compared with its limit.</dd></div>
+    <div><dt>Last used</dt><dd>The last time someone opened or used the mailbox.</dd></div>
+    <div><dt>Forwards to</dt><dd>Mail sent to this mailbox is passed on to this address, set by an admin or in Outlook.</dd></div>
+    <div><dt>Older protocols on</dt><dd><b>POP</b> and <b>IMAP</b> are older ways for mail apps (not Outlook) to download mail. Microsoft turns them on for every mailbox by default, so seeing them here is normal. They still need a proper sign-in, but turning them off for mailboxes that don't use them leaves fewer ways in. <b>SMTP AUTH</b> lets a device or program, such as a scanner or a website, send mail as this mailbox with its password. Only mailboxes that send from those need it.<br>To change them: Exchange admin centre, Recipients, Mailboxes, open the mailbox, then <i>Manage email apps settings</i>.</dd></div>
+    <div><dt>Settings</dt><dd><b>Archive on</b>: the mailbox has an online archive. <b>Litigation hold</b>: nothing can be permanently deleted from it. <b>Hidden from address book</b>: people can't find it in Outlook's address book. <b>… blocked</b>: that way of opening the mailbox is switched off.</dd></div>
+  </dl></details>`;
+  return `${note(d, 'mailboxSizes', 'protocols', 'permissions')}${key}
     ${section('User', 'User mailboxes')}
     ${section('Shared', 'Shared mailboxes', [{ label: 'Full access', cell: (m) => cell(m.fullAccess ? esc(m.fullAccess.join(', ')) || '<span class="dim">Nobody</span>' : '', (m.fullAccess || []).join()) }])}
     ${section('Room', 'Room mailboxes')}
@@ -407,6 +503,7 @@ h2 .dim{font-weight:400}
 .facts{margin:0}
 .facts div{display:grid;grid-template-columns:190px 1fr;gap:12px;padding:6px 0;border-bottom:1px solid var(--line)}
 .facts dt{color:var(--mute)}.facts dd{margin:0;overflow-wrap:anywhere}
+#missing{scroll-margin-top:60px}
 .tools{display:flex;align-items:center;gap:10px;margin:0 0 8px}
 .tools input{background:var(--panel);border:1px solid var(--line);color:var(--text);padding:5px 8px;width:260px;font:inherit;border-radius:3px}
 .tools input:focus{outline:2px solid var(--acc);outline-offset:-1px}
@@ -426,6 +523,20 @@ th.wide{min-width:200px}
 .tag{display:inline-block;padding:0 6px;border-radius:3px;background:var(--tag);color:var(--mute);font-size:11.5px;line-height:18px;white-space:nowrap}
 .tag.good{color:var(--good)}.tag.warn{color:var(--warn)}.tag.bad{color:var(--bad)}
 .warn-t{color:var(--warn)}.nw{white-space:nowrap}
+.note .fix,.missing .fix{display:block;margin-top:4px;color:var(--text)}
+.missing{list-style:none;margin:0;padding:0}
+.missing li{padding:8px 0;border-bottom:1px solid var(--line)}
+.missing a{color:inherit;text-decoration:none}.missing a:hover b{text-decoration:underline}
+.missing b{font-weight:500}
+.missing .why{display:block;color:var(--mute);margin-top:2px}
+.key{margin:0 0 20px;background:var(--panel);border:1px solid var(--line)}
+.key summary{cursor:pointer;padding:8px 12px;color:var(--mute)}
+.key summary:hover{color:var(--text)}
+.key[open] summary{border-bottom:1px solid var(--line)}
+.key dl{margin:0;padding:4px 12px 8px}
+.key dl div{display:grid;grid-template-columns:170px 1fr;gap:12px;padding:6px 0}
+.key dt{color:var(--mute)}.key dd{margin:0;max-width:110ch}
+.key b{font-weight:500}
 .bar{display:block;height:4px;background:var(--tag);margin-top:5px;min-width:80px}
 .bar i{display:block;height:100%;background:var(--acc)}
 .bar.full i{background:var(--warn)}.bar.over i{background:var(--bad)}
@@ -436,8 +547,11 @@ td .bar{display:inline-block;width:100px;vertical-align:middle;margin:0 0 0 8px}
 const SCRIPT = `
 (function(){
 var tabs=[].slice.call(document.querySelectorAll('nav a'));
-function show(id){var t=document.getElementById('t-'+id)?id:'overview';tabs.forEach(function(a){a.classList.toggle('on',a.getAttribute('href')==='#'+t)});[].forEach.call(document.querySelectorAll('.tab'),function(s){s.classList.toggle('on',s.id==='t-'+t)});}
-window.addEventListener('hashchange',function(){show(location.hash.slice(1));window.scrollTo(0,0)});
+function show(id){var el=id&&!document.getElementById('t-'+id)?document.getElementById(id):null,box=el&&el.closest('.tab');
+if(box){id=box.id.slice(2)}
+var t=document.getElementById('t-'+id)?id:'overview';tabs.forEach(function(a){a.classList.toggle('on',a.getAttribute('href')==='#'+t)});[].forEach.call(document.querySelectorAll('.tab'),function(s){s.classList.toggle('on',s.id==='t-'+t)});
+if(el){setTimeout(function(){el.scrollIntoView()},0);return true}}
+window.addEventListener('hashchange',function(){if(!show(location.hash.slice(1)))window.scrollTo(0,0)});
 show(location.hash.slice(1));
 [].forEach.call(document.querySelectorAll('th button'),function(b){b.addEventListener('click',function(){
  var th=b.parentNode,table=th.closest('table'),col=+th.dataset.col,asc=!th.classList.contains('asc');
@@ -486,12 +600,14 @@ function render(d, meta) {
 
 // A short summary kept alongside the report for the reports list.
 function summary(d) {
+  const missing = missingParts(d);
   return {
     users: d.users.filter((u) => !u.guest).length,
     mailboxes: d.notes.exchange || d.notes.mailboxes ? null : d.mailboxes.length,
     issues: d.checks.filter((c) => c.level !== 'info').length,
-    partial: Object.keys(d.notes).filter((k) => !['groups', 'recentMail', 'mfa', 'ca', 'mailboxSizes'].includes(k)).length > 0,
+    partial: missing.length > 0,
+    missing: missing.map((p) => ({ name: p.name, kind: p.kind })),
   };
 }
 
-module.exports = { render, summary, esc };
+module.exports = { render, summary, esc, missingParts };

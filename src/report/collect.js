@@ -71,6 +71,18 @@ function toBytes(v) {
 
 const asList = (v) => (Array.isArray(v) ? v : v == null || v === '' ? [] : [v]);
 
+// Why a part is missing: 'licence' (the tenant doesn't have it), 'permission'
+// (the account can't read it), 'error' (Microsoft failed) or 'info' (shown, but trimmed).
+function errorKind(e, key) {
+  const status = e && e.status;
+  const code = (e && e.code) || '';
+  const msg = String((e && e.message) || '');
+  if (/premium|P1|P2|license|licence/i.test(msg) || code === 'Authentication_RequestFromNonPremiumTenantOrB2CTenant') return 'licence';
+  if (key === 'intune' && (status === 400 || /not applicable|not.*licensed/i.test(msg))) return 'licence';
+  if (status === 403 || code === 'Authorization_RequestDenied' || /forbidden|access is denied|denied/i.test(msg)) return 'permission';
+  return 'error';
+}
+
 function friendlyError(e) {
   const status = e && e.status;
   const code = (e && e.code) || '';
@@ -113,11 +125,14 @@ async function collect({ graph, exchange }, { onProgress = () => {}, now = Date.
     mailSettings: null,
     recentMail: [],
     notes: {}, // section -> why it is missing or partial
+    noteKinds: {}, // section -> 'licence' | 'permission' | 'error' | 'info'
   };
   const steps = [];
   const step = (key, label, fn) => steps.push({ key, label, fn });
-  const note = (key, text) => {
-    if (!data.notes[key]) data.notes[key] = text;
+  const note = (key, text, kind = 'error') => {
+    if (data.notes[key]) return;
+    data.notes[key] = text;
+    data.noteKinds[key] = kind;
   };
 
   // ---------------------------------------------------------- Microsoft Graph
@@ -234,7 +249,7 @@ async function collect({ graph, exchange }, { onProgress = () => {}, now = Date.
       }
       viaReport = true;
     } catch {
-      note('mfa', 'Sign-in methods are shown for admins only. Seeing them for everyone needs a Microsoft Entra ID P1 licence.');
+      note('mfa', 'MFA methods are shown for admins only. Seeing them for everyone needs a Microsoft Entra ID P1 licence.', 'licence');
     }
     if (viaReport) return;
     // Without P1: ask for each admin's methods individually.
@@ -282,7 +297,7 @@ async function collect({ graph, exchange }, { onProgress = () => {}, now = Date.
         /* count stays blank */
       }
     });
-    if (data.groups.length > MAX_GROUP_COUNTS) note('groups', `Member counts are shown for the first ${MAX_GROUP_COUNTS} groups.`);
+    if (data.groups.length > MAX_GROUP_COUNTS) note('groups', `Member counts are shown for the first ${MAX_GROUP_COUNTS} groups.`, 'info');
   });
 
   step('devices', 'Devices', async () => {
@@ -330,7 +345,7 @@ async function collect({ graph, exchange }, { onProgress = () => {}, now = Date.
       }));
     } catch (e) {
       data.security.caPolicies = null;
-      note('ca', friendlyError(e));
+      note('ca', friendlyError(e), errorKind(e, 'ca'));
     }
   });
 
@@ -385,8 +400,8 @@ async function collect({ graph, exchange }, { onProgress = () => {}, now = Date.
         }
       });
       if (failed && failed === some.length) throw new Error('Mailbox sizes could not be read.');
-      if (failed) note('mailboxSizes', `Sizes could not be read for ${failed} mailbox${failed === 1 ? '' : 'es'}.`);
-      if (data.mailboxes.length > MAX_MAILBOX_STATS) note('mailboxSizes', `Sizes are shown for the first ${MAX_MAILBOX_STATS} mailboxes.`);
+      if (failed) note('mailboxSizes', `Sizes could not be read for ${failed} mailbox${failed === 1 ? '' : 'es'}.`, 'error');
+      if (data.mailboxes.length > MAX_MAILBOX_STATS) note('mailboxSizes', `Sizes are shown for the first ${MAX_MAILBOX_STATS} mailboxes.`, 'info');
     });
 
     step('protocols', 'Mail apps and protocols', async () => {
@@ -487,10 +502,10 @@ async function collect({ graph, exchange }, { onProgress = () => {}, now = Date.
         .map((m) => ({ when: toMs(m.Received), from: m.SenderAddress || '', to: m.RecipientAddress || '', subject: m.Subject || '', status: m.Status || '', size: Number(m.Size) || null }))
         .sort((a, b) => (b.when || 0) - (a.when || 0))
         .slice(0, 1000);
-      if (list.length >= 1000) note('recentMail', 'Showing the newest 1,000 messages from the last 24 hours.');
+      if (list.length >= 1000) note('recentMail', 'Showing the newest 1,000 messages from the last 24 hours.', 'info');
     });
   } else {
-    note('exchange', exchangeError || 'Exchange Online could not be reached, so mailboxes and mail settings are not included.');
+    note('exchange', exchangeError || 'Exchange Online could not be reached, so mailboxes and mail settings are not included.', 'exchange');
   }
 
   // ---------------------------------------------------------- run
@@ -500,7 +515,7 @@ async function collect({ graph, exchange }, { onProgress = () => {}, now = Date.
     try {
       await s.fn();
     } catch (e) {
-      note(s.key, friendlyError(e));
+      note(s.key, friendlyError(e), errorKind(e, s.key));
     }
   }
   onProgress({ step: 'Building the report', done: steps.length, total: steps.length });
@@ -560,4 +575,4 @@ function findings(d, now = Date.now()) {
   return out.sort((a, b) => rank[a.level] - rank[b.level]);
 }
 
-module.exports = { collect, findings, toMs, toBytes, friendlyError };
+module.exports = { collect, findings, toMs, toBytes, friendlyError, errorKind };
