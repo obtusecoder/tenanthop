@@ -39,7 +39,12 @@ test('update check reads the latest release', async () => {
   );
   assert.equal(await checkLatest('1.1.0', fake({ tag_name: 'v1.1.0' })), null, 'already up to date');
   assert.equal(await checkLatest('1.0.0', fake({ tag_name: 'v2.0.0', prerelease: true })), null, 'ignores pre-releases');
-  assert.equal(await checkLatest('1.0.0', fake({}, false)), null, 'no releases yet');
+  assert.equal(await checkLatest('1.0.0', async () => ({ ok: false, status: 404 })), null, 'no releases yet');
+  await assert.rejects(checkLatest('1.0.0', async () => ({ ok: false, status: 403 })), /UPDATE_CHECK_FAILED/, 'rate-limited counts as a failed check, so it is retried');
+  await assert.rejects(checkLatest('1.0.0', async () => ({ ok: false, status: 503 })), /UPDATE_CHECK_FAILED/);
+  let opts = null;
+  await checkLatest('1.0.0', async (_u, o) => ((opts = o), { ok: false, status: 404 }));
+  assert.equal(opts.cache, 'no-store', 'never uses a cached answer');
   const odd = await checkLatest('1.0.0', fake({ tag_name: 'v1.2.0', html_url: 'https://evil.example/' }));
   assert.equal(odd.url, 'https://github.com/obtusecoder/tenanthop/releases/latest', 'odd link replaced with the real page');
 });

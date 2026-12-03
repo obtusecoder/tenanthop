@@ -540,19 +540,33 @@ function selectTabByNumber(n) {
 }
 
 // Right-click menu for a tenant in the list.
+// Menu actions report problems in the status bar instead of Electron's error box.
+function safely(fn) {
+  return () => {
+    try {
+      fn();
+    } catch (e) {
+      send('ui:toast', { kind: 'error', text: e && e.message === 'NOT_FOUND' ? 'That tenant no longer exists.' : `Something went wrong: ${e && e.message}` });
+    }
+  };
+}
+
 function showTenantMenu(id, x, y) {
   const t = vault.get(id);
   const open = !!mainTabFor(id);
   const act = (action) => () => send('ui:tenant-action', { id, action });
   const items = [
-    { label: open ? 'Switch to tab' : 'Sign in', click: () => openTenant(id) },
-    { label: 'Open in', submenu: portalLinks(t.domain).map((p) => ({ label: p.label, click: () => openTenantAt(id, p.key) })) },
+    { label: open ? 'Switch to tab' : 'Sign in', click: safely(() => openTenant(id)) },
+    { label: 'Open in', submenu: portalLinks(t.domain).map((p) => ({ label: p.label, click: safely(() => openTenantAt(id, p.key)) })) },
     { type: 'separator' },
-    { label: 'Copy email', enabled: !!t.email, click: () => copyTemporarily(t.email) },
-    { label: 'Copy password', enabled: !!t.password, click: () => {
+    { label: 'Copy email', enabled: !!t.email, click: safely(() => {
+      copyTemporarily(t.email);
+      send('ui:toast', { kind: 'info', text: 'Email copied.' });
+    }) },
+    { label: 'Copy password', enabled: !!t.password, click: safely(() => {
       copyTemporarily(t.password);
       send('ui:toast', { kind: 'info', text: `Password copied. It will be cleared in ${CLIPBOARD_CLEAR_MS / 1000} seconds.` });
-    } },
+    }) },
     { type: 'separator' },
     { label: t.favourite ? 'Remove from favourites' : 'Add to favourites', click: act('favourite') },
     { label: 'Edit…', click: act('edit') },
@@ -648,7 +662,7 @@ function showPortalsMenu(id, x, y) {
   } catch {
     /* tenant deleted meanwhile */
   }
-  const items = portalLinks(domain).map((p) => ({ label: p.label, click: () => openChildTab(tab, p.url) }));
+  const items = portalLinks(domain).map((p) => ({ label: p.label, click: safely(() => openChildTab(tab, p.url)) }));
   Menu.buildFromTemplate(items).popup({ window: win, x: Math.round(x), y: Math.round(y) });
 }
 
@@ -773,20 +787,58 @@ function startIdleWatch() {
 
 let latestUpdate = null;
 
+let lastUpdateCheck = null; // { at, ok } shown in Settings
+let lastGoodCheckAt = 0;
+let checkInFlight = null;
+
 async function checkForUpdates({ manual = false } = {}) {
   if (!manual && !settings.checkUpdates) return null;
+  if (checkInFlight) return checkInFlight; // one check at a time
+  checkInFlight = (async () => {
+    try {
+      latestUpdate = await updates.checkLatest(app.getVersion(), (url, opts) => net.fetch(url, opts));
+      lastUpdateCheck = { at: Date.now(), ok: true };
+      lastGoodCheckAt = Date.now();
+    } catch {
+      lastUpdateCheck = { at: Date.now(), ok: false };
+      send('app:update-check', lastUpdateCheck);
+      if (manual) throw new Error('UPDATE_CHECK_FAILED');
+      return null;
+    }
+    send('app:update-check', lastUpdateCheck);
+    if (latestUpdate) {
+      // Can this copy install it by itself? (Not the .deb: that needs sudo.)
+      latestUpdate.canInstall = !!updates.pickAsset(latestUpdate.assets, process.platform, { appImage: process.env.APPIMAGE });
+      send('app:update', latestUpdate);
+    }
+    return latestUpdate;
+  })();
   try {
-    latestUpdate = await updates.checkLatest(app.getVersion(), (url, opts) => net.fetch(url, opts));
-  } catch {
-    if (manual) throw new Error('UPDATE_CHECK_FAILED');
-    return null;
+    return await checkInFlight;
+  } finally {
+    checkInFlight = null;
   }
-  if (latestUpdate) {
-    // Can this copy install it by itself? (Not the .deb: that needs sudo.)
-    latestUpdate.canInstall = !!updates.pickAsset(latestUpdate.assets, process.platform, { appImage: process.env.APPIMAGE });
-    send('app:update', latestUpdate);
+}
+
+// When to check automatically:
+//  - 5 seconds after TenantHop opens
+//  - every 5 minutes after a failed check (no internet yet, GitHub busy) until one works
+//  - every 6 hours while open
+//  - when you come back to the window, if the last good check was over an hour ago
+//  - after the computer wakes from sleep
+function scheduleUpdateChecks() {
+  setTimeout(() => checkForUpdates(), 5 * 1000);
+  setInterval(() => {
+    const now = Date.now();
+    if (lastUpdateCheck && !lastUpdateCheck.ok && now - lastUpdateCheck.at >= 5 * 60 * 1000) checkForUpdates();
+    else if (lastGoodCheckAt && now - lastGoodCheckAt >= 6 * 60 * 60 * 1000) checkForUpdates();
+  }, 60 * 1000);
+  if (win) {
+    win.on('focus', () => {
+      if (Date.now() - lastGoodCheckAt >= 60 * 60 * 1000) checkForUpdates();
+    });
   }
-  return latestUpdate;
+  powerMonitor.on('resume', () => setTimeout(() => checkForUpdates(), 15 * 1000));
 }
 
 let installing = false;
@@ -882,6 +934,7 @@ function appState() {
     idleCloseHours: settings.idleCloseHours,
     checkUpdates: settings.checkUpdates,
     update: latestUpdate,
+    lastUpdateCheck,
     whatsNew: pendingWhatsNew,
     backupDir: backupDir(),
     dataDir,
@@ -1190,8 +1243,7 @@ app.whenReady().then(() => {
   startAutoLockWatch();
   startIdleWatch();
   noteVersionAfterStart();
-  setTimeout(() => checkForUpdates(), 10 * 1000);
-  setInterval(() => checkForUpdates(), 12 * 60 * 60 * 1000);
+  scheduleUpdateChecks();
   runBackupIfDue();
   setInterval(() => runBackupIfDue(), 60 * 60 * 1000); // check hourly while open
 });

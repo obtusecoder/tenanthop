@@ -64,9 +64,12 @@ function pickAsset(assets, platform, { appImage } = {}) {
  */
 async function checkLatest(current, fetchFn) {
   const res = await fetchFn(LATEST_URL, {
-    headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'TenantHop' },
+    // Always ask GitHub: never reuse a saved copy of an earlier answer.
+    cache: 'no-store',
+    headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'TenantHop', 'Cache-Control': 'no-cache' },
   });
-  if (!res.ok) return null; // e.g. no releases yet
+  if (res.status === 404) return null; // no releases yet
+  if (!res.ok) throw new Error('UPDATE_CHECK_FAILED'); // busy or rate-limited: try again later
   const body = await res.json();
   if (!body || body.draft || body.prerelease || !isNewer(body.tag_name, current)) return null;
   const url = isReleaseUrl(body.html_url) ? body.html_url : `${RELEASES_PAGE}latest`;

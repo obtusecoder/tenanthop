@@ -503,9 +503,15 @@
     if (bin) bin.textContent = state.deleted.length ? `Recycle bin (${state.deleted.length})` : 'Recycle bin';
   }
 
+  function statusSignature() {
+    return state.tenants.map((t) => `${t.id}:${tenantStatus(t).key}`).join('|');
+  }
+
   function renderTable() {
     const wrap = $('#twrap');
     if (!wrap) return;
+    state.statusSig = statusSignature();
+    const scroll = wrap.scrollTop;
     const list = filtered();
     if (!state.selectedId || !list.some((t) => t.id === state.selectedId)) state.selectedId = list.length ? list[0].id : null;
     if (!state.tenants.length) {
@@ -534,6 +540,7 @@
         .join('');
       wrap.innerHTML = `<table><thead><tr><th></th>${head}</tr></thead><tbody>${rows}</tbody></table>`;
       paint(wrap);
+      wrap.scrollTop = scroll;
     }
     renderDetail();
   }
@@ -745,7 +752,9 @@
           e.currentTarget.textContent = showing ? 'Hide' : 'Show';
         };
         let lastLooked = t.domain;
-        const lookup = async (quiet) => {
+        let pending = null; // a lookup still running when Save is pressed is waited for
+        const lookup = (quiet) => (pending = doLookup(quiet).finally(() => (pending = null)));
+        const doLookup = async (quiet) => {
           const q = f.domain.value.trim() || f.email.value.trim();
           if (!q) {
             if (!quiet) out.textContent = 'Enter a domain or admin email first.';
@@ -779,6 +788,7 @@
         });
         form.onsubmit = async (e) => {
           e.preventDefault();
+          if (pending) await pending;
           const err = $('[data-err]', root);
           const startUrl = f.startUrl.value.trim();
           if (startUrl && !/^https:\/\/[^\s]+$/i.test(startUrl)) {
@@ -1002,13 +1012,26 @@
 
   api.on('tabs:changed', ({ tabs, activeTabId }) => {
     const cameHome = !activeTabId && state.activeTabId;
+    // A tenant opened from somewhere else (right-click menu, Ctrl+K): refresh "Last opened".
+    const before = new Set(state.tabs.map((x) => x.tenantId));
+    if (tabs.some((x) => !before.has(x.tenantId))) {
+      loadTenants()
+        .then(() => {
+          if (!state.activeTabId && state.page === 'tenants') renderTable();
+        })
+        .catch(() => {});
+    }
     state.tabs = tabs;
     state.activeTabId = activeTabId;
     renderTabs();
     const t = activeTab();
     if (t && t.covered) renderCover(t);
-    else if (cameHome || (!activeTabId && state.page !== 'tenants')) renderPage();
-    else if (!activeTabId) renderTable(); // statuses changed
+    else if (cameHome) renderPage();
+    else if (!activeTabId && state.page === 'tenants') {
+      // Only redraw the table when a tenant's status actually changed (not on every page load or title change).
+      const sig = statusSignature();
+      if (sig !== state.statusSig) renderTable();
+    }
     if (!t || !t.covered) state.coverFor = null;
   });
 
@@ -1380,6 +1403,7 @@
 
         <div class="section"><h3>Updates</h3>
           <p>TenantHop ${esc(a.version)}${a.update ? `. Version ${esc(a.update.version)} is available.` : ''}</p>
+          <p class="muted small" data-last-check>${lastCheckText()}</p>
           <div class="row"><label class="check flat"><input type="checkbox" data-upd ${a.checkUpdates ? 'checked' : ''} /> Check for new versions automatically</label></div>
           <div class="row"><button class="btn small" data-upd-now>Check now</button><button class="btn small" data-changelog>What's new</button></div>
         </div>
@@ -1459,6 +1483,20 @@
     $('[data-export-enc]', el).onclick = exportEncrypted;
     $('[data-export-csv]', el).onclick = exportCSV;
   }
+
+  function lastCheckText() {
+    const c = state.app && state.app.lastUpdateCheck;
+    if (!c) return 'Not checked yet since TenantHop opened.';
+    return c.ok
+      ? `Last checked ${fmtWhen(c.at).replace(/^Today /, 'today at ')}.`
+      : `Couldn't reach GitHub at ${fmtTime(c.at)}. TenantHop will try again in a few minutes.`;
+  }
+  api.on('app:update-check', (c) => {
+    if (!state.app) return;
+    state.app.lastUpdateCheck = c;
+    const el = $('[data-last-check]');
+    if (el) el.textContent = lastCheckText();
+  });
 
   async function checkUpdatesNow() {
     try {

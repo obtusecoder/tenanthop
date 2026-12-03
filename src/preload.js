@@ -62,7 +62,7 @@ const channels = [
   'backups:restore',
 ];
 
-const events = ['tabs:changed', 'app:locked', 'ui:toast', 'ui:palette', 'ui:tenant-action', 'ui:find', 'tabs:found', 'app:update', 'app:update-progress', 'backups:changed'];
+const events = ['tabs:changed', 'app:locked', 'ui:toast', 'ui:palette', 'ui:tenant-action', 'ui:find', 'tabs:found', 'app:update', 'app:update-progress', 'app:update-check', 'backups:changed'];
 
 const api = {};
 for (const ch of channels) api[ch] = call(ch);

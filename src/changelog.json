@@ -1,5 +1,16 @@
 [
   {
+    "version": "1.2.1",
+    "changes": [
+      "Update checks are more reliable: TenantHop checks shortly after opening, retries every few minutes if GitHub can't be reached, checks again when you come back to the window, and never uses an old saved answer.",
+      "Settings shows when TenantHop last checked for updates.",
+      "Activity, Backups and Settings use the full width of the window.",
+      "Fixed: menus and pages no longer reset while a tenant page loads in the background.",
+      "Fixed: saving a tenant straight after typing its domain now keeps the looked-up tenant ID.",
+      "Fixed: Last opened updates straight away when a tenant is opened from the right-click menu or Ctrl+K."
+    ]
+  },
+  {
     "version": "1.2.0",
     "changes": [
       "New design: a table of all your tenants with a details panel, quieter light and dark themes, and each tenant gets its own colour and initials.",

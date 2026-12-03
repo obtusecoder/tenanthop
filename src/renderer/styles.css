@@ -934,7 +934,10 @@ dd.one {
 
 .doc {
   padding: 22px 26px 40px;
-  max-width: 980px;
+}
+/* Pages use the whole window; only running text is kept to a comfortable line length. */
+.doc p {
+  max-width: 90ch;
 }
 .doc-head {
   display: flex;
@@ -1004,8 +1007,8 @@ dd.one {
 }
 .totals {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-  gap: 0 24px;
+  grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+  gap: 0 32px;
   margin-bottom: 22px;
 }
 .total {
