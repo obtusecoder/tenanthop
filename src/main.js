@@ -36,6 +36,8 @@ const reportPage = require('./report/render');
 const { ReportStore } = require('./report/store');
 const { authority: reportAuthority } = require('./report/oauth');
 const { snapshotOf, diff: reportDiff } = require('./report/changes');
+const mailcheck = require('./mailcheck');
+const { makeDns } = require('./dnsquery');
 
 const CLIPBOARD_CLEAR_MS = 30 * 1000;
 const PASSWORD_FILL_LOADS = 3; // stop re-filling after this many sign-in page loads
@@ -572,6 +574,7 @@ function showTenantMenu(id, x, y) {
   const items = [
     { label: open ? 'Switch to tab' : 'Sign in', click: safely(() => openTenant(id)) },
     { label: 'Open in', submenu: portalLinks(t.domain).map((p) => ({ label: p.label, click: safely(() => openTenantAt(id, p.key)) })) },
+    { label: 'Check mail domains', click: act('mailcheck') },
     reportJobs.has(id)
       ? { label: 'Report running…', enabled: false }
       : { label: 'Run report', click: safely(() => startReport(id)) },
@@ -1068,7 +1071,7 @@ async function runReport(job, tenant) {
       })
     : null;
   reportProgress(job, { state: 'running' });
-  const data = await collect({ graph, exchange }, { exchangeError, onProgress: (p) => reportProgress(job, p) });
+  const data = await collect({ graph, exchange, dns: makeDns() }, { exchangeError, onProgress: (p) => reportProgress(job, p) });
   if (job.cancelled) throw new Error('REPORT_CANCELLED');
   const adminUpn = graphToken.upn || tenant.email;
   // Compare with this tenant's previous report, if there is one.
@@ -1253,6 +1256,53 @@ function closeReportWindows() {
   for (const w of reportWindows) if (!w.isDestroyed()) w.close();
 }
 
+// ---------------------------------------------------------------- mail checks
+
+const MAILCHECK_MAX = 30;
+
+// The domains to check for a tenant: every mail domain from its newest report (with the
+// DKIM values Exchange expects), or just its own domain when it has no report yet.
+function tenantMailDomains(tenantId) {
+  const t = vault.get(tenantId);
+  let latest = null;
+  try {
+    latest = reports.latestSnapshot(tenantId);
+  } catch {
+    /* no reports */
+  }
+  const snap = latest && latest.snap;
+  if (snap && Array.isArray(snap.mailDomains) && snap.mailDomains.length) {
+    const dkim = new Map((snap.dkim || []).map((k) => [String(k.domain).toLowerCase(), k]));
+    return { domains: snap.mailDomains, dkim, from: 'report', reportAt: latest.meta.createdAt, name: t.name };
+  }
+  const own = mailcheck.cleanDomain(t.domain) || mailcheck.cleanDomain(t.email);
+  const domains = own && !/\.onmicrosoft\.com$/.test(own) ? [own] : [];
+  return { domains, dkim: new Map(), from: 'tenant', name: t.name };
+}
+
+async function runMailCheck({ text, tenantId } = {}) {
+  let domains;
+  let dkim = new Map();
+  let source = { from: 'typed' };
+  if (tenantId) {
+    const r = tenantMailDomains(tenantId);
+    domains = r.domains;
+    dkim = r.dkim;
+    source = { from: r.from, reportAt: r.reportAt || null, tenantId, name: r.name };
+  } else {
+    domains = mailcheck.parseDomains(text);
+  }
+  if (!domains.length) throw new Error(tenantId ? 'MAILCHECK_NO_TENANT_DOMAINS' : 'MAILCHECK_NO_DOMAINS');
+  if (domains.length > MAILCHECK_MAX) throw new Error('MAILCHECK_TOO_MANY');
+  const dns = makeDns();
+  const results = [];
+  for (const domain of domains) {
+    const k = dkim.get(domain.toLowerCase());
+    results.push(await mailcheck.checkDomain(domain, dns, { dkim: k ? { enabled: k.enabled, selector1: k.selector1, selector2: k.selector2 } : null }));
+  }
+  return { results, source, checkedAt: Date.now(), fixesText: mailcheck.fixesText(results) };
+}
+
 // ---------------------------------------------------------------- IPC
 
 function handle(channel, fn) {
@@ -1344,6 +1394,10 @@ function registerIpc() {
 
   handle('tabs:open', (tenantId) => openTenant(tenantId));
   handle('reports:run', (tenantId) => startReport(tenantId));
+  handle('mail:check', (arg) => runMailCheck(arg || {}));
+  handle('clip:text', (text) => {
+    clipboard.writeText(String(text || '').slice(0, 50000));
+  });
   handle('reports:runMany', (ids) => startReports(ids));
   handle('reports:pdf', (id) => saveReportPdf(id));
   handle('reports:search', (q) => reports.search(String(q || '').slice(0, 100)));

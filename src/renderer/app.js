@@ -33,6 +33,9 @@
     UPDATE_INSTALL_FAILED: "The update couldn't be installed. You can download it from the Releases page instead.",
     NO_UPDATE: 'There is no update to install.',
     UPDATE_CHECK_FAILED: "Couldn't reach GitHub to check for updates. Check your internet connection and try again.",
+    MAILCHECK_NO_DOMAINS: 'Type at least one domain or email address.',
+    MAILCHECK_NO_TENANT_DOMAINS: 'This tenant has no domain saved. Add one with Edit, or run a report to check all its domains.',
+    MAILCHECK_TOO_MANY: 'Check up to 30 domains at a time.',
     REPORT_TAB_CLOSED: 'The tenant tab was closed before sign-in finished, so the report was stopped.',
     REPORT_SIGNIN_TIMEOUT: 'Signing in for the report took too long. Try again.',
     REPORT_SIGNIN_CANCELLED: 'The report was cancelled.',
@@ -176,6 +179,7 @@
     reports: [], // saved reports, newest first
     reportJobs: {}, // tenantId -> progress of a report being made
     reportQuery: '',
+    mail: { text: '', tenantId: '', result: null, busy: false }, // Mail check page
     query: '',
     tag: '',
     sort: { key: 'name', dir: 1 },
@@ -859,7 +863,7 @@
     return state.tabs.find((t) => t.id === state.activeTabId) || null;
   }
 
-  const PAGE_TITLES = { tenants: 'All tenants', reports: 'Reports', activity: 'Activity', settings: 'Settings', bin: 'Recycle bin' };
+  const PAGE_TITLES = { tenants: 'All tenants', reports: 'Reports', mail: 'Mail check', activity: 'Activity', settings: 'Settings', bin: 'Recycle bin' };
 
   function renderTabs() {
     const strip = $('#tabstrip');
@@ -1233,6 +1237,7 @@
     if (state.page !== 'tenants') el.innerHTML = '';
     if (state.page === 'activity') return renderActivity(el);
     if (state.page === 'reports') return renderReports(el);
+    if (state.page === 'mail') return renderMailCheck(el);
     if (state.page === 'settings') return renderSettings(el);
     if (state.page === 'bin') return renderBin(el);
     if (!$('.tenants', el)) el.innerHTML = '';
@@ -1606,6 +1611,140 @@
     }
   }
 
+  // ---- mail check
+  function checkTenantMail(id) {
+    state.mail.tenantId = id;
+    goPage('mail');
+    runMailCheck({ tenantId: id });
+  }
+
+  async function runMailCheck(arg) {
+    if (state.mail.busy) return;
+    state.mail.busy = true;
+    drawMailResults();
+    try {
+      state.mail.result = await call('mail:check', arg);
+    } catch (ex) {
+      showError(ex);
+    } finally {
+      state.mail.busy = false;
+      drawMailResults();
+    }
+  }
+
+  function renderMailCheck(el) {
+    const tenants = [...state.tenants].sort((a, b) => a.name.localeCompare(b.name));
+    el.innerHTML = `
+      <div class="doc">
+        <div class="doc-head"><div class="dt"><h2>Mail check</h2>
+          <p class="muted">Checks a domain's mail records in public DNS: MX, SPF (including the 10-lookup limit), DMARC and the Microsoft 365 DKIM records. Anything wrong comes with the exact record to add or change at the DNS host. Nothing is changed, and no sign-in is needed.</p></div></div>
+        <div class="mc-form">
+          <form id="mc-type" class="row" novalidate>
+            <input id="mc-input" placeholder="contoso.com, fabrikam.co.uk, or an email address" value="${esc(state.mail.text)}" autocomplete="off" spellcheck="false" />
+            <button class="btn primary">Check</button>
+          </form>
+          <form id="mc-tenant" class="row" novalidate>
+            <span class="muted">or every domain of</span>
+            <select id="mc-tenant-pick" class="autow">${tenants.map((t) => `<option value="${esc(t.id)}" ${t.id === state.mail.tenantId ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select>
+            <button class="btn" ${tenants.length ? '' : 'disabled'}>Check tenant</button>
+          </form>
+          <p class="hint">A tenant's domains come from its newest report, which also gives the exact DKIM values Microsoft 365 expects. Without a report, only the domain saved with the tenant is checked.</p>
+        </div>
+        <div id="mc-results"></div>
+      </div>`;
+    const input = $('#mc-input', el);
+    input.oninput = () => (state.mail.text = input.value);
+    $('#mc-type', el).onsubmit = (e) => {
+      e.preventDefault();
+      runMailCheck({ text: input.value });
+    };
+    $('#mc-tenant', el).onsubmit = (e) => {
+      e.preventDefault();
+      const id = $('#mc-tenant-pick', el).value;
+      if (!id) return;
+      state.mail.tenantId = id;
+      runMailCheck({ tenantId: id });
+    };
+    drawMailResults();
+    if (!state.mail.result) input.focus();
+  }
+
+  const MC_STATUS = { OK: ['OK', 'ok'], WARN: ['Worth tidying', 'warn'], FIX: ['Needs fixing', 'bad'], ERROR: ["Couldn't check", 'warn'] };
+
+  function mailCard(m) {
+    const [label, kind] = MC_STATUS[m.status] || [m.status, ''];
+    const head = `<div class="mc-head"><b>${esc(m.domain)}</b><span class="pill ${kind}">${label}</span></div>`;
+    if (m.status === 'ERROR') return `<div class="mc">${head}<p class="error">${esc(m.error)}</p></div>`;
+    const host = (h) => (h === '@' ? m.domain : `${h}.${m.domain}`);
+    const spf = m.spf || {};
+    const dm = m.dmarc || {};
+    const dk = m.dkim || {};
+    const missing = '<span class="bad-text">Missing</span>';
+    const dkimRow = (sel) => {
+      const want = dk.expected && dk.expected[sel];
+      if (!dk[sel]) return missing;
+      if (want && dk[sel] !== want) return `<span class="bad-text">Wrong:</span> <code>${esc(dk[sel])}</code>`;
+      return `<code>${esc(dk[sel])}</code>`;
+    };
+    const rows = [
+      ['MX', m.mx.hosts.length ? `${esc(m.mx.hosts.join(', '))}${m.mx.microsoft ? ' <span class="muted">(Microsoft 365)</span>' : ''}` : '<span class="muted">None</span>'],
+      ['SPF', spf.record ? `<code class="wrap">${esc(spf.record)}</code><span class="muted small block">${spf.lookups > 10 ? `${spf.lookups} DNS lookups, over the limit of 10` : `${spf.lookups} of the 10 DNS lookups allowed`}${spf.breakdown && spf.breakdown.length ? `: ${esc(spf.breakdown.map((b) => `${b.term} ${b.lookups}`).join(', '))}` : ''}</span>` : missing],
+      ['DMARC', dm.record ? `<code class="wrap">${esc(dm.record)}</code>` : missing],
+      ['DKIM selector1', dkimRow('selector1')],
+      ['DKIM selector2', dkimRow('selector2')],
+    ];
+    if (dk.enabled != null) rows.push(['DKIM signing', dk.enabled ? 'On in Microsoft 365' : '<span class="bad-text">Off in Microsoft 365</span>']);
+    const issues = m.issues.length
+      ? `<ul class="mc-issues">${m.issues.map((i) => `<li class="${i.level}">${esc(i.text)}</li>`).join('')}</ul>`
+      : '<p class="muted">SPF, DKIM and DMARC are all in place.</p>';
+    const fixes = m.fixes.length
+      ? `<div class="mc-fixes"><div class="mc-sub">Records to give the DNS host</div>${m.fixes
+          .map(
+            (f) => `<div class="mc-fix"><span class="pill ${f.action === 'REVIEW' ? 'warn' : 'bad'}">${f.action}</span>
+              <div class="mc-fix-body"><div class="mc-fix-where"><b>${esc(f.type)}</b> <code>${esc(host(f.host))}</code></div>
+              <div class="mc-fix-value"><code class="wrap">${esc(f.value)}</code><button class="btn small" data-copy-text="${esc(f.value)}">Copy</button></div>
+              ${f.why ? `<p class="muted small">${esc(f.why)}</p>` : ''}</div></div>`
+          )
+          .join('')}</div>`
+      : '';
+    return `<div class="mc">${head}<dl class="mc-facts">${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>${issues}${fixes}</div>`;
+  }
+
+  function drawMailResults() {
+    const box = $('#mc-results');
+    if (!box) return;
+    $$('#mc-type button, #mc-tenant button').forEach((b) => (b.disabled = state.mail.busy));
+    if (state.mail.busy) {
+      box.innerHTML = '<p class="muted"><span class="spinner"></span> Checking DNS…</p>';
+      return;
+    }
+    const r = state.mail.result;
+    if (!r) {
+      box.innerHTML = '';
+      return;
+    }
+    const n = r.results.length;
+    const counts = ['FIX', 'WARN', 'OK', 'ERROR'].map((k) => [k, r.results.filter((x) => x.status === k).length]).filter(([, c]) => c);
+    const src = r.source.from === 'report' ? ` from ${esc(r.source.name)}'s report of ${esc(fmtWhen(r.source.reportAt))}` : r.source.from === 'tenant' ? ` (${esc(r.source.name)}; run a report to check all its domains)` : '';
+    box.innerHTML = `
+      <div class="mc-summary"><span>Checked ${n} domain${n === 1 ? '' : 's'} at ${esc(fmtTime(r.checkedAt))}${src}: ${counts.map(([k, c]) => `${c} ${{ FIX: 'need fixing', WARN: 'worth tidying', OK: 'OK', ERROR: "couldn't be checked" }[k]}`).join(', ')}.</span>
+        ${r.fixesText ? '<button class="btn" data-copy-all>Copy all fixes</button>' : ''}</div>
+      ${r.results.map(mailCard).join('')}`;
+    $$('[data-copy-text]', box).forEach(
+      (b) =>
+        (b.onclick = () =>
+          call('clip:text', b.dataset.copyText)
+            .then(() => toast('Copied.'))
+            .catch(showError))
+    );
+    const all = $('[data-copy-all]', box);
+    if (all)
+      all.onclick = () =>
+        call('clip:text', r.fixesText)
+          .then(() => toast('All fixes copied, ready to paste into an email or ticket.'))
+          .catch(showError);
+  }
+
   // Which parts a report is missing. Clicking opens the report at its explanation.
   function missingCell(r) {
     const s = r.summary || {};
@@ -1803,7 +1942,7 @@
         ${sec(
           'Privacy',
           'Everything stays on this computer.',
-          `<p class="muted">TenantHop only connects to Microsoft's sign-in and admin pages, Microsoft Graph and Exchange Online when you run a report, Microsoft's public tenant lookup when you use Look up, and, if update checks are on, GitHub's public release list.</p>
+          `<p class="muted">TenantHop only connects to Microsoft's sign-in and admin pages, Microsoft Graph and Exchange Online when you run a report, public DNS for mail checks, Microsoft's public tenant lookup when you use Look up, and, if update checks are on, GitHub's public release list.</p>
            <p class="mono small">Data folder: ${esc(a.dataDir)}</p>`
         )}
       </div>`;
@@ -2009,6 +2148,7 @@
       { label: 'Add tenant', keys: 'Ctrl+N', run: () => editTenant(null) },
       { label: 'All tenants', run: () => goPage('tenants') },
       { label: 'Reports', run: () => goPage('reports') },
+      { label: 'Mail check', run: () => goPage('mail') },
       { label: 'Activity', run: () => goPage('activity') },
       { label: 'Backups', run: () => goPage('settings') },
       { label: 'Settings', run: () => goPage('settings') },
@@ -2240,6 +2380,7 @@
     if (action === 'favourite') toggleFavourite(id);
     if (action === 'edit') editTenant(id);
     if (action === 'delete') deleteTenant(id);
+    if (action === 'mailcheck') checkTenantMail(id);
   });
   api.on('backups:changed', () => {
     if (state.page === 'settings' && !state.activeTabId) renderBackupList();

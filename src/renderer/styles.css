@@ -1382,3 +1382,147 @@ dd.one {
 .doc table.list col.c-act4 {
   width: 290px;
 }
+
+/* ---- Mail check page */
+.mc-form {
+  margin: 0 0 22px;
+  max-width: 900px;
+}
+.mc-form .row {
+  gap: 8px;
+  margin-bottom: 8px;
+  align-items: center;
+}
+.mc-form #mc-input {
+  flex: 1;
+  max-width: 520px;
+}
+.mc-summary {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin: 0 0 14px;
+  color: var(--muted);
+}
+.mc-summary span {
+  margin-right: auto;
+}
+.mc {
+  border: 1px solid var(--line);
+  background: var(--surface);
+  border-radius: 4px;
+  padding: 14px 16px;
+  margin: 0 0 12px;
+}
+.mc-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+.mc-head b {
+  font-weight: 500;
+  font-size: 14px;
+}
+.pill {
+  font-size: 11.5px;
+  padding: 1px 7px;
+  border-radius: 3px;
+  background: var(--raised);
+  color: var(--muted);
+  white-space: nowrap;
+}
+.pill.ok {
+  color: var(--ok, var(--text));
+}
+.pill.warn {
+  color: var(--wait);
+}
+.pill.bad {
+  color: var(--danger);
+}
+.mc-facts {
+  display: grid;
+  grid-template-columns: 130px minmax(0, 1fr);
+  gap: 6px 16px;
+  margin: 0 0 10px;
+}
+.mc-facts dt {
+  color: var(--muted);
+}
+.mc-facts dd {
+  margin: 0;
+  min-width: 0;
+}
+code {
+  font-family: Consolas, 'Roboto Mono', monospace;
+  font-size: 12px;
+}
+code.wrap {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.block {
+  display: block;
+}
+.bad-text {
+  color: var(--danger);
+}
+.mc-issues {
+  margin: 8px 0 0;
+  padding: 0 0 0 18px;
+}
+.mc-issues li {
+  padding: 2px 0;
+}
+.mc-issues li.fix::marker {
+  color: var(--danger);
+}
+.mc-issues li.warn::marker {
+  color: var(--wait);
+}
+.mc-fixes {
+  margin-top: 12px;
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+}
+.mc-sub {
+  color: var(--muted);
+  font-size: 12px;
+  margin-bottom: 6px;
+}
+.mc-fix {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  padding: 8px 0;
+}
+.mc-fix + .mc-fix {
+  border-top: 1px dashed var(--line);
+}
+.mc-fix .pill {
+  margin-top: 2px;
+  min-width: 62px;
+  text-align: center;
+}
+.mc-fix-body {
+  flex: 1;
+  min-width: 0;
+}
+.mc-fix-value {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  margin: 4px 0;
+}
+.mc-fix-value code {
+  flex: 1;
+  background: var(--base);
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  padding: 5px 8px;
+  user-select: all;
+}
+.mc-fix p {
+  margin: 2px 0 0;
+}

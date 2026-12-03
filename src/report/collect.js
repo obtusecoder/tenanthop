@@ -5,6 +5,7 @@
 
 const { mapLimit } = require('./api');
 const { skuName, isFreeSku } = require('./skus');
+const { checkDomain } = require('../mailcheck');
 
 const MAX_MAILBOX_STATS = 2000;
 const MAX_GROUP_COUNTS = 600;
@@ -121,7 +122,7 @@ function friendlyError(e) {
  * @param {{graph, exchange}} clients  exchange may be null (no Exchange sign-in)
  * @param {{onProgress?, now?, exchangeError?}} opts
  */
-async function collect({ graph, exchange }, { onProgress = () => {}, now = Date.now(), exchangeError = null } = {}) {
+async function collect({ graph, exchange, dns = null }, { onProgress = () => {}, now = Date.now(), exchangeError = null } = {}) {
   const data = {
     generatedAt: now,
     org: null,
@@ -142,6 +143,7 @@ async function collect({ graph, exchange }, { onProgress = () => {}, now = Date.
     inboundConnectors: [],
     outboundConnectors: [],
     dkim: [],
+    mailChecks: [], // SPF / DMARC / DKIM / MX per mail domain, from public DNS
     mailSettings: null,
     recentMail: [],
     notes: {}, // section -> why it is missing or partial
@@ -560,8 +562,10 @@ async function collect({ graph, exchange }, { onProgress = () => {}, now = Date.
     });
 
     step('dkim', 'DKIM signing', async () => {
-      const list = await exchange.run('Get-DkimSigningConfig', {}, 'Domain,Enabled,Status');
-      data.dkim = list.map((d) => ({ domain: d.Domain || '', on: !!d.Enabled, status: d.Status || '' })).sort((a, b) => a.domain.localeCompare(b.domain));
+      const list = await exchange.run('Get-DkimSigningConfig', {}, 'Domain,Enabled,Status,Selector1CNAME,Selector2CNAME');
+      data.dkim = list
+        .map((d) => ({ domain: d.Domain || '', on: !!d.Enabled, status: d.Status || '', selector1: d.Selector1CNAME || '', selector2: d.Selector2CNAME || '' }))
+        .sort((a, b) => a.domain.localeCompare(b.domain));
     });
 
     step('mailSettings', 'Exchange settings', async () => {
@@ -591,6 +595,18 @@ async function collect({ graph, exchange }, { onProgress = () => {}, now = Date.
     });
   } else {
     note('exchange', exchangeError || 'Exchange Online could not be reached, so mailboxes and mail settings are not included.', 'exchange');
+  }
+
+  // Public DNS for every domain the tenant sends mail from (works without Exchange too).
+  if (dns) {
+    step('mailChecks', 'Mail domain checks', async () => {
+      const domains = data.domains.filter((x) => x.verified && x.services.includes('Email') && !x.isInitial).map((x) => x.name);
+      const dkimBy = new Map(data.dkim.map((k) => [k.domain.toLowerCase(), k]));
+      data.mailChecks = await mapLimit(domains, 4, (domain) => {
+        const k = dkimBy.get(domain.toLowerCase());
+        return checkDomain(domain, dns, { dkim: k ? { enabled: k.on, selector1: k.selector1, selector2: k.selector2 } : null });
+      });
+    });
   }
 
   // ---------------------------------------------------------- run
@@ -647,9 +663,20 @@ function findings(d, now = Date.now()) {
   if (d.mailSettings && d.mailSettings.smtpAuthOff === false) add('info', 'SMTP AUTH is allowed for the whole organisation. Turn it off unless a printer or app needs it.', 'mail');
   if (d.mailSettings && d.mailSettings.auditOn === false) add('warn', 'Mailbox auditing is turned off.', 'mail');
 
-  const mailDomains = new Set(d.domains.filter((x) => x.verified && x.services.includes('Email') && !x.isInitial).map((x) => x.name.toLowerCase()));
-  const dkimOff = d.dkim.filter((x) => !x.on && mailDomains.has(x.domain.toLowerCase()));
-  if (dkimOff.length) add('warn', `DKIM signing is off for ${dkimOff.map((x) => x.domain).join(', ')}.`, 'mail');
+  if (d.mailChecks && d.mailChecks.length) {
+    // The DNS checks cover DKIM too (and more), so they replace the plain "DKIM is off" line.
+    const fixes = d.mailChecks.filter((m) => m.status === 'FIX');
+    for (const m of fixes) {
+      const first = m.issues.filter((i) => i.level === 'fix').map((i) => i.text.replace(/\.$/, ''));
+      add('bad', `${m.domain}: ${first.slice(0, 2).join('; ')}${first.length > 2 ? ` (+${first.length - 2} more)` : ''}. Fix records are in Mail settings.`, 'mail');
+    }
+    const errs = d.mailChecks.filter((m) => m.status === 'ERROR');
+    if (errs.length) add('info', `Mail checks couldn't look up DNS for ${errs.map((m) => m.domain).join(', ')}.`, 'mail');
+  } else {
+    const mailDomains = new Set(d.domains.filter((x) => x.verified && x.services.includes('Email') && !x.isInitial).map((x) => x.name.toLowerCase()));
+    const dkimOff = d.dkim.filter((x) => !x.on && mailDomains.has(x.domain.toLowerCase()));
+    if (dkimOff.length) add('warn', `DKIM signing is off for ${dkimOff.map((x) => x.domain).join(', ')}.`, 'mail');
+  }
 
   if (d.users.some((u) => u.lastSignIn !== undefined)) {
     const stale = d.users.filter((u) => u.enabled && !u.guest && u.licences.length && u.lastSignIn !== undefined && (!u.lastSignIn || now - u.lastSignIn > STALE_DAYS * DAY));

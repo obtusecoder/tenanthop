@@ -75,12 +75,13 @@ const PART_NAMES = {
   mailflow: 'Mail flow rules and connectors',
   dkim: 'DKIM signing',
   mailSettings: 'Exchange settings',
+  mailChecks: 'Mail domain checks',
   recentMail: 'Recent mail',
 };
 const TAB_OF = {
   org: 'overview', security: 'overview', ca: 'overview', secureScore: 'overview', licences: 'licences', renewals: 'licences', users: 'users', signins: 'users', roles: 'admins', mfa: 'admins',
   groups: 'groups', devices: 'devices', intune: 'devices', mobile: 'devices', exchange: 'mailboxes', mailboxes: 'mailboxes', mailboxSizes: 'mailboxes',
-  protocols: 'mailboxes', permissions: 'mailboxes', contacts: 'contacts', mailflow: 'mail', dkim: 'mail', mailSettings: 'mail', recentMail: 'recent',
+  protocols: 'mailboxes', permissions: 'mailboxes', contacts: 'contacts', mailflow: 'mail', mailChecks: 'mail', dkim: 'mail', mailSettings: 'mail', recentMail: 'recent',
 };
 const P1 = 'Microsoft Entra ID P1, which comes with Microsoft 365 Business Premium, E3 and E5';
 
@@ -510,11 +511,61 @@ function devices(d, now) {
     }`;
 }
 
+// One domain's DNS check: what was found, what's wrong, and the records to add or change.
+function mailCheckCard(m) {
+  const STATUS = { OK: ['OK', 'good'], WARN: ['Worth tidying', 'warn'], FIX: ['Needs fixing', 'bad'], ERROR: ["Couldn't check", 'warn'] };
+  const [label, kind] = STATUS[m.status] || [m.status, ''];
+  const host = (h) => (h === '@' ? m.domain : `${h}.${m.domain}`);
+  if (m.status === 'ERROR') return `<div class="mc"><h3>${esc(m.domain)} ${tag(label, kind)}</h3><p class="note">${esc(m.error)}</p></div>`;
+  const spf = m.spf || {};
+  const dm = m.dmarc || {};
+  const dk = m.dkim || {};
+  const dkimText = (sel) => {
+    const have = dk[sel];
+    const want = dk.expected && dk.expected[sel];
+    if (!have) return '<span class="bad-t">Missing</span>';
+    if (want && have !== want) return `<span class="bad-t">Wrong:</span> <span class="mono">${esc(have)}</span>`;
+    return `<span class="mono">${esc(have)}</span>`;
+  };
+  const rows = [
+    ['MX', m.mx.hosts.length ? `${esc(m.mx.hosts.join(', '))}${m.mx.microsoft ? ' <span class="dim">(Microsoft 365)</span>' : ''}` : '<span class="dim">None</span>'],
+    ['SPF', spf.record ? `<span class="mono pre">${esc(spf.record)}</span><span class="sub">${spf.lookups > 10 ? `${spf.lookups} DNS lookups, over the limit of 10` : `${spf.lookups} of the 10 DNS lookups allowed`}${spf.breakdown && spf.breakdown.length ? `: ${esc(spf.breakdown.map((b) => `${b.term} ${b.lookups}`).join(', '))}` : ''}</span>` : '<span class="bad-t">Missing</span>'],
+    ['DMARC', dm.record ? `<span class="mono pre">${esc(dm.record)}</span>` : '<span class="bad-t">Missing</span>'],
+    ['DKIM selector1', dkimText('selector1')],
+    ['DKIM selector2', dkimText('selector2')],
+  ];
+  if (dk.enabled != null) rows.push(['DKIM signing', dk.enabled ? 'On in Microsoft 365' : '<span class="bad-t">Off in Microsoft 365</span>']);
+  const issues = m.issues.length
+    ? `<ul class="checks">${m.issues.map((i) => `<li class="${i.level === 'fix' ? 'bad' : 'warn'}">${esc(i.text)}</li>`).join('')}</ul>`
+    : '<p class="empty">SPF, DKIM and DMARC are all in place.</p>';
+  const fixes = m.fixes.length
+    ? `<h4>Records to give the DNS host</h4>${table(
+        `fix-${m.domain.replace(/[^a-z0-9]/gi, '-')}`,
+        [{ label: 'Do' }, { label: 'Type' }, { label: 'Name' }, { label: 'Value', wide: true }],
+        m.fixes.map((f) => [
+          cell(tag(f.action, f.action === 'REVIEW' ? 'warn' : 'bad'), f.action),
+          text(f.type),
+          cell(`<span class="mono">${esc(host(f.host))}</span>`, f.host),
+          cell(`<span class="mono pre sel">${esc(f.value)}</span>${f.why ? `<span class="sub">${esc(f.why)}</span>` : ''}`, f.value),
+        ]),
+        { filter: false }
+      )}`
+    : '';
+  return `<div class="mc"><h3>${esc(m.domain)} ${tag(label, kind)}</h3>${facts(rows)}${issues}${fixes}</div>`;
+}
+
+function mailChecks(d) {
+  if (!d.mailChecks || !d.mailChecks.length) return note(d, 'mailChecks');
+  return `<section id="mailchecks"><h2>Mail domain checks <span class="dim">${d.mailChecks.length}</span></h2>
+    <p class="lead small">From public DNS when the report was made: MX, SPF (with the 10-lookup limit), DMARC and the two Microsoft 365 DKIM records${d.dkim.length ? ', compared with the DKIM values Exchange expects' : ''}.</p>
+    ${note(d, 'mailChecks')}${d.mailChecks.map(mailCheckCard).join('')}</section>`;
+}
+
 function mail(d) {
-  if (d.notes.exchange) return note(d, 'exchange');
+  if (d.notes.exchange) return mailChecks(d) + note(d, 'exchange');
   const s = d.mailSettings || {};
   const onOff = (v, good) => (v == null ? '' : v === good ? (v ? 'On' : 'Off') : tag(v ? 'On' : 'Off', 'warn'));
-  return `${note(d, 'mailSettings', 'mailflow', 'dkim')}
+  return `${mailChecks(d)}${note(d, 'mailSettings', 'mailflow', 'dkim')}
     <section><h2>Settings</h2>${facts([
       ['Modern authentication', onOff(s.modernAuth, true)],
       ['SMTP AUTH (organisation)', s.smtpAuthOff == null ? '' : s.smtpAuthOff ? 'Off' : tag('Allowed', 'warn')],
@@ -610,6 +661,13 @@ th.wide{min-width:200px}
 .warn-t{color:var(--warn)}.nw{white-space:nowrap}
 .lead.small{font-size:12px;margin-top:8px}
 .pre{white-space:pre-line}
+.mc{border:1px solid var(--line);background:var(--panel);padding:12px 16px 14px;margin:0 0 14px}
+.mc h3{margin:0 0 8px;color:var(--text);font-size:14px}
+.mc h4{font-size:12px;font-weight:500;color:var(--mute);margin:14px 0 6px}
+.mc .checks{margin:10px 0 0}
+.mc .tw{background:var(--bg)}
+.bad-t{color:var(--bad)}
+.sel{user-select:all}
 .rating{font-weight:500;display:block}
 .steps{margin-top:4px}.steps summary{cursor:pointer;color:var(--mute);font-size:12px}
 .steps .pre{margin:6px 0 2px;padding:8px 10px;background:var(--bg);border:1px solid var(--line);color:var(--text);font-size:12px;max-width:80ch}

@@ -36,7 +36,7 @@ You can switch between these at any time in **Settings → Security**.
 
 | Part of the window | What it's for |
 |---|---|
-| **Top bar** | **Tenants**, **Reports**, **Activity** and **Settings** pages, the **Search or jump to** box (`Ctrl+K`), the theme button, and the lock button if you use an app password. Drag it to move the window. |
+| **Top bar** | **Tenants**, **Reports**, **Mail check**, **Activity** and **Settings** pages, the **Search or jump to** box (`Ctrl+K`), the theme button, and the lock button if you use an app password. Drag it to move the window. |
 | **Tab row** | The first tab shows the page you picked in the top bar (usually **All tenants**). Each tenant you open gets its own tab after it, with that tenant's colour. |
 | **Tenant table** | Every saved tenant: domain, admin account, tags, when you last opened it, and whether it's open now. |
 | **Details panel** (right) | Everything about the selected tenant, with buttons to sign in, open a specific admin centre, copy the email or password, edit or delete. |
@@ -172,7 +172,27 @@ Good to know:
 
 ---
 
-## 8. Activity
+## 8. Mail check
+
+**Mail check** (top bar) checks a domain's mail records in public DNS, the same checks as the Test-MailAuth script:
+
+- **MX:** where mail is delivered, and whether that's Microsoft 365.
+- **SPF:** that there's exactly one record, that it includes Microsoft 365 when mail goes to Microsoft 365, how it ends (`-all`, `~all`), and how many of the **10 DNS lookups** it uses, with a breakdown per include. Going over 10 makes SPF fail.
+- **DMARC:** that there's one record, its policy, and whether it has a reporting address.
+- **DKIM:** the two Microsoft 365 records (`selector1._domainkey` and `selector2._domainkey`).
+
+Each domain is marked **OK**, **Worth tidying**, **Needs fixing** or **Couldn't check**. Anything wrong comes with **records to give the DNS host**: what to **ADD**, **REPLACE** or **REVIEW**, the record type, the full name and the value, each with a **Copy** button. **Copy all fixes** copies everything as text for an email or ticket.
+
+- Type one or more domains (or email addresses) and click **Check**, or pick a tenant and click **Check tenant**. Right-clicking a tenant and choosing **Check mail domains** does the same.
+- A tenant's domains come from its newest report, which also tells TenantHop the exact DKIM values Microsoft 365 expects and whether DKIM signing is on. Without a report, only the tenant's saved domain is checked, and DKIM values to add point you to the Defender portal.
+- **Couldn't check** means the DNS lookups failed. TenantHop never reports a missing record when it simply couldn't look it up, so don't act on that result; check the internet connection and try again. Lookups go to Cloudflare and Google's public DNS first, then the computer's own DNS if those are blocked.
+- Nothing is changed, and no sign-in is needed.
+
+Every **report** also runs these checks for all of the tenant's mail domains (Mail settings tab), and any domain that needs fixing appears in **Things to check**.
+
+---
+
+## 9. Activity
 
 The **Activity** page shows which tenants you opened and for how long: time runs from opening a tenant until its last tab closes.
 
@@ -185,7 +205,7 @@ The history is kept for a year, encrypted with your logins, and never sent anywh
 
 ---
 
-## 9. Delete and restore
+## 10. Delete and restore
 
 - Select a tenant and click **Delete** in the details panel, or right-click it and choose **Delete**. The status bar offers **Undo** for a few seconds.
 - Deleted tenants go to the **Recycle bin** (the link next to **Add tenant**) for **30 days**, then they are removed for good.
@@ -193,7 +213,7 @@ The history is kept for a year, encrypted with your logins, and never sent anywh
 
 ---
 
-## 10. Backups
+## 11. Backups
 
 TenantHop backs itself up automatically:
 
@@ -215,7 +235,7 @@ Backups are encrypted exactly like your live data, which means **they can only b
 
 ---
 
-## 11. Import and export
+## 12. Import and export
 
 In **Settings → Import and export**:
 
@@ -225,7 +245,7 @@ In **Settings → Import and export**:
 
 ---
 
-## 12. Moving to a new computer
+## 13. Moving to a new computer
 
 1. On the old computer: **Settings → Export (encrypted)**, choose a password, save the file somewhere safe (USB stick, OneDrive).
 2. Install TenantHop on the new computer and set it up.
@@ -235,7 +255,7 @@ The activity history isn't included in exports.
 
 ---
 
-## 13. Updates
+## 14. Updates
 
 TenantHop checks GitHub for a new version when it starts and twice a day. When there is one, the status bar says so with an **Update now** button. Click it: a progress bar shows the download, then TenantHop closes, installs the update and reopens, showing what's changed. The download is checked against the fingerprint GitHub publishes for it before anything is installed. Open tenant tabs close (their sign-ins are cleared); your tenants and settings are kept. On Linux with the `.deb`, the button says **Download** instead and opens the release page, because installing a `.deb` needs `sudo`.
 
@@ -243,13 +263,13 @@ TenantHop checks GitHub for a new version when it starts and twice a day. When t
 
 ---
 
-## 14. Look and feel
+## 15. Look and feel
 
 Click the theme button in the top bar to switch between **Match system**, **Light** and **Dark**, or choose in **Settings → Appearance**.
 
 ---
 
-## 15. Keyboard shortcuts
+## 16. Keyboard shortcuts
 
 | Keys | Action |
 |---|---|
@@ -269,7 +289,7 @@ Click the theme button in the top bar to switch between **Match system**, **Ligh
 
 ---
 
-## 16. Where your data is kept
+## 17. Where your data is kept
 
 | | Windows | Linux |
 |---|---|---|
@@ -277,11 +297,11 @@ Click the theme button in the top bar to switch between **Match system**, **Ligh
 | Reports | `reports` in the data folder (encrypted) | `reports` in the data folder (encrypted) |
 | Backups | `TenantHop Backups` beside the app | `TenantHop Backups` beside the AppImage, or `~/.config/TenantHop/Backups` for the .deb |
 
-TenantHop only connects to Microsoft's sign-in and admin pages, Microsoft Graph and Exchange Online when you run a report, Microsoft's public tenant lookup when you use **Look up**, and the public list of TenantHop releases on GitHub for update checks. There are no accounts, no tracking and no cloud storage. Uninstalling TenantHop leaves your saved logins in place, so reinstalling picks them back up. To remove everything, delete the data folder and the backups folder.
+TenantHop only connects to Microsoft's sign-in and admin pages, Microsoft Graph and Exchange Online when you run a report, public DNS (Cloudflare, Google or your own) for mail checks, Microsoft's public tenant lookup when you use **Look up**, and the public list of TenantHop releases on GitHub for update checks. There are no accounts, no tracking and no cloud storage. Uninstalling TenantHop leaves your saved logins in place, so reinstalling picks them back up. To remove everything, delete the data folder and the backups folder.
 
 ---
 
-## 17. Troubleshooting
+## 18. Troubleshooting
 
 **The email or password isn't filled in.**
 Some tenants sign in through their own system (ADFS, Okta and similar) instead of Microsoft's page. For safety, TenantHop only ever types credentials into Microsoft's own sign-in page. Use the copy password button on the toolbar and paste it in.
@@ -296,7 +316,7 @@ TenantHop forgets the credentials for a tab as soon as you are signed in. Click 
 Check your internet connection and try again. The lookup is only a convenience; the tenant works the same without a tenant ID.
 
 **"Can't open your saved logins" when TenantHop starts.**
-The data folder was copied from another computer or user account, or your Windows profile was rebuilt. Restore an encrypted export (see section 12). Backups won't help here, because they are tied to the old account in the same way.
+The data folder was copied from another computer or user account, or your Windows profile was rebuilt. Restore an encrypted export (see section 13). Backups won't help here, because they are tied to the old account in the same way.
 
 **Linux: the AppImage won't start on Ubuntu 24.04 or newer.**
 Ubuntu blocks the browser sandbox AppImages rely on. Install the `.deb` instead.

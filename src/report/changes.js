@@ -17,6 +17,8 @@ function snapshotOf(d) {
     contacts: exchange ? d.contacts.map((c) => ({ name: c.name, address: c.address })) : null,
     groups: d.notes.groups ? null : d.groups.map((g) => g.name),
     devices: d.notes.devices ? null : d.devices.map((x) => x.name),
+    mailDomains: d.domains.filter((x) => x.verified && x.services.includes('Email') && !x.isInitial).map((x) => x.name),
+    dkim: d.dkim.map((k) => ({ domain: k.domain, enabled: k.on, selector1: k.selector1 || '', selector2: k.selector2 || '' })),
   };
 }
 

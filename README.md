@@ -69,6 +69,8 @@ src/
   idle.js        Decides which unused tenant tabs to close
   updates.js     Checks GitHub for a newer release
   lookup.js      Finds a tenant ID from a domain (Microsoft's public sign-in information)
+  mailcheck.js   Mail checks from DNS: MX, SPF (10-lookup limit), DMARC, Microsoft 365 DKIM, fix records
+  dnsquery.js    DNS lookups: public resolvers first, then the system's; failures kept apart from "missing"
   report/        Tenant reports
     oauth.js     Sign-in requests for Microsoft's own Graph and Exchange PowerShell apps
     signin.js    Runs that sign-in inside the tenant's tab session (hidden unless you're needed)
@@ -139,6 +141,13 @@ This is what fixes the "browser gets confused about which tenant" problem.
 - Reports run through a queue, one at a time, because each may need you for sign-in or MFA.
 - **Save as PDF** loads the report in a hidden window and uses Chromium's `printToPDF` with the page's print styles (every tab, light colours).
 
+### Mail check (`mailcheck.js`, `dnsquery.js`)
+
+- Ported from the Test-MailAuth PowerShell checks, using Node's DNS resolver instead of `Resolve-DnsName`, so it works on Linux too.
+- Queries 1.1.1.1 and 8.8.8.8 first; after one failure it uses the system's DNS. `ENOTFOUND`/`ENODATA` mean "missing"; anything else is a failed lookup and the domain is marked ERROR with no fixes.
+- SPF lookups are counted recursively through `include:` and `redirect=` (`a`, `mx`, `ptr`, `exists` count one each).
+- In reports, the DKIM values come from `Get-DkimSigningConfig` (`Selector1CNAME`/`Selector2CNAME`). The report's summary keeps the mail domains and DKIM values, so the Mail check page can use them later without signing in.
+
 ### 5. Backups (`backups.js`)
 
 - A backup is made after first setup, then weekly (checked on start and hourly), keeping the 6 newest.
@@ -154,4 +163,4 @@ This is what fixes the "browser gets confused about which tenant" problem.
 
 ### Privacy
 
-No telemetry, no accounts, no servers. The only network traffic is the Microsoft pages you open, Microsoft Graph and Exchange Online when you run a report, Microsoft's public tenant lookup when you click **Look up**, and the update check (a read of the public release list; it can be turned off in Settings). You can export or permanently delete everything at any time.
+No telemetry, no accounts, no servers. The only network traffic is the Microsoft pages you open, Microsoft Graph and Exchange Online when you run a report, DNS lookups for Mail check and reports, Microsoft's public tenant lookup when you click **Look up**, and the update check (a read of the public release list; it can be turned off in Settings). You can export or permanently delete everything at any time.

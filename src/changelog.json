@@ -1,5 +1,14 @@
 [
   {
+    "version": "1.4.0",
+    "changes": [
+      "New Mail check page: checks any domain's MX, SPF (including the 10-lookup limit), DMARC and Microsoft 365 DKIM records from public DNS, and gives the exact records to add or change, with copy buttons.",
+      "Check every mail domain of a tenant from the Mail check page, or right-click a tenant and choose Check mail domains.",
+      "Reports check all of a tenant's mail domains too, compare DKIM with what Exchange expects, and list domains that need fixing in Things to check.",
+      "If DNS can't be reached, the result says so instead of reporting records as missing."
+    ]
+  },
+  {
     "version": "1.3.2",
     "changes": [
       "Secure Score: Effect on users now shows Microsoft's description of what changes for users, instead of just \"Unknown\", and each improvement has a How to do it section with Microsoft's steps."

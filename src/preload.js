@@ -23,6 +23,8 @@ const channels = [
   'clip:copy',
   'tabs:open',
   'reports:run',
+  'mail:check',
+  'clip:text',
   'reports:runMany',
   'reports:pdf',
   'reports:search',
