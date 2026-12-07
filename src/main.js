@@ -47,6 +47,21 @@ const ZOOM_MAX = 5;
 
 // ---------------------------------------------------------------- setup
 
+// Linux in a virtual machine: the virtual graphics card often makes Chromium's GPU process
+// crash, leaving the window blank or not opening at all. Draw without the GPU there.
+function inVirtualMachine() {
+  if (process.platform !== 'linux') return false;
+  try {
+    const id = ['product_name', 'sys_vendor', 'board_vendor']
+      .map((f) => fs.readFileSync(`/sys/class/dmi/id/${f}`, 'utf8'))
+      .join(' ');
+    return /virtualbox|vmware|kvm|qemu|hyper-v|microsoft corporation virtual|parallels|xen|bochs|proxmox/i.test(id);
+  } catch {
+    return false;
+  }
+}
+if (process.env.TENANTHOP_DISABLE_GPU === '1' || app.commandLine.hasSwitch('disable-gpu') || inVirtualMachine()) app.disableHardwareAcceleration();
+
 if (!app.requestSingleInstanceLock()) {
   app.quit();
   process.exit(0);
@@ -1057,7 +1072,17 @@ async function runReport(job, tenant) {
   const ses = session.fromPartition(tab.partition);
   const authOpts = { ses, parent: win, tenantName: tenant.name, tenant: reportAuthority(tenant), loginHint: tenant.email, allowPasskeys: tenant.allowPasskeys, job };
   reportProgress(job, { step: 'Getting permission to read the tenant' });
-  const graphToken = await reportSignIn.getToken('graph', authOpts);
+  let graphToken;
+  try {
+    graphToken = await reportSignIn.getToken('graph', authOpts);
+  } catch (e) {
+    // The saved tenant ID or domain isn't one Microsoft knows (AADSTS90002), for example a
+    // website address saved as the domain. Sign in without naming the tenant instead:
+    // Microsoft then works it out from the account.
+    if (e.aadsts !== 'AADSTS90002' || authOpts.tenant === 'organizations' || job.cancelled) throw e;
+    authOpts.tenant = 'organizations';
+    graphToken = await reportSignIn.getToken('graph', authOpts);
+  }
   let exoToken = null;
   let exchangeError = null;
   reportProgress(job, { step: 'Connecting to Exchange Online' });

@@ -141,11 +141,19 @@ function describeSignInError(error, description = '') {
   if (/AADSTS50020|AADSTS50034/.test(d)) return 'This account does not belong to the tenant.';
   if (/AADSTS53003/.test(d)) return 'A Conditional Access policy in this tenant blocked the sign-in for the report.';
   if (/AADSTS700016/.test(d)) return 'Microsoft refused the sign-in app for this tenant.';
+  if (/AADSTS90002/.test(d)) return "Microsoft couldn't find this tenant. Check its domain and tenant ID (Look up fills in the right ones).";
   const code = /AADSTS\d+/.exec(d);
   return code ? `Microsoft refused the sign-in (${code[0]}).` : 'Microsoft refused the sign-in.';
 }
 
+// The AADSTS code in an error, such as 'AADSTS90002', or ''.
+function aadstsCode(text) {
+  const m = /AADSTS\d+/.exec(String(text || ''));
+  return m ? m[0] : '';
+}
+
 module.exports = {
+  aadstsCode,
   CLIENTS,
   GRAPH_CLIENT_ID,
   EXO_CLIENT_ID,

@@ -62,6 +62,7 @@ function attempt({ ses, parent, title, tenant, loginHint, client, redirectUri, a
       else {
         const err = new Error('REPORT_SIGNIN_REFUSED');
         err.detail = oauth.describeSignInError(r.error, r.description);
+        err.aadsts = oauth.aadstsCode(r.description);
         finish(reject, err);
       }
       return true;
@@ -88,6 +89,7 @@ function attempt({ ses, parent, title, tenant, loginHint, client, redirectUri, a
         // A real error page: show it briefly in the error message instead of a blank window.
         const err = new Error('REPORT_SIGNIN_REFUSED');
         err.detail = oauth.describeSignInError('error', m[0]);
+        err.aadsts = oauth.aadstsCode(m[0]);
         return finish(reject, err);
       }
       if (!revealTimer) {

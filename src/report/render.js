@@ -42,7 +42,7 @@ const tag = (label, kind = '') => `<span class="tag ${kind}">${esc(label)}</span
  */
 function table(id, cols, rows, { empty = 'Nothing to show.', filter = true } = {}) {
   if (!rows.length) return `<p class="empty">${esc(empty)}</p>`;
-  const head = cols.map((c, i) => `<th data-col="${i}" class="${c.num ? 'num' : ''}${c.wide ? ' wide' : ''}"><button type="button">${esc(c.label)}</button></th>`).join('');
+  const head = cols.map((c, i) => `<th data-col="${i}" class="${c.num ? 'num' : ''}${c.wide ? ' wide' : ''}${c.tight ? ' tight' : ''}"><button type="button">${esc(c.label)}</button></th>`).join('');
   const body = rows
     .map((r) => `<tr>${r.map((c, i) => `<td class="${cols[i].num ? 'num' : ''}" data-v="${esc(c.sort)}">${c.html}</td>`).join('')}</tr>`)
     .join('');
@@ -249,7 +249,7 @@ function licenceTable(list, id, filter = true, now = Date.now()) {
       { label: 'Licence', wide: true },
       { label: 'Assigned', num: true },
       { label: 'Owned', num: true },
-      { label: '' },
+      { label: '', tight: true },
       { label: 'Spare', num: true },
       ...(hasDates ? [{ label: 'Renews or ends' }] : []),
       { label: 'Status' },
@@ -377,7 +377,7 @@ function secureScore(d) {
                 `${esc(a.title)}${a.steps ? `<details class="steps"><summary>How to do it</summary><div class="pre">${esc(a.steps)}</div></details>` : ''}`,
                 a.title.toLowerCase()
               ),
-              text(a.category),
+              cell(`<span class="nw">${esc(a.category || '')}</span>`, String(a.category || '').toLowerCase()),
               cell(`+${num(Math.round(a.gain))}`, a.gain),
               impactCell(a),
             ]),
@@ -532,7 +532,7 @@ function mailCheckCard(m) {
   const list = actions
     .map((a, i) => {
       const [lv, lk] = LEVEL[a.level];
-      return `<li class="act ${a.level}"><div class="act-h"><span class="num">${i + 1}</span>${tag(lv, lk)}</div><div>
+      return `<li class="act ${a.level}"><div class="act-h"><span class="act-n">${i + 1}</span>${tag(lv, lk)}</div><div>
         <p class="prob">${esc(a.problem)}</p>
         ${a.change ? `<p class="where">${where(a.change)}</p><div class="val mono sel">${esc(a.change.value)}</div>` : ''}
         ${a.how ? `<p class="how">${esc(a.how)}</p>` : ''}</div></li>`;
@@ -581,7 +581,7 @@ function mail(d) {
     <section><h2>DKIM signing</h2>${table('dkim', [{ label: 'Domain', wide: true }, { label: 'Signing' }, { label: 'Status' }], d.dkim.map((x) => [text(x.domain), cell(x.on ? tag('On', 'good') : tag('Off', 'warn'), Number(x.on)), text(x.status)]), { filter: false, empty: 'No DKIM settings found.' })}</section>
     <section><h2>Mail flow rules <span class="dim">${d.transportRules.length}</span></h2>${table(
       'rules',
-      [{ label: 'Order' }, { label: 'Rule', wide: true }, { label: 'State' }, { label: 'Changed' }],
+      [{ label: 'Order', num: true, tight: true }, { label: 'Rule', wide: true }, { label: 'State' }, { label: 'Changed' }],
       d.transportRules.map((r) => [cell(num(r.priority + 1), r.priority), cell(`${esc(r.name)}${r.description ? `<span class="sub pre">${esc(r.description)}</span>` : ''}`, r.name.toLowerCase()), cell(r.on ? (r.mode && r.mode !== 'Enforce' ? tag('Testing', 'warn') : 'On') : tag('Off'), Number(r.on)), maybeWhen(r.changed)]),
       { empty: 'No mail flow rules.' }
     )}</section>
@@ -660,7 +660,7 @@ th.asc button::after{content:" ▲";font-size:9px}th.desc button::after{content:
 th button:focus-visible{outline:2px solid var(--acc)}
 td{padding:6px 10px;border-bottom:1px solid var(--line);vertical-align:top;overflow-wrap:anywhere}
 tr:last-child td{border-bottom:0}
-th.wide{min-width:200px}
+th.wide{min-width:200px}th.tight{width:1%}
 .num{text-align:right;font-variant-numeric:tabular-nums}th.num button{text-align:right}
 .sub{display:block;color:var(--dim);font-size:12px}.sub.pre{white-space:pre-line;max-width:640px}
 .tag{display:inline-block;padding:0 6px;border-radius:3px;background:var(--tag);color:var(--mute);font-size:11.5px;line-height:18px;white-space:nowrap}
@@ -677,8 +677,8 @@ th.wide{min-width:200px}
 .acts{list-style:none;margin:0;padding:0}
 .act{display:grid;grid-template-columns:120px minmax(0,1fr);gap:12px;padding:10px 0;border-top:1px solid var(--line)}
 .act-h{display:flex;align-items:center;gap:8px;align-self:start}
-.num{width:20px;height:20px;border-radius:50%;background:var(--tag);display:inline-flex;align-items:center;justify-content:center;font-size:11.5px;color:var(--mute)}
-.act.fix .num{color:var(--bad)}
+.act-n{width:20px;height:20px;border-radius:50%;background:var(--tag);display:inline-flex;align-items:center;justify-content:center;font-size:11.5px;color:var(--mute)}
+.act.fix .act-n{color:var(--bad)}
 .prob{margin:0 0 6px;font-weight:500}.act.note .prob{font-weight:400}
 .where{margin:6px 0 4px}
 .val{background:var(--bg);border:1px solid var(--line);padding:6px 8px;overflow-wrap:anywhere;white-space:pre-wrap}
@@ -717,7 +717,7 @@ h3{font-size:13px;font-weight:500;margin:16px 0 8px;color:var(--mute)}
 .bar i{display:block;height:100%;background:var(--acc)}
 .bar.full i{background:var(--warn)}.bar.over i{background:var(--bad)}
 td .bar{display:inline-block;width:100px;vertical-align:middle;margin:0 0 0 8px}
-@media print{:root{--bg:#fff;--panel:#fff;--line:#d3d7da;--text:#1b1f23;--mute:#555c63;--dim:#80878e;--acc:#59626b;--good:#3e6e55;--warn:#7a6330;--bad:#9c3b33;--tag:#eceeef;color-scheme:light}
+@media print{tr,td,.act,.checks li,details{break-inside:avoid}h2,h3{break-after:avoid}:root{--bg:#fff;--panel:#fff;--line:#d3d7da;--text:#1b1f23;--mute:#555c63;--dim:#80878e;--acc:#59626b;--good:#3e6e55;--warn:#7a6330;--bad:#9c3b33;--tag:#eceeef;color-scheme:light}
 nav,.tools,.key{display:none}.tab{display:block!important;break-before:page}.tab:first-of-type{break-before:auto}body{background:#fff}.tw{overflow:visible;border-color:#d3d7da}th{position:static}tr{break-inside:avoid}
 h2,h3{break-after:avoid}.score,.chg,.facts div,.checks li{break-inside:avoid}
 .tab::before{content:attr(aria-label);display:block;font-size:16px;font-weight:600;margin:0 0 12px}.tab#t-overview::before{display:none}}
