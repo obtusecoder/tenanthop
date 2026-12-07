@@ -138,7 +138,7 @@ This is what fixes the "browser gets confused about which tenant" problem.
 - Each part is collected separately; a part that fails is explained in the report and the rest carries on.
 - The page is plain HTML, CSS and a little script with nothing loaded from outside. It's shown in a window with its own session that blocks all network requests.
 - Stored as AES-256-GCM files per report in `reports/` in the data folder: `<id>.meta` (list details), `<id>.report` (the page, gzip) and `<id>.snap` (a small summary: users, admins, licences, mailboxes, groups, devices). The newest `.snap` of a tenant is compared with the next report for "Changes since", and the newest per tenant is searched for people.
-- Reports run through a queue, one at a time, because each may need you for sign-in or MFA.
+- Reports run through a queue, up to 3 at once (`REPORT_PARALLEL` in main.js). Each one's sign-in (tab sign-in, then Graph and Exchange tokens) takes a turn, one tenant at a time, because it may need you for MFA; reading the tenant then runs alongside the others.
 - **Save as PDF** loads the report in a hidden window and uses Chromium's `printToPDF` with the page's print styles (every tab, light colours).
 
 ### Mail check (`mailcheck.js`, `dnsquery.js`)

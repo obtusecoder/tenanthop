@@ -2205,7 +2205,7 @@
     const tags = allTags();
     const ids = await modal(
       `<form novalidate><h2>Run reports for several tenants</h2>
-        <p class="muted">Reports run one after another. If a tenant needs you to sign in or do MFA, TenantHop opens it and waits for you, then moves on to the next.</p>
+        <p class="muted">Up to 3 reports run at the same time. Sign-ins happen one tenant at a time: if one needs you to sign in or do MFA, TenantHop opens it and waits for you, then signs in the next while the others carry on.</p>
         ${tags.length ? `<div class="row chips">${tags.map((t) => `<button type="button" class="chip" data-pick-tag="${esc(t)}">${esc(t)}</button>`).join('')}<button type="button" class="chip" data-pick-all>All</button><button type="button" class="chip" data-pick-none>None</button></div>` : ''}
         <div class="picklist">${tenants
           .map((t) => `<label class="check"><input type="checkbox" name="t" value="${esc(t.id)}" ${state.reportJobs[t.id] ? 'disabled' : ''} /><span class="nm">${markEl(t.name)}${esc(t.name)}</span>${t.tags.length ? `<span class="muted small">${esc(t.tags.join(', '))}</span>` : ''}${state.reportJobs[t.id] ? '<span class="muted small">already running</span>' : ''}</label>`)

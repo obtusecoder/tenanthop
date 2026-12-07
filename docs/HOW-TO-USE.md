@@ -214,7 +214,7 @@ A report is a snapshot of one tenant: users, admins and their MFA methods, licen
 
 ### Several tenants at once
 
-On the **Reports** page, click **Run for several tenants**, tick the tenants (or click a tag to tick all of its tenants) and click **Run reports**. They run one after another. If one needs you to sign in or do MFA, TenantHop opens it and waits, then carries on with the next. The last one opens when they're all done; the rest are on the Reports page. Reports started from the right-click menu join the same queue.
+On the **Reports** page, click **Run for several tenants**, tick the tenants (or click a tag to tick all of its tenants) and click **Run reports**. Up to 3 run at the same time; the rest wait their turn. Sign-ins still happen one tenant at a time, so you're never asked for two MFA codes at once: if one needs you, TenantHop opens it and waits, while reports already signed in keep going. The last one opens when they're all done; the rest are on the Reports page. Reports started from the right-click menu join the same queue.
 
 ### The Reports page
 

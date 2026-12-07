@@ -1107,15 +1107,42 @@ function waitForSignIn(tab, job) {
   });
 }
 
-// Reports run one at a time, in the order asked for, because each may need you
-// for sign-in or MFA. The others wait in the queue.
+// Up to REPORT_PARALLEL reports run at once, in the order asked for. Each one's sign-in
+// (which may need you for MFA or a sign-in window) takes its turn, one tenant at a time;
+// once signed in, reading the tenant runs alongside the others.
+const REPORT_PARALLEL = 3;
 const reportQueue = [];
-let reportBusy = false;
+let reportsRunning = 0;
+let signInTurn = Promise.resolve(); // the sign-ins, one after another
+let signInBusy = false;
+let signInWaiting = 0; // reports queued for their sign-in turn
+
+// Runs fn when no other report is signing in. Cancelling while waiting stops at once.
+function inSignInTurn(job, fn) {
+  if (signInBusy || signInWaiting) reportProgress(job, { state: 'signin', step: 'Waiting for the sign-in before it' });
+  signInWaiting++;
+  let leave;
+  const cancelled = new Promise((_, reject) => (leave = reject));
+  job.abort = () => leave(new Error('REPORT_CANCELLED'));
+  const turn = signInTurn.then(async () => {
+    signInWaiting--;
+    if (job.cancelled) throw new Error('REPORT_CANCELLED');
+    job.abort = null;
+    signInBusy = true;
+    try {
+      return await fn();
+    } finally {
+      signInBusy = false;
+    }
+  });
+  signInTurn = turn.catch(() => {});
+  return Promise.race([turn, cancelled]);
+}
 
 function startReport(tenantId) {
   if (reportJobs.has(tenantId)) return reportJobs.get(tenantId).status;
   const tenant = vault.get(tenantId);
-  const waiting = reportBusy || reportQueue.length > 0;
+  const waiting = reportsRunning >= REPORT_PARALLEL || reportQueue.length > 0;
   const job = {
     tenantId,
     cancelled: false,
@@ -1141,18 +1168,19 @@ function startReports(ids) {
   });
 }
 
-async function pumpReports() {
-  if (reportBusy) return;
-  const job = reportQueue.shift();
-  if (!job) return;
-  reportBusy = true;
+function pumpReports() {
+  while (reportsRunning < REPORT_PARALLEL && reportQueue.length) runJob(reportQueue.shift());
+}
+
+async function runJob(job) {
+  reportsRunning++;
   try {
     if (job.cancelled) throw new Error('REPORT_CANCELLED');
-    reportProgress(job, { state: 'signin', step: 'Signing in', startedAt: Date.now() });
+    reportProgress(job, { state: 'signin', startedAt: Date.now() });
     const meta = await runReport(job, vault.get(job.tenantId));
     reportProgress(job, { state: 'done', step: 'Ready', reportId: meta.id });
-    // With several queued, only the last one opens by itself; the rest are on the Reports page.
-    if (!reportQueue.length) {
+    // With several at once, only the last to finish opens by itself; the rest are on the Reports page.
+    if (reportsRunning === 1 && !reportQueue.length) {
       try {
         openReportWindow(meta.id);
       } catch {
@@ -1166,12 +1194,20 @@ async function pumpReports() {
   } finally {
     job.abort = null;
     reportJobs.delete(job.tenantId);
-    reportBusy = false;
+    reportsRunning--;
     pumpReports();
   }
 }
 
 async function runReport(job, tenant) {
+  const signedIn = await inSignInTurn(job, () => reportSignInFor(job, tenant));
+  return collectReport(job, tenant, signedIn);
+}
+
+// The part that may need you: the tenant's tab signed in, then permission for Graph and
+// Exchange. Only one report does this at a time.
+async function reportSignInFor(job, tenant) {
+  reportProgress(job, { state: 'signin', step: 'Signing in' });
   // Use the main account's tab, or another account's tab that is already signed in,
   // opening the main account (and signing in with auto-fill) if none is open.
   const main = (tenant.accounts || [])[0];
@@ -1215,7 +1251,11 @@ async function runReport(job, tenant) {
     exchangeError = `Exchange Online could not be reached, so mailboxes and mail settings are not included. ${e.detail || ''}`.trim();
   }
   if (job.cancelled) throw new Error('REPORT_CANCELLED');
+  return { graphToken, exoToken, exchangeError, loginHint };
+}
 
+// Reading the tenant and saving the report. Runs alongside other reports.
+async function collectReport(job, tenant, { graphToken, exoToken, exchangeError, loginHint }) {
   const fetchFn = (u, o) => {
     if (job.cancelled) return Promise.reject(new Error('REPORT_CANCELLED'));
     return net.fetch(u, o);
