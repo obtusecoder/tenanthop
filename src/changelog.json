@@ -1,5 +1,12 @@
 [
   {
+    "version": "1.5.5",
+    "changes": [
+      "Look up every missing tenant ID at once: click Look up N tenant IDs above the tenant list. Domains that no Microsoft 365 tenant uses are listed so you can fix them.",
+      "With several tenants selected (Ctrl+click or Shift+click), Tags… adds tags to all of them or removes tags from them, and Look up tenant IDs does just those."
+    ]
+  },
+  {
     "version": "1.5.4",
     "changes": [
       "Import reads Bitwarden's .json export as well as its .csv. An encrypted Bitwarden export now says it needs exporting again unencrypted, instead of \"not a TenantHop export\".",
