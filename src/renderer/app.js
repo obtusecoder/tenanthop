@@ -274,6 +274,7 @@
     tag: '',
     sort: { key: 'name', dir: 1 },
     selectedId: null,
+    picked: new Set(), // several tenants selected with Ctrl+click / Shift+click (empty: just selectedId)
     notesOpen: false,
     findTabId: null,
     portals: [],
@@ -614,8 +615,14 @@
         const tr = e.target.closest('.trow');
         if (!tr) return;
         e.preventDefault();
-        selectTenant(tr.dataset.id);
-        call('tenants:menu', { id: tr.dataset.id, x: e.clientX, y: e.clientY }).catch(showError);
+        // Right-clicking one of several selected tenants keeps the selection (Delete removes them all).
+        const many = state.picked.size > 1 && state.picked.has(tr.dataset.id);
+        if (!many) selectTenant(tr.dataset.id);
+        call('tenants:menu', { id: tr.dataset.id, x: e.clientX, y: e.clientY, count: many ? state.picked.size : 1 }).catch(showError);
+      });
+      // Shift+click picks a range; don't let it select the text of the rows too.
+      $('#twrap', el).addEventListener('mousedown', (e) => {
+        if (e.shiftKey && e.target.closest('.trow')) e.preventDefault();
       });
       $('#tagchips', el).addEventListener('click', (e) => {
         const b = e.target.closest('[data-tag]');
@@ -655,6 +662,9 @@
     const scroll = wrap.scrollTop;
     const list = filtered();
     if (!state.selectedId || !list.some((t) => t.id === state.selectedId)) state.selectedId = list.length ? list[0].id : null;
+    // A selection of several only keeps the tenants still shown (search and tag filters).
+    for (const id of [...state.picked]) if (!list.some((t) => t.id === id)) state.picked.delete(id);
+    if (state.picked.size < 2) state.picked.clear();
     if (!state.tenants.length) {
       wrap.innerHTML = `<div class="empty">No tenants yet.<br /><button class="btn primary" data-add>${icon('plus')}Add your first tenant</button></div>`;
       $('[data-add]', wrap).onclick = () => editTenant(null);
@@ -668,7 +678,7 @@
       const rows = list
         .map((t) => {
           const st = tenantStatus(t);
-          return `<tr class="trow${t.id === state.selectedId ? ' sel' : ''}" data-id="${esc(t.id)}">
+          return `<tr class="trow${isSelected(t.id) ? ' sel' : ''}" data-id="${esc(t.id)}">
             <td class="fav"><button class="icon-btn${t.favourite ? ' on' : ''}" data-fav title="${t.favourite ? 'Remove from favourites' : 'Add to favourites'}">${icon('star')}</button></td>
             <td><span class="nm">${markEl(t.name)}${esc(t.name)}</span></td>
             <td class="muted">${esc(t.domain)}${t.otherDomains && t.otherDomains.length ? ` <span class="more" title="${esc(t.otherDomains.join(', '))}">+${t.otherDomains.length}</span>` : ''}</td>
@@ -697,13 +707,44 @@
     const tr = e.target.closest('.trow');
     if (!tr) return;
     if (e.target.closest('[data-fav]')) return toggleFavourite(tr.dataset.id);
-    selectTenant(tr.dataset.id);
+    const id = tr.dataset.id;
+    if (e.ctrlKey || e.metaKey) {
+      // Ctrl+click: add or remove one tenant.
+      if (!state.picked.size && state.selectedId) state.picked.add(state.selectedId);
+      if (state.picked.has(id)) state.picked.delete(id);
+      else state.picked.add(id);
+      if (state.picked.has(id)) state.selectedId = id;
+      else if (state.picked.size) state.selectedId = [...state.picked].pop();
+      if (state.picked.size < 2) state.picked.clear();
+      return paintSelection();
+    }
+    if (e.shiftKey && state.selectedId) {
+      // Shift+click: everything between the last tenant clicked and this one.
+      const list = filtered();
+      const a = list.findIndex((t) => t.id === state.selectedId);
+      const b = list.findIndex((t) => t.id === id);
+      if (a >= 0 && b >= 0) {
+        state.picked = new Set(list.slice(Math.min(a, b), Math.max(a, b) + 1).map((t) => t.id));
+        if (state.picked.size < 2) state.picked.clear();
+        return paintSelection();
+      }
+    }
+    selectTenant(id);
+  }
+
+  function isSelected(id) {
+    return state.picked.size ? state.picked.has(id) : id === state.selectedId;
+  }
+
+  function paintSelection() {
+    $$('.trow').forEach((r) => r.classList.toggle('sel', isSelected(r.dataset.id)));
+    renderDetail();
   }
 
   function selectTenant(id) {
     state.selectedId = id;
-    $$('.trow').forEach((r) => r.classList.toggle('sel', r.dataset.id === id));
-    renderDetail();
+    state.picked.clear();
+    paintSelection();
   }
 
   function onTableKey(e) {
@@ -731,6 +772,7 @@
   function renderDetail() {
     const box = $('#detail');
     if (!box) return;
+    if (state.picked.size > 1) return renderPicked(box);
     const t = tenantById(state.selectedId);
     if (!t) {
       box.innerHTML = '<p class="muted">Select a tenant to see its details.</p>';
@@ -762,7 +804,7 @@
       <div class="dsec">Report</div>
       <div id="detail-report">${detailReportHtml(t)}</div>
       ${t.notes ? `<div class="dsec">Notes</div><div class="dnotes">${esc(t.notes)}</div>` : ''}
-      <div class="dfoot"><button class="btn small" data-edit>Edit</button><button class="btn small danger" data-delete>Delete</button></div>`;
+      <div class="dfoot"><button class="btn small" data-edit>Edit</button><button class="btn small danger" data-delete title="To delete several, Ctrl+click or Shift+click them in the list">Delete</button></div>`;
     paint(box);
     $('[data-open]', box).onclick = () => openTenant(t.id);
     $$('[data-copy]', box).forEach((b) => (b.onclick = () => copyField(t.id, b.dataset.copy, b.dataset.acc)));
@@ -774,6 +816,23 @@
     if (lk) lk.onclick = () => lookupAndSave(t);
     paintMeters(box);
     wireReportButtons(box);
+  }
+
+  // The details panel while several tenants are selected.
+  function renderPicked(box) {
+    const list = state.tenants.filter((t) => state.picked.has(t.id));
+    const shown = list.slice(0, 12);
+    box.innerHTML = `
+      <div class="dh"><div><b>${list.length} tenants selected</b><span>Ctrl+click to add or remove one, Shift+click for a range</span></div></div>
+      <ul class="picked">${shown.map((t) => `<li>${markEl(t.name)}${esc(t.name)}</li>`).join('')}</ul>
+      ${list.length > shown.length ? `<p class="muted">and ${list.length - shown.length} more</p>` : ''}
+      <div class="dfoot"><button class="btn small" data-clear>Clear selection</button><button class="btn small danger" data-delete-many>Delete ${list.length} tenants</button></div>`;
+    paint(box);
+    $('[data-clear]', box).onclick = () => {
+      state.picked.clear();
+      paintSelection();
+    };
+    $('[data-delete-many]', box).onclick = () => deleteTenants(list.map((t) => t.id));
   }
 
   // One account in the details panel: who, how it signs in, password age, and its buttons.
@@ -908,9 +967,54 @@
     }
   }
 
+  async function deleteTenants(ids) {
+    const list = ids.map(tenantById).filter(Boolean);
+    if (list.length < 2) return list.length ? deleteTenant(list[0].id) : undefined;
+    const names = list.slice(0, 8).map((t) => `<li>${esc(t.name)}</li>`).join('');
+    const ok = await confirmBox(
+      `Delete ${list.length} tenants?`,
+      `<ul class="confirm-list">${names}</ul>${list.length > 8 ? `<span class="muted">and ${list.length - 8} more</span><br />` : ''}Their saved logins go with them. They move to the recycle bin, where you can restore them for 30 days.`,
+      `Delete ${list.length} tenants`,
+      true
+    );
+    if (!ok) return;
+    const done = [];
+    try {
+      for (const t of list) {
+        await call('tenants:remove', t.id);
+        done.push(t.id);
+      }
+    } catch (ex) {
+      showError(ex);
+    }
+    state.picked.clear();
+    await loadTenants();
+    renderAll();
+    if (!done.length) return;
+    toast(`${done.length} tenant${done.length === 1 ? '' : 's'} moved to the recycle bin.`, {
+      ms: 9000,
+      action: {
+        label: 'Undo',
+        run: async () => {
+          for (const id of done) await call('tenants:restore', id).catch(showError);
+          await loadTenants();
+          renderAll();
+        },
+      },
+    });
+  }
+
   async function deleteTenant(id) {
     const t = tenantById(id);
     if (!t) return;
+    const n = accountsOf(t).length;
+    const ok = await confirmBox(
+      `Delete ${t.name}?`,
+      `${n > 1 ? `All ${n} of its saved accounts go with it. ` : ''}It moves to the recycle bin, where you can restore it for 30 days.`,
+      'Delete',
+      true
+    );
+    if (!ok) return;
     try {
       await call('tenants:remove', id);
       await loadTenants();
@@ -2810,7 +2914,10 @@
   api.on('ui:tenant-action', ({ id, action }) => {
     if (action === 'favourite') toggleFavourite(id);
     if (action === 'edit') editTenant(id);
-    if (action === 'delete') deleteTenant(id);
+    if (action === 'delete') {
+      if (state.picked.size > 1 && state.picked.has(id)) deleteTenants([...state.picked]);
+      else deleteTenant(id);
+    }
     if (action === 'mailcheck') checkTenantMail(id);
   });
   api.on('backups:changed', () => {

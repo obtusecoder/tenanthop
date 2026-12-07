@@ -665,7 +665,7 @@ function safely(fn) {
   };
 }
 
-function showTenantMenu(id, x, y) {
+function showTenantMenu(id, x, y, count = 1) {
   const t = vault.get(id);
   const open = !!mainTabFor(id);
   const act = (action) => () => send('ui:tenant-action', { id, action });
@@ -702,7 +702,7 @@ function showTenantMenu(id, x, y) {
     { type: 'separator' },
     { label: t.favourite ? 'Remove from favourites' : 'Add to favourites', click: act('favourite') },
     { label: 'Edit…', click: act('edit') },
-    { label: 'Delete', click: act('delete') },
+    { label: count > 1 ? `Delete ${Math.min(Number(count) || 1, 9999)} tenants` : 'Delete', click: act('delete') },
   ];
   Menu.buildFromTemplate(items).popup({ window: win, x: Math.round(x), y: Math.round(y) });
 }
@@ -1630,7 +1630,7 @@ function registerIpc() {
   });
   handle('tabs:portals', ({ id, x, y }) => showPortalsMenu(id, x, y));
   handle('tabs:openAt', ({ tenantId, key, accountId }) => openTenantAt(tenantId, key, accountId || undefined));
-  handle('tenants:menu', ({ id, x, y }) => showTenantMenu(id, x, y));
+  handle('tenants:menu', ({ id, x, y, count }) => showTenantMenu(id, x, y, count));
   handle('portals:list', (tenantId) => {
     let domain = '';
     try {

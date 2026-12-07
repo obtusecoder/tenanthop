@@ -66,6 +66,12 @@ To change one later, select it and click **Edit** at the bottom of the details p
 
 Tenants you added before version 1.2 have no tenant ID yet: select one and click **Look up** next to Tenant ID in the details panel.
 
+### Deleting tenants
+
+**Delete** in the details panel asks first, then moves the tenant to the recycle bin, where it can be restored for 30 days.
+
+To delete several at once, **Ctrl+click** tenants in the list to add or remove them one at a time, or click one and **Shift+click** another to select everything between. The details panel then lists them with **Delete N tenants** (after a confirmation) and **Clear selection**. Right-clicking one of them and choosing **Delete N tenants** does the same. **Undo** in the message that follows restores them all.
+
 ### Several accounts for one tenant
 
 A tenant can have up to 10 accounts, for example the global admin, a break-glass account and a shared mailbox login.
