@@ -226,6 +226,8 @@
     down: '<path d="M6 9l6 6 6-6"/>',
     star: '<path d="M12 3l2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3 6.4 20.2l1.1-6.2L3 9.6l6.2-.9z"/>',
     search: '<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>',
+    list: '<path d="M8 6h13M8 12h13M8 18h13"/><path d="M3.5 6h.01M3.5 12h.01M3.5 18h.01"/>',
+    cards: '<rect x="3" y="4" width="8" height="16" rx="1.5"/><rect x="13" y="4" width="8" height="16" rx="1.5"/>',
     grid: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
     signin: '<path d="M10 17l5-5-5-5M15 12H3M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/>',
     plus: '<path d="M12 5v14M5 12h14"/>',
@@ -260,6 +262,28 @@
 
   // ------------------------------------------------------------ state
 
+  // The tenant list's look is remembered on this computer (nothing secret in it).
+  const VIEWS = ['list', 'cards', 'icons'];
+  function savedView() {
+    try {
+      const v = localStorage.getItem('tenanthop.view');
+      return VIEWS.includes(v) ? v : 'list';
+    } catch {
+      return 'list';
+    }
+  }
+  function setView(v) {
+    if (!VIEWS.includes(v)) return;
+    state.view = v;
+    try {
+      localStorage.setItem('tenanthop.view', v);
+    } catch {
+      /* not kept: fine */
+    }
+    renderViewSwitch();
+    renderTable();
+  }
+
   const state = {
     app: null,
     tenants: [],
@@ -274,6 +298,7 @@
     query: '',
     tag: '',
     sort: { key: 'name', dir: 1 },
+    view: savedView(), // list | cards | icons
     selectedId: null,
     picked: new Set(), // several tenants selected with Ctrl+click / Shift+click (empty: just selectedId)
     notesOpen: false,
@@ -592,7 +617,7 @@
             <div class="tools">
               <div class="q">${icon('search')}<input type="search" id="tsearch" placeholder="Search name, domain, email, notes" autocomplete="off" spellcheck="false" /></div>
               <div class="row" id="tagchips"></div>
-              <div class="right"><button class="link-btn" id="lookup-all" hidden title="Finds the tenant ID of every tenant that has a domain or admin email but no tenant ID yet"></button><button class="link-btn" id="go-bin"></button><button class="btn primary" id="add-tenant">${icon('plus')}Add tenant</button></div>
+              <div class="right"><div class="viewsw" id="viewsw" role="group" aria-label="View"></div><select id="vsort" class="autow" aria-label="Sort by" hidden></select><button class="link-btn" id="lookup-all" hidden title="Finds the tenant ID of every tenant that has a domain or admin email but no tenant ID yet"></button><button class="link-btn" id="go-bin"></button><button class="btn primary" id="add-tenant">${icon('plus')}Add tenant</button></div>
             </div>
             <div class="table-wrap" id="twrap"></div>
           </div>
@@ -607,6 +632,15 @@
       s.addEventListener('keydown', onTableKey);
       $('#add-tenant', el).onclick = () => editTenant(null);
       $('#go-bin', el).onclick = () => goPage('bin');
+      $('#viewsw', el).addEventListener('click', (e) => {
+        const b = e.target.closest('[data-view]');
+        if (b) setView(b.dataset.view);
+      });
+      $('#vsort', el).onchange = (e) => {
+        const [key, dir] = e.target.value.split(':');
+        state.sort = { key, dir: Number(dir) };
+        renderTable();
+      };
       $('#lookup-all', el).onclick = () => lookupMany(missingTenantIds().map((t) => t.id));
       $('#twrap', el).addEventListener('click', onTableClick);
       $('#twrap', el).addEventListener('dblclick', (e) => {
@@ -635,6 +669,7 @@
       });
     }
     renderChips();
+    renderViewSwitch();
     renderTable();
   }
 
@@ -663,6 +698,48 @@
     return state.tenants.map((t) => `${t.id}:${tenantStatus(t).key}:${openTabsOf(t.id).map((x) => x.accountId).join(',')}`).join('|');
   }
 
+  function renderViewSwitch() {
+    const sw = $('#viewsw');
+    if (!sw) return;
+    const names = { list: 'List', cards: 'Cards', icons: 'Icons' };
+    const icons = { list: 'list', cards: 'cards', icons: 'grid' };
+    sw.innerHTML = VIEWS.map((v) => `<button class="${state.view === v ? 'on' : ''}" data-view="${v}" title="${names[v]} view" aria-pressed="${state.view === v}">${icon(icons[v])}</button>`).join('');
+    // Cards and icons have no column headings to click, so sorting is a list.
+    const sort = $('#vsort');
+    sort.hidden = state.view === 'list';
+    const opts = [
+      ['name:1', 'Name A to Z'],
+      ['name:-1', 'Name Z to A'],
+      ['last:1', 'Last opened'],
+      ['status:1', 'Open first'],
+      ['domain:1', 'Domain'],
+    ];
+    const cur = `${state.sort.key}:${state.sort.dir}`;
+    sort.innerHTML = (opts.some(([v]) => v === cur) ? opts : [[cur, 'As in the list'], ...opts]).map(([v, l]) => `<option value="${v}" ${v === cur ? 'selected' : ''}>${l}</option>`).join('');
+  }
+
+  // A tenant as a card (cards view) or a small tile (icons view).
+  function tenantCardHtml(t) {
+    const st = tenantStatus(t);
+    const n = accountsOf(t).length;
+    const sel = isSelected(t.id) ? ' sel' : '';
+    if (state.view === 'icons') {
+      return `<div class="ticon trow${sel}" data-id="${esc(t.id)}" title="${esc(t.name)}${t.domain ? `\n${esc(t.domain)}` : ''}\n${esc(st.text)}">
+          ${markEl(t.name, true)}<span class="tn">${esc(t.name)}</span>
+          <span class="dot ${st.cls}" aria-label="${esc(st.text)}"></span>${t.favourite ? `<span class="fav-on">${icon('star')}</span>` : ''}</div>`;
+    }
+    const health = healthOf(t);
+    return `<div class="tcard trow${sel}" data-id="${esc(t.id)}">
+        <div class="tc-top">${markEl(t.name, true)}
+          <div class="tc-name"><b>${esc(t.name)}</b><span>${esc(t.domain || '')}</span></div>
+          <button class="icon-btn fav${t.favourite ? ' on' : ''}" data-fav title="${t.favourite ? 'Remove from favourites' : 'Add to favourites'}">${icon('star')}</button></div>
+        <div class="tc-acc muted">${esc(t.email) || 'No account saved'}${n > 1 ? ` <span class="more">+${n - 1}</span>` : ''}</div>
+        ${t.tags.length ? `<div class="tc-tags">${t.tags.map((g) => `<span class="tag">${esc(g)}</span>`).join('')}</div>` : ''}
+        ${health.length ? `<div class="hbs">${badgesHtml(health, { limit: 3 })}</div>` : ''}
+        <div class="tc-foot"><span class="muted">${t.lastUsedAt ? `Opened ${esc(fmtWhen(t.lastUsedAt))}` : 'Never opened'}</span><span class="${st.cls}">${esc(st.text)}</span></div>
+      </div>`;
+  }
+
   function renderTable() {
     const wrap = $('#twrap');
     if (!wrap) return;
@@ -679,6 +756,12 @@
     } else if (!list.length) {
       wrap.innerHTML = '<div class="empty">No tenants match your search.</div>';
     } else {
+      if (state.view !== 'list') {
+        wrap.innerHTML = `<div class="tgrid ${state.view}">${list.map(tenantCardHtml).join('')}</div>`;
+        paint(wrap);
+        wrap.scrollTop = scroll;
+        return renderDetail();
+      }
       const head = COLUMNS.map((c) => {
         const sorted = state.sort.key === c.key;
         return `<th class="${c.fixed ? '' : 'sortable'}${sorted ? ' sorted' : ''}" ${c.fixed ? '' : `data-sort="${c.key}"`}>${c.label}${sorted ? (state.sort.dir > 0 ? ' ▴' : ' ▾') : ''}</th>`;
@@ -760,7 +843,14 @@
     const i = list.findIndex((t) => t.id === state.selectedId);
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault();
-      const next = list[Math.max(0, Math.min(list.length - 1, i + (e.key === 'ArrowDown' ? 1 : -1)))];
+      // In cards and icons, down/up move a whole row of the grid.
+      let step = 1;
+      if (state.view !== 'list') {
+        const tiles = $$('#twrap .trow');
+        const top = tiles.length ? tiles[0].offsetTop : 0;
+        step = Math.max(1, tiles.filter((x) => x.offsetTop === top).length);
+      }
+      const next = list[Math.max(0, Math.min(list.length - 1, i + (e.key === 'ArrowDown' ? step : -step)))];
       if (next) {
         selectTenant(next.id);
         const row = $(`.trow[data-id="${CSS.escape(next.id)}"]`);

@@ -66,6 +66,16 @@ To change one later, select it and click **Edit** at the bottom of the details p
 
 Tenants without a tenant ID (added before version 1.2, or imported) can be looked up all at once: click **Look up N tenant IDs** above the tenant list. It checks each tenant's domain (or its admin email's domain) with Microsoft, saves the IDs it finds, and lists any domain no Microsoft 365 tenant uses. To look up particular tenants, select them (Ctrl+click or Shift+click) and click **Look up tenant IDs** in the details panel, or select one and click **Look up** next to Tenant ID.
 
+### List, cards or icons
+
+The three buttons above the tenant list switch how tenants are shown:
+
+- **List**: the table, one tenant per row. Click a column heading to sort.
+- **Cards**: a card per tenant with its domain, admin account, tags, health badges, when you last opened it and whether it's open.
+- **Icons**: just each tenant's initials and name, so many fit on screen. A dot in the corner means it's open; a star means it's a favourite. Hover for its domain.
+
+In Cards and Icons, the box next to the buttons chooses the order. Everything else works the same in all three: click to select, double-click to sign in, right-click for the menu, Ctrl+click or Shift+click to select several. TenantHop remembers the view you chose.
+
 ### Working with several tenants
 
 **Delete** in the details panel asks first, then moves the tenant to the recycle bin, where it can be restored for 30 days.

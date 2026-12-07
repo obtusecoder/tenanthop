@@ -1862,3 +1862,174 @@ ul.confirm-list {
 .dfoot {
   flex-wrap: wrap;
 }
+
+/* ---------- tenant list views: list, cards, icons ---------- */
+.viewsw {
+  display: inline-flex;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  overflow: hidden;
+}
+.viewsw button {
+  font: inherit;
+  width: 30px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+.viewsw button + button {
+  border-left: 1px solid var(--line);
+}
+.viewsw button svg {
+  width: 15px;
+  height: 15px;
+}
+.viewsw button.on {
+  background: var(--raised);
+  color: var(--text);
+}
+.viewsw button:focus-visible {
+  outline: 2px solid var(--acc);
+  outline-offset: -2px;
+}
+#vsort {
+  height: 30px;
+  margin: 0;
+}
+
+.tgrid {
+  display: grid;
+  gap: 10px;
+  padding: 2px 2px 0;
+}
+.tgrid.cards {
+  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+}
+.tgrid.icons {
+  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+  gap: 6px;
+}
+
+.tcard {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 12px 12px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  background: var(--bg);
+}
+.tcard:hover,
+.ticon:hover {
+  background: var(--surface);
+}
+.tcard.sel,
+.ticon.sel {
+  background: var(--raised);
+  border-color: var(--acc);
+}
+.tc-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.tc-top .mark.big {
+  width: 34px;
+  height: 34px;
+  font-size: 13px;
+}
+.tc-name {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+.tc-name b {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tc-name span,
+.tc-acc {
+  font-size: 12.5px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tcard .fav {
+  width: 26px;
+  height: 26px;
+  flex: none;
+}
+.tcard .fav.on svg {
+  fill: currentColor;
+}
+.tc-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 0;
+}
+.tc-foot {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  margin-top: auto;
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
+}
+
+.ticon {
+  position: relative;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  padding: 12px 6px 10px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 7px;
+  text-align: center;
+  min-width: 0;
+}
+.ticon .tn {
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1.25;
+  max-width: 100%;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  word-break: break-word;
+}
+.ticon .dot {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.ticon .dot.st-none {
+  display: none;
+}
+.ticon .fav-on {
+  position: absolute;
+  top: 6px;
+  left: 7px;
+  color: var(--muted);
+}
+.ticon .fav-on svg {
+  width: 12px;
+  height: 12px;
+  fill: currentColor;
+}
