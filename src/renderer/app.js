@@ -45,7 +45,7 @@
     REPORT_SIGNIN_REFUSED: 'Microsoft refused the sign-in for the report.',
     REPORT_MISSING: "That report can't be opened. It is missing, or was made before a backup was restored.",
     REPORT_FAILED: "The report couldn't be made.",
-    REPORT_WRONG_TENANT: 'The report was stopped: Microsoft signed in to a different organisation than this tenant.',
+    REPORT_WRONG_TENANT: "The report was stopped so it can't read the wrong organisation.",
     ACCOUNT_NOT_FOUND: 'That account is no longer saved with this tenant.',
   };
 
@@ -173,6 +173,13 @@
     const out = [];
     const r = latestReportFor(t.id);
     const s = (r && r.summary) || {};
+    // Two saved tenants with one tenant ID: one of them is wrong (e.g. a lookup by an MSP's email).
+    if (t.tenantId) {
+      const twins = state.tenants.filter((x) => x.id !== t.id && x.tenantId && x.tenantId.toLowerCase() === t.tenantId.toLowerCase());
+      if (twins.length) {
+        out.push({ level: 'bad', text: 'Same tenant ID as another', title: `${twins.map((x) => x.name).join(', ')} ${twins.length === 1 ? 'has' : 'have'} the same tenant ID. Only one can be right: check the domain and tenant ID in Edit, and clear the wrong one.` });
+      }
+    }
     if (s.expired && s.expired.length) out.push({ level: 'bad', text: 'Licence expired', title: `Expired or suspended: ${s.expired.join(', ')}`, part: 'licences' });
     if (s.lapsing && s.lapsing.length) out.push({ level: 'warn', text: 'Licence lapsing', title: `Not renewed, in the grace period: ${s.lapsing.join(', ')}`, part: 'licences' });
     if (s.mail && s.mail.fix) {
@@ -1031,6 +1038,25 @@
     toast(changed ? `Updated the tags of ${changed} tenant${changed === 1 ? '' : 's'}.` : 'No tags changed.');
   }
 
+  // An admin email's domain used by several saved tenants (an MSP's own account used for
+  // many clients, say) belongs to none of them in particular, so it can't find a tenant.
+  // .onmicrosoft.com addresses are always one tenant's own.
+  function sharedEmailDomain(t, email = t.email) {
+    const dom = String(email || '').split('@')[1];
+    if (!dom || /\.onmicrosoft\.com$/i.test(dom)) return '';
+    const d = dom.toLowerCase();
+    const users = state.tenants.filter((x) => x.id !== t.id && accountsOf(x).some((a) => String(a.email || '').toLowerCase().endsWith(`@${d}`)));
+    return users.length ? d : '';
+  }
+
+  // What to look a tenant up by: its domain, else its admin email (unless that's shared).
+  function lookupKey(t) {
+    if (t.domain) return { q: t.domain };
+    const shared = sharedEmailDomain(t);
+    if (shared) return { q: '', why: `its admin email is @${shared}, which other tenants use too, so it isn't this tenant's own domain. Add the tenant's domain in Edit.` };
+    return { q: t.email };
+  }
+
   // Tenants that could be looked up (they have a domain or admin email) but have no tenant ID.
   function missingTenantIds() {
     return state.tenants.filter((t) => !t.tenantId && (t.domain || t.email));
@@ -1039,11 +1065,17 @@
   // Looks up the tenant ID of several tenants (4 at a time) and saves what's found. A tenant
   // without a domain also gets the domain it was found by (from its admin email).
   async function lookupMany(ids) {
-    const list = ids.map(tenantById).filter((t) => t && (t.domain || t.email));
-    if (!list.length) return toast('Add a domain or admin email to a tenant to look it up.');
+    const all = ids.map(tenantById).filter((t) => t && (t.domain || t.email));
+    if (!all.length) return toast('Add a domain or admin email to a tenant to look it up.');
     const found = [];
     const missing = [];
     const failed = [];
+    // Tenants whose only clue is a shared admin email domain are left out, with the reason.
+    const list = all.filter((t) => {
+      const k = lookupKey(t);
+      if (!k.q) failed.push({ t, why: k.why });
+      return !!k.q;
+    });
     let done = 0;
     let stop = false;
     const result = modal(
@@ -1059,7 +1091,7 @@
       while (queue.length && !stop) {
         const t = queue.shift();
         try {
-          const r = await call('tenants:lookup', t.domain || t.email);
+          const r = await call('tenants:lookup', lookupKey(t).q);
           if (r.found) {
             await call('tenants:update', { id: t.id, data: { tenantId: r.tenantId, ...(t.domain ? {} : { domain: r.domain }) } });
             found.push(t);
@@ -1093,7 +1125,9 @@
 
   async function lookupAndSave(t) {
     try {
-      const r = await call('tenants:lookup', t.domain || t.email);
+      const k = lookupKey(t);
+      if (!k.q) return toast(`Can't look up ${t.name}: ${k.why}`, { kind: 'error', ms: 12000 });
+      const r = await call('tenants:lookup', k.q);
       if (!r.found) return toast(`No Microsoft 365 tenant uses ${r.domain}.`);
       await call('tenants:update', { id: t.id, data: { tenantId: r.tenantId } });
       await loadTenants();
@@ -1392,6 +1426,11 @@
           const q = f.domain.value.trim() || firstEmail().trim();
           if (!q) {
             if (!quiet) out.textContent = 'Enter a domain or admin email first.';
+            return;
+          }
+          const shared = !f.domain.value.trim() && sharedEmailDomain(t, firstEmail().trim());
+          if (shared) {
+            if (!quiet) out.textContent = `Other tenants use @${shared} admin emails too, so it can't tell which tenant this is. Enter this tenant's own domain to look it up.`;
             return;
           }
           out.className = 'lookup';

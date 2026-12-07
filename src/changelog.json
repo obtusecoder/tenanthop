@@ -1,5 +1,13 @@
 [
   {
+    "version": "1.6.2",
+    "changes": [
+      "Look up no longer uses an admin email's domain when other saved tenants use that domain too (an MSP's own account, say). Before, it could save the MSP's tenant ID and domain against a client tenant. It now says to add the client's domain instead.",
+      "A report doesn't start for a tenant with no tenant ID or domain saved whose admin email domain other tenants share, since it would read the wrong organisation.",
+      "New badge, Same tenant ID as another: shows when two saved tenants have the same tenant ID, so a wrong one from an earlier lookup is easy to find and fix."
+    ]
+  },
+  {
     "version": "1.6.1",
     "changes": [
       "Favourites have their own section at the top of the tenant list, above Other tenants, in the list, cards and icons views."

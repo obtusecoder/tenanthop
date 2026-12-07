@@ -456,3 +456,16 @@ test('report: the organisation signed in to must be the tenant asked for', () =>
   // Nothing saved to compare with: allowed (the report names the organisation it read).
   assert.equal(checkTenant({ tokenTid: msp, orgId: msp, orgDomains: ['ourmsp.com'] }).ok, true);
 });
+
+test("a shared admin email domain can't identify a tenant", () => {
+  const { cannotIdentify } = require('../src/report/tenantcheck');
+  const msp = (id, name) => ({ id, name, tenantId: '', domain: '', otherDomains: [], email: 'me@ourmsp.com', accounts: [{ email: 'me@ourmsp.com' }] });
+  const a = msp('a', 'Client A');
+  const b = msp('b', 'Client B');
+  assert.match(cannotIdentify(a, [a, b]), /ourmsp\.com/);
+  assert.equal(cannotIdentify(a, [a]), '', 'only tenant using it: its own domain');
+  assert.equal(cannotIdentify({ ...a, domain: 'clienta.com' }, [a, b]), '', 'a saved domain identifies it');
+  assert.equal(cannotIdentify({ ...a, tenantId: '9f3c2a1e-77b0-4c1d-8a52-1e0f4d7b0a11' }, [a, b]), '');
+  const own = { ...a, email: 'admin@clienta.onmicrosoft.com', accounts: [{ email: 'admin@clienta.onmicrosoft.com' }] };
+  assert.equal(cannotIdentify(own, [own, b]), '', '.onmicrosoft.com is always the tenant\'s own');
+});

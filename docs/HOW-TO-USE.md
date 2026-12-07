@@ -64,7 +64,7 @@ You can switch between these at any time in **Settings → Security**.
 
 To change one later, select it and click **Edit** at the bottom of the details panel, or right-click it in the table.
 
-Tenants without a tenant ID (added before version 1.2, or imported) can be looked up all at once: click **Look up N tenant IDs** above the tenant list. It checks each tenant's domain (or its admin email's domain) with Microsoft, saves the IDs it finds, and lists any domain no Microsoft 365 tenant uses. To look up particular tenants, select them (Ctrl+click or Shift+click) and click **Look up tenant IDs** in the details panel, or select one and click **Look up** next to Tenant ID.
+Tenants without a tenant ID (added before version 1.2, or imported) can be looked up all at once: click **Look up N tenant IDs** above the tenant list. It checks each tenant's domain (or its admin email's domain) with Microsoft, saves the IDs it finds, and lists any domain no Microsoft 365 tenant uses. A tenant with no domain whose admin email domain other saved tenants use too (an MSP's own account, say) is skipped, since that domain would find the MSP's tenant rather than the client's: add the client's domain first. To look up particular tenants, select them (Ctrl+click or Shift+click) and click **Look up tenant IDs** in the details panel, or select one and click **Look up** next to Tenant ID.
 
 ### List, cards or icons
 
@@ -186,6 +186,7 @@ The **Health** column and the details panel show short badges, worst first:
 
 | Badge | What it means |
 |---|---|
+| **Same tenant ID as another** | Two saved tenants have the same tenant ID, so one of them is wrong (often a lookup made by an MSP's own email). Fix the domain and tenant ID in **Edit**. |
 | **Licence expired** | A paid licence is expired or suspended. |
 | **Licence lapsing** | A paid licence wasn't renewed and is in Microsoft's grace period: it still works, but not for long. |
 | **2 mail domains to fix** | The report's mail checks found SPF, DKIM, DMARC or MX problems. |
@@ -220,7 +221,7 @@ A report only keeps going if Microsoft signed in to the tenant you asked for:
 - If not, one of its saved **domains** must belong to that organisation. When it does, the report saves the tenant ID, so later reports check it directly.
 - If neither matches, the report stops with *Microsoft signed in to a different organisation*, naming the one it got. This happens when the admin account belongs to another organisation (an MSP's own account, say) and the tenant has no tenant ID or a wrong domain saved. Fix the domain or admin account with **Edit**, or use **Look up** to save the tenant ID.
 
-With no tenant ID and no domain saved there's nothing to compare with, so the report runs; its **Company** section shows the organisation's name and tenant ID so you can check. **Look up N tenant IDs** above the tenant list fills them in.
+With no tenant ID and no domain saved, and an admin email domain that other saved tenants use too, the report doesn't start: it can't tell which organisation to read. Otherwise, with no tenant ID and no domain saved there's nothing to compare with, so the report runs; its **Company** section shows the organisation's name and tenant ID so you can check. **Look up N tenant IDs** above the tenant list fills them in.
 
 **Secure Score** in the report is that tenant's own, the newest Microsoft has worked out. Microsoft updates it once a day, so something you fixed today shows in tomorrow's score. The report shows the date it's from, and the points to two decimals as the Defender portal does.
 

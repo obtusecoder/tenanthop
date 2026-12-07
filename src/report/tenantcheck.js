@@ -31,4 +31,21 @@ function checkTenant({ savedTenantId = '', savedDomains = [], tokenTid = '', org
   return { ok: true, tenantId: actual };
 }
 
-module.exports = { checkTenant };
+/**
+ * Before signing in: can the report tell which organisation to sign in to? With no tenant ID
+ * and no domain saved it goes by the admin email's domain, which is no use when other saved
+ * tenants' accounts use it too (an MSP's own account, say): it would read the MSP's tenant.
+ * @returns {string} why not, or '' when it can
+ */
+function cannotIdentify(tenant, others = []) {
+  if (tenant.tenantId || tenant.domain || (tenant.otherDomains || []).length) return '';
+  const emails = (tenant.accounts && tenant.accounts.length ? tenant.accounts.map((a) => a.email) : [tenant.email]).filter(Boolean);
+  const dom = norm(String(emails[0] || '').split('@')[1]);
+  if (!dom || /\.onmicrosoft\.com$/.test(dom)) return '';
+  const shared = others.some((o) => o.id !== tenant.id && [o.email, ...(o.accounts || []).map((a) => a.email)].some((e) => norm(e).endsWith(`@${dom}`)));
+  return shared
+    ? `This tenant has no tenant ID or domain saved, and its admin email is @${dom}, which other tenants use too, so TenantHop can't tell which organisation to read. Add the tenant's domain in Edit (or its tenant ID), then run the report again.`
+    : '';
+}
+
+module.exports = { checkTenant, cannotIdentify };

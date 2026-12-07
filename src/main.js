@@ -35,7 +35,7 @@ const { collect } = require('./report/collect');
 const reportPage = require('./report/render');
 const { ReportStore } = require('./report/store');
 const { authority: reportAuthority } = require('./report/oauth');
-const { checkTenant } = require('./report/tenantcheck');
+const { checkTenant, cannotIdentify } = require('./report/tenantcheck');
 const { snapshotOf, diff: reportDiff } = require('./report/changes');
 const mailcheck = require('./mailcheck');
 const { makeDns } = require('./dnsquery');
@@ -1201,6 +1201,8 @@ async function runJob(job) {
 }
 
 async function runReport(job, tenant) {
+  const unclear = cannotIdentify(tenant, vault.list());
+  if (unclear) throw Object.assign(new Error('REPORT_WRONG_TENANT'), { detail: unclear });
   const signedIn = await inSignInTurn(job, () => reportSignInFor(job, tenant));
   return collectReport(job, tenant, signedIn);
 }
