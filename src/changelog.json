@@ -1,5 +1,13 @@
 [
   {
+    "version": "1.5.3",
+    "changes": [
+      "Delete now asks before moving a tenant to the recycle bin.",
+      "Select several tenants with Ctrl+click or Shift+click and delete them together, with one confirmation. Undo brings them all back.",
+      "Importing again fills in the login of a tenant that came in without one (as an earlier Bitwarden import left them), instead of adding a second copy."
+    ]
+  },
+  {
     "version": "1.5.2",
     "changes": [
       "Import from Bitwarden: export your vault from Bitwarden as a .csv file and import it in Settings. Each login comes in as a tenant with its username, password, notes and favourite; its folder becomes a tag. Secure notes, cards and identities are skipped."
