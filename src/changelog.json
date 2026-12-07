@@ -1,5 +1,13 @@
 [
   {
+    "version": "1.4.3",
+    "changes": [
+      "Tenant reports no longer fail with \"AADSTS90002 tenant not found\" when the saved domain or tenant ID isn't one Microsoft recognises: the report signs in without naming the tenant and Microsoft works it out from the account.",
+      "Reports: number columns such as Size and Items show properly again, categories stay on one line, and rows no longer split across pages in a PDF.",
+      "Linux: in a virtual machine TenantHop now opens without using the graphics card, which stopped the window appearing."
+    ]
+  },
+  {
     "version": "1.4.2",
     "changes": [
       "Mail check results are now a numbered list of what to change, in order: Must fix, Recommended or Note, each with the exact record to add or change and a Copy button.",
