@@ -1622,3 +1622,209 @@ code.wrap {
   width: 26px;
   height: 26px;
 }
+
+/* ---------- 1.5: accounts, health badges, passkey sign-in ---------- */
+
+/* Health badges: tenant list, details panel. Colour only marks the level; the words carry it. */
+.hb {
+  display: inline-block;
+  font: inherit;
+  font-size: 11.5px;
+  line-height: 18px;
+  padding: 0 7px;
+  margin-right: 4px;
+  border-radius: 3px;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--muted);
+  white-space: nowrap;
+}
+button.hb {
+  cursor: pointer;
+}
+button.hb:hover {
+  border-color: var(--muted);
+}
+.hb.ok {
+  color: var(--live);
+}
+.hb.info {
+  color: var(--text);
+}
+.hb.warn {
+  color: var(--wait);
+  border-color: color-mix(in srgb, var(--wait), transparent 55%);
+}
+.hb.bad {
+  color: var(--danger);
+  border-color: color-mix(in srgb, var(--danger), transparent 50%);
+}
+td.health {
+  max-width: 300px;
+}
+.hbs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 0;
+}
+
+/* Accounts in the details panel */
+.accts {
+  list-style: none;
+  margin: -4px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.acct {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.acct + .acct {
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+}
+.acct .who {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.acct .who b {
+  font-weight: 500;
+}
+.acct .one {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.acct .how {
+  font-size: 12px;
+  color: var(--muted);
+}
+.acct .how.warn-text {
+  color: var(--wait);
+}
+.dsec .small {
+  font-weight: 400;
+}
+
+/* Choosing an account */
+.modal.narrowish {
+  width: 440px;
+}
+.acct-pick {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.acct-pick .pick {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  text-align: left;
+  font: inherit;
+  color: var(--text);
+  background: transparent;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 9px 12px;
+  cursor: pointer;
+}
+.acct-pick .pick:hover,
+.acct-pick .pick:focus-visible {
+  border-color: var(--acc);
+  background: var(--raised);
+}
+.acct-pick .n {
+  width: 20px;
+  height: 20px;
+  border-radius: 3px;
+  display: grid;
+  place-items: center;
+  font-size: 11px;
+  color: var(--muted);
+  border: 1px solid var(--line);
+  flex: none;
+}
+.acct-pick .who {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+}
+.acct-pick .who b {
+  font-weight: 500;
+}
+.acct-pick .who span {
+  color: var(--muted);
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Accounts in the editor */
+.accts-edit {
+  margin: 12px 0 4px;
+}
+.acct-edit {
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 4px 12px 8px;
+  margin: 0 0 10px;
+  min-width: 0;
+}
+.acct-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-top: 6px;
+}
+.acct-head .acct-n {
+  font-weight: 500;
+}
+.acct-head .grow {
+  flex: 1;
+}
+.acct-edit label {
+  margin: 8px 0;
+}
+.acct-edit label.check {
+  margin: 4px 0 2px;
+}
+.link-btn.danger-text {
+  color: var(--danger);
+}
+
+/* Tab and address bar: which account a tab is signed in as */
+.tab .sub.acc {
+  color: var(--text);
+  opacity: 0.7;
+}
+.address .who .sub {
+  color: var(--muted);
+  font-weight: 400;
+}
+
+/* Passkey guidance on the "Signing in" screen */
+.cover ol.steps {
+  text-align: left;
+  max-width: 460px;
+  margin: 4px 0 8px;
+  padding-left: 22px;
+  color: var(--muted);
+  line-height: 1.5;
+}
+.cover ol.steps li + li {
+  margin-top: 4px;
+}
+.cover ol.steps b {
+  color: var(--text);
+  font-weight: 500;
+}
+
+.doc table.list col.c-act2 {
+  width: 220px;
+}

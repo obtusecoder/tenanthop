@@ -20,7 +20,7 @@ test('fill script is valid JavaScript whatever the password contains', () => {
     const code = buildScript({ email: 'a@b.com', password: pw });
     assert.doesNotThrow(() => new vm.Script(code), `failed for ${JSON.stringify(pw)}`);
     // The password is embedded as a JSON string literal, never as code.
-    assert.ok(code.includes(JSON.stringify({ email: 'a@b.com', password: pw })));
+    assert.ok(code.includes(JSON.stringify({ email: 'a@b.com', password: pw, passkey: false })));
   }
 });
 

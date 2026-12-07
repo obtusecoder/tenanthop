@@ -74,9 +74,12 @@ const channels = [
   'backups:openFolder',
   'backups:changeFolder',
   'backups:restore',
+  'tabs:openUser',
+  'tenants:setPassword',
+  'settings:passwordDays',
 ];
 
-const events = ['tabs:changed', 'app:locked', 'ui:toast', 'ui:palette', 'ui:tenant-action', 'ui:find', 'tabs:found', 'app:update', 'app:update-progress', 'app:update-check', 'backups:changed', 'report:progress'];
+const events = ['tabs:changed', 'app:locked', 'ui:toast', 'ui:palette', 'ui:tenant-action', 'ui:find', 'tabs:found', 'app:update', 'app:update-progress', 'app:update-check', 'backups:changed', 'report:progress', 'tabs:password-rejected'];
 
 const api = {};
 for (const ch of channels) api[ch] = call(ch);

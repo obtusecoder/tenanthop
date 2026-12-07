@@ -85,10 +85,67 @@ function yes(v) {
   return v === true || /^(true|yes|y|1|on)$/i.test(String(v ?? '').trim());
 }
 
-function publicView(t) {
-  // What the list screen gets: everything except the password itself.
-  const { password, ...rest } = t;
+const METHODS = ['password', 'passkey'];
+const MAX_ACCOUNTS = 10;
+
+function publicAccount(a) {
+  const { password, ...rest } = a;
   return { ...rest, hasPassword: !!password };
+}
+
+function publicView(t) {
+  // What the list screen gets: everything except the passwords themselves.
+  const { password, accounts, ...rest } = t;
+  return { ...rest, hasPassword: !!password, accounts: (accounts || []).map(publicAccount) };
+}
+
+/**
+ * One sign-in account of a tenant (global admin, break-glass, a shared mailbox login...).
+ *   method: 'password' - TenantHop types the email and password
+ *           'passkey'  - TenantHop types the email only and lets Windows offer the passkey
+ *   pwSince: when the saved password was last set; pwExact false = it is at least that old
+ *            (saved before TenantHop kept track, or imported)
+ * @param {object} a    what came in
+ * @param {object} old  the same account as it was saved, if any
+ */
+function cleanAccount(a, old = {}, { now = Date.now(), imported = false } = {}) {
+  const password = a.password !== undefined ? String(a.password) : old.password || '';
+  const changed = password !== (old.password || '');
+  let pwSince = old.pwSince ?? null;
+  let pwExact = old.pwExact ?? true;
+  if (imported) {
+    pwSince = password ? (Number.isFinite(a.pwSince) && a.pwSince > 0 && a.pwSince <= now ? a.pwSince : now) : null;
+    pwExact = password && Number.isFinite(a.pwSince) ? a.pwExact !== false : false;
+  } else if (changed || (password && !pwSince)) {
+    pwSince = password ? now : null;
+    pwExact = true;
+  }
+  return {
+    id: old.id || c.newId(),
+    label: cleanText(a.label !== undefined ? a.label : old.label, 60),
+    email: cleanText(a.email !== undefined ? a.email : old.email, 320),
+    password,
+    method: METHODS.includes(a.method) ? a.method : METHODS.includes(old.method) ? old.method : 'password',
+    allowPasskeys: a.allowPasskeys !== undefined ? yes(a.allowPasskeys) : !!old.allowPasskeys,
+    pwSince,
+    pwExact,
+  };
+}
+
+// The whole list, as sent by the editor: accounts keep their id (and password age) when they
+// were already saved; anything else becomes a new account. The first one is the main account.
+function cleanAccounts(list, oldList = [], opts = {}) {
+  const byId = new Map(oldList.map((a) => [a.id, a]));
+  const out = [];
+  for (const a of Array.isArray(list) ? list : []) {
+    if (!a || typeof a !== 'object') continue;
+    const old = (!opts.imported && byId.get(a.id)) || {};
+    byId.delete(a.id);
+    const acc = cleanAccount(a, old, opts);
+    if (!acc.email && !acc.password && !acc.label) continue; // an empty row
+    out.push(acc);
+  }
+  return out.slice(0, MAX_ACCOUNTS);
 }
 
 class Vault {
@@ -162,6 +219,7 @@ class Vault {
     this.key = key;
     this.data = data;
     this.purgeExpired();
+    this.migrate();
   }
 
   lock() {
@@ -192,24 +250,90 @@ class Vault {
 
   // ---------- tenants ----------
 
-  sanitise(input, existing = {}) {
+  sanitise(input, existing = {}, opts = {}) {
     const name = cleanText(input.name ?? existing.name, 120);
     if (!name) throw new Error('NAME_REQUIRED');
     const domain = cleanText(input.domain ?? existing.domain, 255).toLowerCase();
+    const accounts = this.accountsFrom(input, existing, opts);
+    const main = accounts[0] || null;
     return {
       name,
       domain, // the main domain
       otherDomains: cleanDomainList(input.otherDomains !== undefined ? input.otherDomains : existing.otherDomains || [], domain),
-      email: cleanText(input.email ?? existing.email, 320),
-      password: input.password !== undefined ? String(input.password) : existing.password || '',
+      accounts,
+      // The main account's email and password, kept here too for lookups, search and exports.
+      email: main ? main.email : '',
+      password: main ? main.password : '',
       tags: cleanTags(input.tags ?? existing.tags),
       notes: String(input.notes ?? existing.notes ?? '').slice(0, 20000),
       startUrl: input.startUrl !== undefined ? cleanUrl(input.startUrl) : existing.startUrl || '',
       tenantId: input.tenantId !== undefined ? cleanGuid(input.tenantId) : existing.tenantId || '',
       favourite: input.favourite !== undefined ? yes(input.favourite) : !!existing.favourite,
-      allowPasskeys: input.allowPasskeys !== undefined ? yes(input.allowPasskeys) : !!existing.allowPasskeys,
+      allowPasskeys: main ? main.allowPasskeys : input.allowPasskeys !== undefined ? yes(input.allowPasskeys) : !!existing.allowPasskeys,
       pinNotes: input.pinNotes !== undefined ? yes(input.pinNotes) : !!existing.pinNotes,
     };
+  }
+
+  // Accounts from an edit. Callers that only know one login (CSV import, older code) send
+  // email / password / allowPasskeys, which change the main account.
+  accountsFrom(input, existing, opts) {
+    const now = opts.now || Date.now();
+    if (input.accounts !== undefined) return cleanAccounts(input.accounts, existing.accounts || [], { ...opts, now });
+    const accounts = (existing.accounts || []).map((a) => ({ ...a }));
+    const legacy = ['email', 'password', 'allowPasskeys'].some((k) => input[k] !== undefined);
+    if (!legacy) return accounts;
+    const pick = (k, fallback) => (input[k] !== undefined ? input[k] : fallback);
+    if (accounts.length) {
+      const m = accounts[0];
+      accounts[0] = cleanAccount({ ...m, email: pick('email', m.email), password: pick('password', m.password), allowPasskeys: pick('allowPasskeys', m.allowPasskeys) }, m, { ...opts, now });
+    } else if (cleanText(input.email) || input.password) {
+      accounts.push(cleanAccount({ email: input.email, password: input.password, allowPasskeys: input.allowPasskeys }, {}, { ...opts, now }));
+    }
+    return accounts;
+  }
+
+  // Tenants saved before 1.5.0 had one email and password. They become the main account.
+  migrate() {
+    let changed = false;
+    for (const t of this.data.tenants) {
+      if (Array.isArray(t.accounts)) continue;
+      changed = true;
+      t.accounts = [];
+      if (t.email || t.password) {
+        t.accounts.push({
+          id: c.newId(),
+          label: '',
+          email: t.email || '',
+          password: t.password || '',
+          method: 'password',
+          allowPasskeys: !!t.allowPasskeys,
+          // The password was set no later than the last edit, so it is at least that old.
+          pwSince: t.password ? t.updatedAt || t.createdAt || Date.now() : null,
+          pwExact: false,
+        });
+      }
+    }
+    if (changed) this.save();
+  }
+
+  // One account of a tenant (full, with its password). No id: the main account.
+  account(tenantId, accountId) {
+    const t = this.find(tenantId);
+    const list = t.accounts || [];
+    const a = accountId ? list.find((x) => x.id === accountId) : list[0];
+    if (accountId && !a) throw new Error('ACCOUNT_NOT_FOUND');
+    return a ? { ...a } : null;
+  }
+
+  // "Password changed?": saves a new password for one account.
+  setAccountPassword(tenantId, accountId, password) {
+    const t = this.find(tenantId);
+    const i = (t.accounts || []).findIndex((x) => x.id === accountId);
+    if (i < 0) throw new Error('ACCOUNT_NOT_FOUND');
+    if (!String(password || '')) throw new Error('PASSWORD_REQUIRED');
+    const accounts = t.accounts.map((a) => ({ ...a }));
+    accounts[i].password = String(password);
+    return this.update(tenantId, { accounts });
   }
 
   list() {
@@ -233,7 +357,8 @@ class Vault {
 
   // Full entry including the password (used for editing and logging in).
   get(id) {
-    return { ...this.find(id) };
+    const t = this.find(id);
+    return { ...t, accounts: (t.accounts || []).map((a) => ({ ...a })) };
   }
 
   add(input) {
@@ -364,8 +489,9 @@ class Vault {
   activeForExport() {
     return this.data.tenants
       .filter((t) => !t.deletedAt)
-      .map(({ name, domain, otherDomains, tenantId, email, password, tags, notes, startUrl, favourite, allowPasskeys, pinNotes }) => ({
+      .map(({ name, domain, otherDomains, tenantId, email, password, tags, notes, startUrl, favourite, allowPasskeys, pinNotes, accounts }) => ({
         name,
+        accounts: (accounts || []).map(({ label, email: e, password: p, method, allowPasskeys: ap, pwSince, pwExact }) => ({ label, email: e, password: p, method, allowPasskeys: ap, pwSince, pwExact })),
         domain,
         otherDomains: otherDomains || [],
         tenantId: tenantId || '',
@@ -479,7 +605,7 @@ class Vault {
     for (const row of rows) {
       let clean;
       try {
-        clean = this.sanitise(row);
+        clean = this.sanitise(row, {}, { imported: true, now });
       } catch {
         skipped++;
         continue;

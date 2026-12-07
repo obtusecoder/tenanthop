@@ -12,6 +12,10 @@
 //                     type the app code, or type the text-message code yourself.
 //   4. "Stay signed in?" -> presses No (the session is thrown away on close anyway).
 // If Microsoft shows an error (wrong password etc.) it stops and leaves it to you.
+// A wrong saved password is reported back (pwRejected), so TenantHop can ask for the new one.
+// Passkey accounts: only the email is typed. If Microsoft shows the password box anyway, the
+// script presses its "face, fingerprint, PIN or security key" link once, so Windows asks for
+// the passkey.
 
 const LOGIN_HOSTS = new Set(['login.microsoftonline.com', 'login.microsoft.com']);
 
@@ -24,23 +28,33 @@ function isLoginUrl(url) {
   }
 }
 
-function buildScript({ email, password }) {
-  const cfg = JSON.stringify({ email: email || '', password: password || '' });
+// Microsoft's link from the password box to passkey / security key sign-in.
+const PASSKEY_LINK = /face, fingerprint, PIN or security key|passkey|security key/i;
+
+function buildScript({ email, password, passkey = false }) {
+  const cfg = JSON.stringify({ email: email || '', password: password || '', passkey: !!passkey });
   return `(() => {
   const cfg = ${cfg};
   if (window.__tenantHop) { window.__tenantHop.cfg = cfg; return; }
-  const st = window.__tenantHop = { cfg, email: false, pw: false, kmsi: false, errored: false, last: Date.now() };
+  const st = window.__tenantHop = { cfg, email: false, pw: false, kmsi: false, fido: false, errored: false, last: Date.now() };
   // Lets TenantHop ask "is it your turn yet?" so it knows when to show the page.
   st.report = () => ({
     email: st.email,
     pw: st.pw,
     errored: st.errored,
+    pwRejected: st.pw && pwErrorShown(),
     idleMs: Date.now() - st.last,
     pending:
       (!st.email && !!st.cfg.email && shown(document.querySelector('input[name="loginfmt"]'))) ||
       (!st.pw && !!st.cfg.password && shown(document.querySelector('input[name="passwd"]'))),
   });
   const shown = (el) => !!el && !el.disabled && el.offsetParent !== null;
+  // Microsoft's "Your account or password is incorrect" message under the password box.
+  const pwErrorShown = () => {
+    if (shown(document.querySelector('#passwordError'))) return true;
+    const alerts = [...document.querySelectorAll('[role="alert"], #idTD_Error, .alert-error')].filter(shown);
+    return alerts.some((a) => /password/i.test(a.textContent || '')) && shown(document.querySelector('input[name="passwd"]'));
+  };
   const setValue = (el, v) => {
     const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
     el.focus();
@@ -71,6 +85,16 @@ function buildScript({ email, password }) {
       return;
     }
     const pwBox = document.querySelector('input[name="passwd"]');
+    if (st.cfg.passkey && !st.fido && shown(pwBox)) {
+      const re = ${PASSKEY_LINK.toString()};
+      const link = [...document.querySelectorAll('a, [role="link"], button')].find((el) => shown(el) && re.test(el.textContent || ''));
+      if (link) {
+        st.fido = true;
+        st.last = Date.now();
+        link.click();
+        return;
+      }
+    }
     if (!st.pw && st.cfg.password && shown(pwBox)) {
       st.pw = true;
       st.last = Date.now();

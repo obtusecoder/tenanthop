@@ -38,8 +38,8 @@ You can switch between these at any time in **Settings → Security**.
 |---|---|
 | **Top bar** | **Tenants**, **Reports**, **Mail check**, **Activity** and **Settings** pages, the **Search or jump to** box (`Ctrl+K`), the theme button, and the lock button if you use an app password. Drag it to move the window. |
 | **Tab row** | The first tab shows the page you picked in the top bar (usually **All tenants**). Each tenant you open gets its own tab after it, with that tenant's colour. |
-| **Tenant table** | Every saved tenant: domain, admin account, tags, when you last opened it, and whether it's open now. |
-| **Details panel** (right) | Everything about the selected tenant, with buttons to sign in, open a specific admin centre, copy the email or password, edit or delete. |
+| **Tenant table** | Every saved tenant: domain, admin account, tags, health badges, when you last opened it, and whether it's open now. |
+| **Details panel** (right) | Everything about the selected tenant: its health badges and accounts, with buttons to sign in, open a specific admin centre, copy an email or password, edit or delete. |
 | **Status bar** (bottom) | Messages (with **Undo** after a delete), who you're signed in as, the tenant ID, and **Update now** when a new version is out. |
 
 **Tenant colours.** Each tenant gets a colour and two-letter initials, picked automatically from its name. They appear in the table, on its tabs, beside the address and as a thin line across the top of its page, so you can always see which customer you're working in.
@@ -53,10 +53,11 @@ You can switch between these at any time in **Settings → Security**.
    - **Tenant name**, e.g. *Contoso Ltd*
    - **Main domain**, e.g. *contoso.com* or *contoso.onmicrosoft.com*. Click **Look up** (or just move to the next box) and TenantHop finds the tenant ID from Microsoft's public information. If it says no Microsoft 365 tenant uses that domain, check the spelling.
    - **+ Add domain** (optional) adds the tenant's other domains, one per box; **Remove** takes one away. They show as *+2* beside the main domain in the list, are listed in the details panel, can be searched, and are checked by **Mail check**. If one of them is the *.onmicrosoft.com* domain, the SharePoint admin centre link uses it.
-   - **Admin email**, e.g. *admin@contoso.onmicrosoft.com*
-   - **Password**. Click **Show** / **Hide** to see what you typed.
+   - **Main account:** a **Name** (optional, e.g. *Global admin*), the **Email**, e.g. *admin@contoso.onmicrosoft.com*, and the **Password**. Click **Show** / **Hide** to see what you typed.
+   - **Sign in with:** **Password** (TenantHop types the email and password) or **Passkey or security key** (see below).
+   - **Also allow a passkey or security key when Microsoft asks for one** (password accounts, optional). Tick this only if the account sometimes uses a passkey or a security key such as a YubiKey. When it's off, Windows won't ask "which security key?" every time you sign in. Authenticator, app codes and text codes work either way.
+   - **+ Add another account** (optional) for more logins to the same tenant: a break-glass account, a shared mailbox login, a second admin. See *Several accounts for one tenant* below.
    - **Tags** (optional), separated by commas, e.g. *Retail, Priority*. They become filter buttons above the table.
-   - **Allow passkey / security key sign-in** (optional). Tick this only if this admin account signs in with a passkey or a security key such as a YubiKey. When it's off, Windows won't ask "which security key?" every time you sign in. Authenticator, app codes and text codes work either way.
    - **Start page** (optional). Leave blank to land on the Microsoft 365 admin centre.
    - **Notes** (optional): anything useful, like who to call or licence details.
 3. Click **Add tenant**.
@@ -64,6 +65,28 @@ You can switch between these at any time in **Settings → Security**.
 To change one later, select it and click **Edit** at the bottom of the details panel, or right-click it in the table.
 
 Tenants you added before version 1.2 have no tenant ID yet: select one and click **Look up** next to Tenant ID in the details panel.
+
+### Several accounts for one tenant
+
+A tenant can have up to 10 accounts, for example the global admin, a break-glass account and a shared mailbox login.
+
+- The first account is the **main account**. It's used for reports, and when you open a tenant without choosing. **Make main** moves another account to the top; **Remove** deletes one.
+- Signing in to a tenant with several accounts asks which one to use (press `1`, `2`, `3`... or click). If one of its accounts is already open, TenantHop switches to that tab instead. To open another account alongside, use its **Sign in** button in the details panel, or right-click the tenant and choose **Sign in as**.
+- **Each account gets its own private tab**, so the global admin and a shared mailbox can be open side by side without seeing each other's sign-in. The tab and address bar show which account it is.
+- The toolbar's copy buttons and **Sign in again** use the account of the tab you're in.
+- An encrypted export keeps every account. A CSV export only has each tenant's main account.
+
+### Passkey accounts
+
+Choose **Sign in with: Passkey or security key** for an account that signs in with Windows Hello (face, fingerprint or PIN), a passkey on a phone, or a security key.
+
+- TenantHop types the email only. It never types a password for these accounts, even if one is saved (a saved password is kept for copying).
+- The **Signing in** screen says what to do: choose the passkey when Windows asks. If Microsoft shows a password box instead, TenantHop presses its "face, fingerprint, PIN or security key" link for you; if that doesn't appear, choose **Other ways to sign in** and pick it.
+- For a passkey on your phone, Windows shows a QR code: scan it with that phone.
+
+### Password age
+
+Each account in the details panel shows when its password was saved, e.g. *Password saved 40 days ago*. Accounts added before version 1.5 say *at least* that long, because TenantHop didn't keep track before. Once a password is older than the limit in **Settings → Security → Flag saved passwords older than** (90 days to start with), it shows as a badge and the details panel says it's time to change it. Passkey accounts are never flagged.
 
 ---
 
@@ -77,7 +100,9 @@ Tenants you added before version 1.2 have no tenant ID yet: select one and click
    - **Text message:** type the code you receive.
 4. You land in the admin centre. Do your work.
 
-While a tab waits on the sign-in page, a bar under the toolbar says so, and the table's **Status** column shows **Waiting for 2FA**. If something goes wrong, for example a wrong password, the page appears straight away so you can see Microsoft's message.
+While a tab waits on the sign-in page, a bar under the toolbar says so, and the table's **Status** column shows **Waiting for 2FA**. If something goes wrong, the page appears straight away so you can see Microsoft's message.
+
+**Password changed?** If Microsoft says the saved password is wrong, TenantHop stops typing it (so the account can't be locked out by retries) and asks whether it was changed. Type the new password and click **Save and sign in again**: it's saved for that account and the tab signs in from the start. **Not now** leaves the page as it is.
 
 **Stay signed in?** TenantHop answers "No" for you. There's no point, because the tab's session is thrown away when you close it.
 
@@ -135,6 +160,23 @@ Right-click inside a page for cut, copy, paste, back and reload.
 - **Click a column heading** to sort by it; click again to reverse.
 - **Favourites:** click the ☆ at the start of a row. Favourites (★) always stay at the top.
 - **`Ctrl+K`** opens **Search or jump to** from anywhere, even inside a tenant page. Type a tenant, a tenant plus an admin centre, or a command such as *activity*, *settings*, *add tenant* or *theme dark*. With nothing typed it lists your open tabs and recent tenants.
+- **Find a person:** type 3 or more letters of someone's name or mailbox in `Ctrl+K`. **People in the latest reports** lists matches from each tenant's newest report. Pick one and the tenant opens at their **Entra** user page. Shared and room mailboxes and contacts open the **Exchange** admin centre's mailbox or contact list instead, with the address copied so you can paste it into its search box.
+
+### Health badges
+
+The **Health** column and the details panel show short badges, worst first:
+
+| Badge | What it means |
+|---|---|
+| **Licence expired** | A paid licence is expired or suspended. |
+| **2 mail domains to fix** | The report's mail checks found SPF, DKIM, DMARC or MX problems. |
+| **Score 36%** | Microsoft Secure Score. Red under 40%, amber under 60%. |
+| **Trial ends 13 Dec** | A trial ends within 30 days. |
+| **Renews 27 Dec** | A paid licence renews or ends within 30 days. |
+| **Password 140 days old** | A saved password is older than the limit in Settings. |
+| **Report 45 days old** | The newest report is over 30 days old, so the other badges may be out of date. |
+
+All but the password badge come from the tenant's newest report, so run a report to get them. Reports made before 1.5 only give the report age. In the details panel, click a badge to open the report at that part.
 
 ---
 
@@ -315,7 +357,7 @@ TenantHop only connects to Microsoft's sign-in and admin pages, Microsoft Graph 
 Some tenants sign in through their own system (ADFS, Okta and similar) instead of Microsoft's page. For safety, TenantHop only ever types credentials into Microsoft's own sign-in page. Use the copy password button on the toolbar and paste it in.
 
 **It stopped after "Your account or password is incorrect".**
-That's deliberate: it never retries a wrong password, so it can't lock the account. Fix the password (**Edit** in the details panel), close the tab and open the tenant again.
+That's deliberate: it never retries a wrong password, so it can't lock the account. TenantHop asks for the new password; type it and click **Save and sign in again**. If you chose **Not now**, fix the password with **Edit** in the details panel, then click **Sign in again** on the toolbar.
 
 **I signed out inside a tab (or Microsoft timed me out) and now nothing fills in.**
 TenantHop forgets the credentials for a tab as soon as you are signed in. Click **Sign in again** on the toolbar.

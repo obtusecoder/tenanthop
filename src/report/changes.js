@@ -113,23 +113,23 @@ function diff(prev, cur) {
 
 /**
  * People and mailboxes in a snapshot that match a search (name or address).
- * @returns [{kind, name, address}]
+ * @returns [{kind, name, address, id?}]  id: the Entra user id, for users and guests
  */
 function findIn(snap, query, limit = 20) {
   const q = key(query).trim();
   if (q.length < 2 || !snap) return [];
   const out = [];
   const seen = new Set();
-  const add = (kind, name, address) => {
+  const add = (kind, name, address, id = '') => {
     const k = `${key(name)}|${key(address)}`;
     if (seen.has(k) || out.length >= limit) return;
     if (!key(name).includes(q) && !key(address).includes(q)) return;
     seen.add(k);
-    out.push({ kind, name: name || '', address: address || '' });
+    out.push({ kind, name: name || '', address: address || '', ...(id ? { id } : {}) });
   };
   for (const u of snap.users || []) {
-    add(u.guest ? 'Guest' : u.enabled ? 'User' : 'User (blocked)', u.name, u.upn);
-    if (u.mail && key(u.mail) !== key(u.upn)) add(u.guest ? 'Guest' : 'User', u.name, u.mail);
+    add(u.guest ? 'Guest' : u.enabled ? 'User' : 'User (blocked)', u.name, u.upn, u.id);
+    if (u.mail && key(u.mail) !== key(u.upn)) add(u.guest ? 'Guest' : 'User', u.name, u.mail, u.id);
   }
   for (const m of snap.mailboxes || []) if (m.type !== 'User') add(`${m.type} mailbox`, m.name, m.address);
   for (const c of snap.contacts || []) add('Contact', c.name, c.address);

@@ -25,7 +25,7 @@ const { spawn } = require('child_process');
 const { Vault, DEFAULT_START_URL } = require('./vault');
 const { Backups } = require('./backups');
 const autofill = require('./autofill');
-const { portalLinks, portalByKey } = require('./portals');
+const { portalLinks, portalByKey, userPageFor } = require('./portals');
 const { lookupTenant } = require('./lookup');
 const updates = require('./updates');
 const { idleGroupsToClose } = require('./idle');
@@ -72,8 +72,10 @@ protocol.registerSchemesAsPrivileged([{ scheme: 'tenanthop-report', privileges: 
 
 const dataDir = app.getPath('userData');
 const settingsFile = path.join(dataDir, 'settings.json');
-const DEFAULT_SETTINGS = { theme: 'system', backupDir: null, autoLockMinutes: 15, idleCloseHours: 4, checkUpdates: true, bounds: null, reportKeep: 0 };
+const DEFAULT_SETTINGS = { theme: 'system', backupDir: null, autoLockMinutes: 15, idleCloseHours: 4, checkUpdates: true, bounds: null, reportKeep: 0, passwordDays: 90 };
 const REPORT_KEEP_CHOICES = [0, 5, 10, 20, 50];
+const PASSWORD_DAYS_CHOICES = [0, 30, 60, 90, 180, 365];
+const REJECT_WATCH_MS = 2 * 60 * 1000; // how long after typing a password to watch for "incorrect password"
 
 const settingsExisted = fs.existsSync(settingsFile); // false on a brand-new install
 let settings = loadSettings();
@@ -256,6 +258,9 @@ function tabInfo(t) {
   return {
     id: t.id,
     tenantId: t.tenantId,
+    accountId: t.accountId || null,
+    accountLabel: t.accountLabel || '',
+    passkey: !!t.passkey,
     name: t.name,
     pageTitle: t.pageTitle,
     url,
@@ -307,10 +312,45 @@ function setCreds(tab, creds) {
       tab.creds = null;
     }, CREDS_FORGET_MS);
     startCoverWatch(tab);
+    if (tab.hasPassword) startRejectWatch(tab);
   }
 }
 
-function createTabView({ tenantId, name, partition, parentId, url, creds, allowPasskeys, loginHint }) {
+// Watches for Microsoft saying the saved password is wrong, for a couple of minutes after
+// sign-in starts (also after "Show the page now"). Then TenantHop stops typing that password
+// (so the account isn't locked out by retries) and asks whether it was changed.
+function startRejectWatch(tab) {
+  clearInterval(tab.rejectTimer);
+  tab.pwRejected = false;
+  const started = Date.now();
+  let busy = false;
+  const timer = (tab.rejectTimer = setInterval(async () => {
+    const wc = tab.view.webContents;
+    if (!tabs.has(tab.id) || wc.isDestroyed() || Date.now() - started > REJECT_WATCH_MS) return clearInterval(timer);
+    if (busy || !autofill.isLoginUrl(wc.getURL())) return;
+    busy = true;
+    try {
+      const report = await wc.executeJavaScriptInIsolatedWorld(999, [{ code: autofill.REPORT_SCRIPT }]).catch(() => null);
+      if (report && report.pwRejected && !tab.pwRejected) {
+        tab.pwRejected = true;
+        clearInterval(timer);
+        if (tab.creds) tab.creds.password = '';
+        uncover(tab);
+        let email = '';
+        try {
+          email = (vault.account(tab.tenantId, tab.accountId) || {}).email || '';
+        } catch {
+          /* tenant or account deleted meanwhile */
+        }
+        send('tabs:password-rejected', { tabId: tab.id, tenantId: tab.tenantId, accountId: tab.accountId, name: tab.name, accountLabel: tab.accountLabel, email });
+      }
+    } finally {
+      busy = false;
+    }
+  }, 700));
+}
+
+function createTabView({ tenantId, name, partition, parentId, url, creds, allowPasskeys, loginHint, accountId, accountLabel, passkey }) {
   const ses = session.fromPartition(partition); // no "persist:" prefix = memory only
   if (!parentId) prepareSession(ses, loginHint);
 
@@ -331,6 +371,9 @@ function createTabView({ tenantId, name, partition, parentId, url, creds, allowP
   const tab = {
     id: `tab-${++tabCounter}`,
     tenantId,
+    accountId: accountId || null,
+    accountLabel: accountLabel || '',
+    passkey: !!passkey,
     name,
     partition,
     parentId: parentId || null,
@@ -405,7 +448,7 @@ function wireTab(tab) {
     if (autofill.isLoginUrl(url)) {
       tab.loginLoads++;
       const password = tab.loginLoads <= PASSWORD_FILL_LOADS ? tab.creds.password : '';
-      wc.executeJavaScriptInIsolatedWorld(999, [{ code: autofill.buildScript({ email: tab.creds.email, password }) }]).catch(() => {});
+      wc.executeJavaScriptInIsolatedWorld(999, [{ code: autofill.buildScript({ email: tab.creds.email, password, passkey: tab.passkey }) }]).catch(() => {});
     } else if (tab.loginLoads > 0 && /(^|\.)microsoft\.com$|(^|\.)office\.com$|(^|\.)microsoftonline\.com$/.test(safeHost(url))) {
       // Signed in and through to a Microsoft portal: forget the credentials for this tab.
       tab.creds = null;
@@ -525,29 +568,53 @@ function safeHost(url) {
   }
 }
 
-function mainTabFor(tenantId) {
-  return [...tabs.values()].find((t) => t.tenantId === tenantId && !t.parentId) || null;
+// A tenant's main tab (not its ↗ extra tabs). With an account: that account's tab.
+// Without: the one used most recently, if any is open.
+function mainTabFor(tenantId, accountId) {
+  const list = [...tabs.values()].filter((t) => t.tenantId === tenantId && !t.parentId && (!accountId || t.accountId === accountId));
+  return list.sort((a, b) => (b.lastUsed || 0) - (a.lastUsed || 0))[0] || null;
 }
 
-function openTenant(tenantId, { url } = {}) {
-  // Already open? Just switch to it.
-  const existing = mainTabFor(tenantId);
+// What an account needs to sign in. Passkey accounts get no password, so it's never typed.
+function signInFor(account) {
+  if (!account) return { creds: null, allowPasskeys: false, passkey: false, loginHint: '' };
+  const passkey = account.method === 'passkey';
+  return {
+    creds: { email: account.email, password: passkey ? '' : account.password },
+    allowPasskeys: passkey || !!account.allowPasskeys,
+    passkey,
+    loginHint: account.email,
+  };
+}
+
+function accountLabelOf(tenant, account) {
+  if (!account || (tenant.accounts || []).length < 2) return '';
+  return account.label || account.email || 'Account';
+}
+
+// Opens (or switches to) a tenant. accountId picks the account; without one, an already open
+// tab of the tenant is used, otherwise the main account signs in.
+function openTenant(tenantId, { url, accountId } = {}) {
+  const existing = mainTabFor(tenantId, accountId);
   if (existing) {
+    if (url) return openChildTab(existing, url).id;
     selectTab(existing.id);
     return existing.id;
   }
   const tenant = vault.get(tenantId);
+  const account = vault.account(tenantId, accountId);
   vault.touch(tenantId);
-  const partition = `tenanthop-${tenantId}-${Date.now()}-${tabCounter + 1}`;
-  startActivity(partition, tenantId, tenant.name);
+  const label = accountLabelOf(tenant, account);
+  const partition = `tenanthop-${tenantId}-${account ? account.id : 'none'}-${Date.now()}-${tabCounter + 1}`;
+  startActivity(partition, tenantId, label ? `${tenant.name} (${label})` : tenant.name);
   const tab = createTabView({
     tenantId,
     name: tenant.name,
     partition,
     url: url || tenant.startUrl || DEFAULT_START_URL,
-    creds: { email: tenant.email, password: tenant.password },
-    allowPasskeys: tenant.allowPasskeys,
-    loginHint: tenant.email,
+    ...signInFor(account),
+    accountId: account ? account.id : null,
+    accountLabel: label,
   });
   selectTab(tab.id);
   return tab.id;
@@ -566,13 +633,18 @@ function portalDomain(t) {
 
 // Open a tenant straight into one admin centre (right-click menu, details panel, Ctrl+K).
 // Already signed in: a new ↗ tab in the same session. Otherwise: sign in, landing there.
-function openTenantAt(tenantId, key) {
+function openTenantAt(tenantId, key, accountId) {
   const tenant = vault.get(tenantId);
   const portal = portalByKey(key, portalDomain(tenant));
   if (!portal) throw new Error('NOT_FOUND');
-  const tab = mainTabFor(tenantId);
-  if (tab) return openChildTab(tab, portal.url).id;
-  return openTenant(tenantId, { url: portal.url });
+  return openTenant(tenantId, { url: portal.url, accountId });
+}
+
+function openUser({ tenantId, accountId, kind, id, address }) {
+  const page = userPageFor({ kind, id });
+  if (page.copy && address) clipboard.writeText(String(address).slice(0, 320));
+  openTenant(tenantId, { url: page.url, accountId });
+  return { where: page.where, copied: page.copy && !!address };
 }
 
 function selectTabByNumber(n) {
@@ -597,22 +669,36 @@ function showTenantMenu(id, x, y) {
   const t = vault.get(id);
   const open = !!mainTabFor(id);
   const act = (action) => () => send('ui:tenant-action', { id, action });
+  const accounts = t.accounts || [];
+  const many = accounts.length > 1;
+  const accName = (a) => `${a.label || a.email || 'Account'}${a.label && a.email ? ` (${a.email})` : ''}`;
+  const copyItem = (what, a) => ({
+    label: many ? accName(a) : what === 'email' ? 'Copy email' : 'Copy password',
+    enabled: what === 'email' ? !!a.email : !!a.password,
+    click: safely(() => {
+      copyTemporarily(what === 'email' ? a.email : a.password);
+      send('ui:toast', { kind: 'info', text: what === 'email' ? 'Email copied.' : `Password copied. It will be cleared in ${CLIPBOARD_CLEAR_MS / 1000} seconds.` });
+    }),
+  });
   const items = [
-    { label: open ? 'Switch to tab' : 'Sign in', click: safely(() => openTenant(id)) },
+    many
+      ? {
+          label: 'Sign in as',
+          submenu: accounts.map((a) => ({ label: `${accName(a)}${mainTabFor(id, a.id) ? '  (open)' : ''}`, click: safely(() => openTenant(id, { accountId: a.id })) })),
+        }
+      : { label: open ? 'Switch to tab' : 'Sign in', click: safely(() => openTenant(id)) },
     { label: 'Open in', submenu: portalLinks(portalDomain(t)).map((p) => ({ label: p.label, click: safely(() => openTenantAt(id, p.key)) })) },
     { label: 'Check mail domains', click: act('mailcheck') },
     reportJobs.has(id)
       ? { label: 'Report running…', enabled: false }
       : { label: 'Run report', click: safely(() => startReport(id)) },
     { type: 'separator' },
-    { label: 'Copy email', enabled: !!t.email, click: safely(() => {
-      copyTemporarily(t.email);
-      send('ui:toast', { kind: 'info', text: 'Email copied.' });
-    }) },
-    { label: 'Copy password', enabled: !!t.password, click: safely(() => {
-      copyTemporarily(t.password);
-      send('ui:toast', { kind: 'info', text: `Password copied. It will be cleared in ${CLIPBOARD_CLEAR_MS / 1000} seconds.` });
-    }) },
+    ...(many
+      ? [
+          { label: 'Copy email', submenu: accounts.map((a) => copyItem('email', a)) },
+          { label: 'Copy password', submenu: accounts.map((a) => copyItem('password', a)) },
+        ]
+      : [copyItem('email', accounts[0] || { email: t.email, password: t.password }), copyItem('password', accounts[0] || { email: t.email, password: t.password })]),
     { type: 'separator' },
     { label: t.favourite ? 'Remove from favourites' : 'Add to favourites', click: act('favourite') },
     { label: 'Edit…', click: act('edit') },
@@ -672,6 +758,9 @@ function openChildTab(parent, url) {
     url,
     creds: null,
     allowPasskeys: parent.allowPasskeys,
+    accountId: parent.accountId,
+    accountLabel: parent.accountLabel,
+    passkey: parent.passkey,
   });
   selectTab(child.id);
   return child;
@@ -682,8 +771,16 @@ async function signInAgain(id) {
   const tab = tabs.get(id);
   if (!tab || tab.view.webContents.isDestroyed()) return;
   const tenant = vault.get(tab.tenantId);
+  let account = null;
+  try {
+    account = vault.account(tab.tenantId, tab.accountId);
+  } catch {
+    account = vault.account(tab.tenantId); // that account was removed: use the main one
+  }
   await wipeSession(tab.partition);
-  setCreds(tab, { email: tenant.email, password: tenant.password });
+  const sign = signInFor(account);
+  tab.passkey = sign.passkey;
+  setCreds(tab, sign.creds);
   layoutViews();
   pushTabs();
   tab.view.webContents.loadURL(tenant.startUrl || DEFAULT_START_URL).catch(() => {});
@@ -729,6 +826,7 @@ async function closeTab(id) {
   if (!tab) return;
   tabs.delete(id);
   clearTimeout(tab.credsTimer);
+  clearInterval(tab.rejectTimer);
   tab.creds = null;
   try {
     win.contentView.removeChildView(tab.view);
@@ -1059,18 +1157,27 @@ async function pumpReports() {
 }
 
 async function runReport(job, tenant) {
-  // Use the tenant's tab, opening it (and signing in with auto-fill) if needed.
-  let tab = mainTabFor(tenant.id);
+  // Use the main account's tab, or another account's tab that is already signed in,
+  // opening the main account (and signing in with auto-fill) if none is open.
+  const main = (tenant.accounts || [])[0];
+  let tab = (main && mainTabFor(tenant.id, main.id)) || mainTabFor(tenant.id);
   if (!tab) {
-    openTenant(tenant.id);
-    tab = mainTabFor(tenant.id);
+    openTenant(tenant.id, { accountId: main && main.id });
+    tab = mainTabFor(tenant.id, main && main.id);
     reportProgress(job, { step: 'Waiting for you to finish signing in' });
   }
   await waitForSignIn(tab, job);
   if (job.cancelled) throw new Error('REPORT_CANCELLED');
 
+  let account = null;
+  try {
+    account = vault.account(tenant.id, tab.accountId);
+  } catch {
+    account = main || null;
+  }
+  const loginHint = (account && account.email) || tenant.email;
   const ses = session.fromPartition(tab.partition);
-  const authOpts = { ses, parent: win, tenantName: tenant.name, tenant: reportAuthority(tenant), loginHint: tenant.email, allowPasskeys: tenant.allowPasskeys, job };
+  const authOpts = { ses, parent: win, tenantName: tenant.name, tenant: reportAuthority(tenant), loginHint, allowPasskeys: signInFor(account).allowPasskeys, job };
   reportProgress(job, { step: 'Getting permission to read the tenant' });
   let graphToken;
   try {
@@ -1102,14 +1209,14 @@ async function runReport(job, tenant) {
   const initial = tenantDomains(tenant).find((d) => /onmicrosoft\.com$/i.test(d)) || '';
   const graph = graphClient(graphToken.accessToken, fetchFn);
   const exchange = exoToken
-    ? exchangeClient(exoToken.accessToken, tid, `UPN:${exoToken.upn || tenant.email}`, fetchFn, {
+    ? exchangeClient(exoToken.accessToken, tid, `UPN:${exoToken.upn || loginHint}`, fetchFn, {
         fallbackAnchor: initial ? `UPN:SystemMailbox{bb558c35-97f1-4cb9-8ff7-d53741dc928c}@${initial}` : null,
       })
     : null;
   reportProgress(job, { state: 'running' });
   const data = await collect({ graph, exchange, dns: makeDns() }, { exchangeError, onProgress: (p) => reportProgress(job, p) });
   if (job.cancelled) throw new Error('REPORT_CANCELLED');
-  const adminUpn = graphToken.upn || tenant.email;
+  const adminUpn = graphToken.upn || loginHint;
   // Compare with this tenant's previous report, if there is one.
   const snapshot = snapshotOf(data);
   let changes = null;
@@ -1369,6 +1476,7 @@ function appState() {
     idleCloseHours: settings.idleCloseHours,
     checkUpdates: settings.checkUpdates,
     reportKeep: settings.reportKeep || 0,
+    passwordDays: PASSWORD_DAYS_CHOICES.includes(Number(settings.passwordDays)) ? Number(settings.passwordDays) : 90,
     update: latestUpdate,
     lastUpdateCheck,
     whatsNew: pendingWhatsNew,
@@ -1415,7 +1523,13 @@ function registerIpc() {
   handle('tenants:add', (data) => vault.add(data));
   handle('tenants:update', ({ id, data }) => {
     const t = vault.update(id, data);
-    for (const tab of tabs.values()) if (tab.tenantId === id) tab.name = t.name;
+    const full = vault.get(id);
+    for (const tab of tabs.values()) {
+      if (tab.tenantId !== id) continue;
+      tab.name = t.name;
+      const a = full.accounts.find((x) => x.id === tab.accountId);
+      tab.accountLabel = accountLabelOf(full, a);
+    }
     pushTabs();
     return t;
   });
@@ -1424,15 +1538,27 @@ function registerIpc() {
   handle('tenants:purge', (id) => vault.purge(id));
   handle('tenants:emptyBin', () => vault.emptyBin());
 
-  handle('clip:copy', ({ id, field }) => {
+  handle('clip:copy', ({ id, field, accountId }) => {
     if (!['email', 'password', 'domain'].includes(field)) throw new Error('FORBIDDEN');
-    const value = vault.get(id)[field];
+    const value = field === 'domain' ? vault.get(id).domain : (vault.account(id, accountId) || {})[field];
     if (!value) throw new Error('NOTHING_TO_COPY');
     copyTemporarily(value);
     return { clearsInSeconds: CLIPBOARD_CLEAR_MS / 1000 };
   });
 
-  handle('tabs:open', (tenantId) => openTenant(tenantId));
+  handle('tabs:open', (arg) => (arg && typeof arg === 'object' ? openTenant(arg.tenantId, { accountId: arg.accountId || undefined }) : openTenant(arg)));
+  handle('tabs:openUser', (arg) => openUser(arg || {}));
+  handle('tenants:setPassword', async ({ tenantId, accountId, password, tabId } = {}) => {
+    const t = vault.setAccountPassword(tenantId, accountId, password);
+    const tab = tabId && tabs.get(tabId);
+    if (tab && tab.tenantId === tenantId && tab.accountId === accountId) await signInAgain(tabId);
+    return t;
+  });
+  handle('settings:passwordDays', (days) => {
+    settings.passwordDays = PASSWORD_DAYS_CHOICES.includes(Number(days)) ? Number(days) : 90;
+    saveSettings();
+    return settings.passwordDays;
+  });
   handle('reports:run', (tenantId) => startReport(tenantId));
   handle('mail:check', (arg) => runMailCheck(arg || {}));
   handle('mail:tenantDomains', (tenantId) => {
@@ -1488,7 +1614,7 @@ function registerIpc() {
     if (tab && !tab.view.webContents.isDestroyed()) tab.view.webContents.stopFindInPage('clearSelection');
   });
   handle('tabs:portals', ({ id, x, y }) => showPortalsMenu(id, x, y));
-  handle('tabs:openAt', ({ tenantId, key }) => openTenantAt(tenantId, key));
+  handle('tabs:openAt', ({ tenantId, key, accountId }) => openTenantAt(tenantId, key, accountId || undefined));
   handle('tenants:menu', ({ id, x, y }) => showTenantMenu(id, x, y));
   handle('portals:list', (tenantId) => {
     let domain = '';

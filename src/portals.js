@@ -28,4 +28,17 @@ function portalByKey(key, domain) {
   return portalLinks(domain).find((p) => p.key === key) || null;
 }
 
-module.exports = { portalLinks, portalByKey, sharePointAdminUrl };
+const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+// Where a person found in a report opens: their Entra user page, or for mailboxes and
+// contacts the Exchange list (its address is copied, ready to paste into the search box).
+function userPageFor({ kind, id }) {
+  const k = String(kind || '').toLowerCase();
+  if (k === 'contact') return { url: 'https://admin.exchange.microsoft.com/#/contacts', copy: true, where: 'Exchange contacts' };
+  if (/mailbox/.test(k)) return { url: 'https://admin.exchange.microsoft.com/#/mailboxes', copy: true, where: 'Exchange mailboxes' };
+  if (GUID.test(String(id || ''))) return { url: `https://entra.microsoft.com/#view/Microsoft_AAD_UsersAndTenants/UserProfileMenuBlade/~/overview/userId/${String(id).toLowerCase()}`, copy: false, where: 'Entra' };
+  return { url: 'https://entra.microsoft.com/#view/Microsoft_AAD_UsersAndTenants/UserManagementMenuBlade/~/AllUsers', copy: true, where: 'Entra users' };
+}
+
+module.exports = { portalLinks, portalByKey, sharePointAdminUrl, userPageFor };
+

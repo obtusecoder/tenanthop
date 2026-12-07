@@ -1,5 +1,16 @@
 [
   {
+    "version": "1.5.0",
+    "changes": [
+      "Several accounts per tenant, such as the global admin, a break-glass account and a shared mailbox login. Choose which one to sign in with; each gets its own private tab, and the first is the main one used for reports.",
+      "When Microsoft rejects a saved password, TenantHop stops typing it and asks for the new one, then signs in again.",
+      "Each account shows how old its saved password is. Settings > Security sets when an old password is flagged (90 days to start with).",
+      "Health badges in the tenant list: Secure Score, a trial ending or licence renewing soon, mail domains that need fixing, an old report and an old saved password. Run a report again to get the badges for a tenant.",
+      "Accounts can sign in with a passkey or security key instead of a password. TenantHop types the email only, and the Signing in screen explains what to choose.",
+      "Ctrl+K finds people and mailboxes from each tenant's newest report. Pick one to open the tenant at their Entra user page, or in Exchange for mailboxes and contacts."
+    ]
+  },
+  {
     "version": "1.4.4",
     "changes": [
       "The TenantHop icon now shows at the top left of the window, where there used to be a grey square."

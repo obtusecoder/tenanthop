@@ -44,6 +44,7 @@
     REPORT_SIGNIN_REFUSED: 'Microsoft refused the sign-in for the report.',
     REPORT_MISSING: "That report can't be opened. It is missing, or was made before a backup was restored.",
     REPORT_FAILED: "The report couldn't be made.",
+    ACCOUNT_NOT_FOUND: 'That account is no longer saved with this tenant.',
   };
 
   class AppError extends Error {}
@@ -115,6 +116,92 @@
 
   function daysLeft(ms) {
     return Math.max(0, Math.ceil((ms - Date.now()) / 864e5));
+  }
+
+  function daysSince(ms) {
+    return Math.max(0, Math.floor((Date.now() - ms) / 864e5));
+  }
+
+  function shortDate(ms) {
+    const d = new Date(ms);
+    return d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', ...(d.getFullYear() !== new Date().getFullYear() ? { year: 'numeric' } : {}) });
+  }
+
+  // ---- accounts (a tenant can have several: global admin, break-glass, a shared mailbox login...)
+
+  function accountsOf(t) {
+    return (t && t.accounts) || [];
+  }
+
+  function accountName(a) {
+    return (a && (a.label || a.email)) || 'Account';
+  }
+
+  function accountOf(tenant, accountId) {
+    const list = accountsOf(tenant);
+    return (accountId && list.find((a) => a.id === accountId)) || list[0] || null;
+  }
+
+  // "Password saved 40 days ago" / "at least 40 days ago" (saved before TenantHop kept track).
+  function passwordAge(a) {
+    if (!a || !a.hasPassword || !a.pwSince) return null;
+    const days = daysSince(a.pwSince);
+    return { days, exact: a.pwExact !== false, text: `${a.pwExact === false ? 'at least ' : ''}${days === 0 ? 'today' : days === 1 ? '1 day' : `${days} days`}` };
+  }
+
+  function passwordIsOld(a) {
+    const limit = Number(state.app && state.app.passwordDays) || 0;
+    const age = passwordAge(a);
+    return !!(limit && age && a.method !== 'passkey' && age.days >= limit);
+  }
+
+  // ---- health badges (from the tenant's newest report and its saved passwords)
+
+  const REPORT_OLD_DAYS = 30;
+  const SOON_DAYS = 30;
+
+  function latestReportFor(id) {
+    return state.reports.find((r) => r.tenantId === id && !r.unreadable) || null;
+  }
+
+  /** [{ level: 'bad'|'warn'|'info'|'ok', text, title }] most important first */
+  function healthOf(t) {
+    const out = [];
+    const r = latestReportFor(t.id);
+    const s = (r && r.summary) || {};
+    if (s.expired && s.expired.length) out.push({ level: 'bad', text: 'Licence expired', title: `Expired or suspended: ${s.expired.join(', ')}` });
+    if (s.mail && s.mail.fix) {
+      out.push({ level: 'bad', text: `${s.mail.fix} mail domain${s.mail.fix === 1 ? '' : 's'} to fix`, title: `Needs fixing: ${(s.mail.fixDomains || []).join(', ')}. Open the report's Mail settings tab, or use Mail check.`, part: 'mail' });
+    }
+    if (s.score) {
+      const pct = s.score.pct;
+      out.push({ level: pct < 40 ? 'bad' : pct < 60 ? 'warn' : 'ok', text: `Score ${pct}%`, title: `Secure Score ${s.score.current} of ${s.score.max} on ${shortDate(r.createdAt)}`, part: 'overview' });
+    }
+    const soon = (x) => x && x.at - Date.now() <= SOON_DAYS * 864e5 && x.at >= Date.now() - 864e5;
+    if (soon(s.trial)) out.push({ level: 'warn', text: `Trial ends ${shortDate(s.trial.at)}`, title: `${s.trial.name}: the trial ends on ${shortDate(s.trial.at)}`, part: 'licences' });
+    if (soon(s.renewal)) out.push({ level: 'info', text: `Renews ${shortDate(s.renewal.at)}`, title: `${s.renewal.name} renews or ends on ${shortDate(s.renewal.at)}`, part: 'licences' });
+    const old = accountsOf(t).filter(passwordIsOld);
+    if (old.length) {
+      const oldest = Math.max(...old.map((a) => passwordAge(a).days));
+      out.push({ level: 'warn', text: `Password ${oldest} days old`, title: old.map((a) => `${accountName(a)}: saved ${passwordAge(a).text} ago`).join('\n') });
+    }
+    if (r && daysSince(r.createdAt) > REPORT_OLD_DAYS) out.push({ level: 'info', text: `Report ${daysSince(r.createdAt)} days old`, title: `The newest report is from ${shortDate(r.createdAt)}. Run it again for current figures.` });
+    const order = { bad: 0, warn: 1, info: 2, ok: 3 };
+    return out.sort((a, b) => order[a.level] - order[b.level]);
+  }
+
+  function badgesHtml(list, { limit = 99, reportId = '' } = {}) {
+    const shown = list.slice(0, limit);
+    const more = list.length - shown.length;
+    return (
+      shown
+        .map((b) =>
+          reportId && b.part
+            ? `<button class="hb ${b.level}" title="${esc(b.title)}" data-ropen="${esc(reportId)}" data-part="${esc(b.part)}">${esc(b.text)}</button>`
+            : `<span class="hb ${b.level}" title="${esc(b.title)}">${esc(b.text)}</span>`
+        )
+        .join('') + (more > 0 ? `<span class="more" title="${esc(list.slice(limit).map((b) => b.text).join('\n'))}">+${more}</span>` : '')
+    );
   }
 
   const ICONS = {
@@ -430,18 +517,33 @@
     return [...set.values()].sort((a, b) => a.localeCompare(b));
   }
 
-  // The main tab for a tenant (not its ↗ extra tabs), if it is open.
-  function tabForTenant(id) {
-    return state.tabs.find((t) => t.tenantId === id && !t.isChild) || null;
+  // A tenant's main tab (not its ↗ extra tabs), if it is open. With an account: that account's tab.
+  function tabForTenant(id, accountId) {
+    const list = state.tabs.filter((t) => t.tenantId === id && !t.isChild && (!accountId || t.accountId === accountId));
+    return list.sort((a, b) => (b.lastUsed || 0) - (a.lastUsed || 0))[0] || null;
   }
 
-  // { cls, text } for the Status column, palette and status bar
-  function tenantStatus(t) {
-    const tab = tabForTenant(t.id);
+  function openTabsOf(id) {
+    return state.tabs.filter((t) => t.tenantId === id && !t.isChild);
+  }
+
+  function tabStatus(tab, tenant) {
     if (!tab) return { key: 'none', cls: 'st-none', text: 'Not open' };
     if (tab.covered) return { key: 'wait', cls: 'st-wait', text: 'Signing in' };
-    if (tab.onSignInPage) return { key: 'wait', cls: 'st-wait', text: t.hasPassword ? 'Waiting for 2FA' : 'Waiting for sign-in' };
+    if (tab.onSignInPage) {
+      const a = accountOf(tenant, tab.accountId);
+      return { key: 'wait', cls: 'st-wait', text: tab.passkey ? 'Waiting for passkey' : a && a.hasPassword ? 'Waiting for 2FA' : 'Waiting for sign-in' };
+    }
     return { key: 'live', cls: 'st-live', text: 'Signed in' };
+  }
+
+  // { cls, text } for the Status column, palette and status bar. Several accounts open: the best one.
+  function tenantStatus(t) {
+    const open = openTabsOf(t.id);
+    if (!open.length) return tabStatus(null, t);
+    const order = { live: 0, wait: 1, none: 2 };
+    const best = open.map((x) => tabStatus(x, t)).sort((a, b) => order[a.key] - order[b.key])[0];
+    return open.length > 1 ? { ...best, text: `${best.text} (${open.length} accounts)` } : best;
   }
 
   function filtered() {
@@ -449,7 +551,7 @@
     const list = state.tenants.filter((t) => {
       if (state.tag && !t.tags.some((x) => x.toLowerCase() === state.tag.toLowerCase())) return false;
       if (!words.length) return true;
-      const hay = `${t.name} ${domainsOf(t).join(' ')} ${t.email} ${t.tags.join(' ')} ${t.notes} ${t.tenantId || ''}`.toLowerCase();
+      const hay = `${t.name} ${domainsOf(t).join(' ')} ${accountsOf(t).map((a) => `${a.email} ${a.label}`).join(' ')} ${t.email} ${t.tags.join(' ')} ${t.notes} ${t.tenantId || ''}`.toLowerCase();
       return words.every((w) => hay.includes(w));
     });
     const { key, dir } = state.sort;
@@ -472,6 +574,7 @@
     { key: 'domain', label: 'Domain' },
     { key: 'email', label: 'Admin account' },
     { key: 'tags', label: 'Tags', fixed: true },
+    { key: 'health', label: 'Health', fixed: true },
     { key: 'last', label: 'Last opened' },
     { key: 'status', label: 'Status' },
   ];
@@ -565,8 +668,9 @@
             <td class="fav"><button class="icon-btn${t.favourite ? ' on' : ''}" data-fav title="${t.favourite ? 'Remove from favourites' : 'Add to favourites'}">${icon('star')}</button></td>
             <td><span class="nm">${markEl(t.name)}${esc(t.name)}</span></td>
             <td class="muted">${esc(t.domain)}${t.otherDomains && t.otherDomains.length ? ` <span class="more" title="${esc(t.otherDomains.join(', '))}">+${t.otherDomains.length}</span>` : ''}</td>
-            <td class="muted">${esc(t.email)}</td>
+            <td class="muted">${esc(t.email)}${accountsOf(t).length > 1 ? ` <span class="more" title="${esc(accountsOf(t).slice(1).map((a) => `${accountName(a)}${a.label && a.email ? ` (${a.email})` : ''}`).join('\n'))}">+${accountsOf(t).length - 1}</span>` : ''}</td>
             <td>${t.tags.map((g) => `<span class="tag">${esc(g)}</span>`).join('')}</td>
+            <td class="health">${badgesHtml(healthOf(t), { limit: 2 })}</td>
             <td class="muted">${esc(fmtWhen(t.lastUsedAt))}</td>
             <td class="${st.cls}">${st.text}</td>
           </tr>`;
@@ -630,21 +734,22 @@
     }
     const open = !!tabForTenant(t.id);
     const st = tenantStatus(t);
+    const accounts = accountsOf(t);
+    const many = accounts.length > 1;
+    const health = healthOf(t);
+    const latest = latestReportFor(t.id);
     box.innerHTML = `
       <div class="dh">${markEl(t.name, true)}<div><b>${esc(t.name)}</b><span>${esc(t.domain || t.email || '')}</span></div></div>
-      <button class="btn primary wide" data-open>${open ? 'Switch to tab' : 'Sign in'}</button>
+      <button class="btn primary wide" data-open>${open ? 'Switch to tab' : many ? 'Sign in…' : 'Sign in'}</button>
+      ${health.length ? `<div class="hbs">${badgesHtml(health, { reportId: latest ? latest.id : '' })}</div>` : ''}
+      <div class="dsec">${many ? `Accounts <span class="muted small">(the first is the main one, used for reports)</span>` : 'Admin account'}</div>
+      ${accounts.length ? `<ul class="accts">${accounts.map((a) => accountRowHtml(t, a, many)).join('')}</ul>` : '<p class="muted">No account saved. Use Edit to add one.</p>'}
       <dl>
-        <dt>Admin account</dt><dd class="one" title="${esc(t.email)}">${esc(t.email) || '<span class="muted">Not saved</span>'}</dd>
         ${t.otherDomains && t.otherDomains.length ? `<dt>Other domains</dt><dd>${t.otherDomains.map(esc).join('<br />')}</dd>` : ''}
         <dt>Tenant ID</dt><dd>${t.tenantId ? esc(t.tenantId) : t.domain || t.email ? '<button class="link-btn" data-lookup>Look up</button>' : '<span class="muted">Add a domain to look it up</span>'}</dd>
         <dt>Status</dt><dd class="${st.cls}">${st.text}</dd>
-        <dt>Passkey sign-in</dt><dd>${t.allowPasskeys ? 'On' : 'Off'}</dd>
         <dt>Start page</dt><dd>${t.startUrl ? esc(t.startUrl) : 'Microsoft 365 admin centre'}</dd>
       </dl>
-      <div class="drow">
-        <button class="btn small" data-copy="email" ${t.email ? '' : 'disabled'}>${icon('mail')}Copy email</button>
-        <button class="btn small" data-copy="password" ${t.hasPassword ? '' : 'disabled'}>${icon('key')}Copy password</button>
-      </div>
       <div class="dsec">Open in</div>
       <div class="centres">${state.portals
         .filter((p) => p.key !== 'm365')
@@ -656,7 +761,8 @@
       <div class="dfoot"><button class="btn small" data-edit>Edit</button><button class="btn small danger" data-delete>Delete</button></div>`;
     paint(box);
     $('[data-open]', box).onclick = () => openTenant(t.id);
-    $$('[data-copy]', box).forEach((b) => (b.onclick = () => copyField(t.id, b.dataset.copy)));
+    $$('[data-copy]', box).forEach((b) => (b.onclick = () => copyField(t.id, b.dataset.copy, b.dataset.acc)));
+    $$('[data-acc-open]', box).forEach((b) => (b.onclick = () => openTenant(t.id, b.dataset.accOpen)));
     $$('[data-portal]', box).forEach((b) => (b.onclick = () => openTenantAt(t.id, b.dataset.portal)));
     $('[data-edit]', box).onclick = () => editTenant(t.id);
     $('[data-delete]', box).onclick = () => deleteTenant(t.id);
@@ -664,6 +770,27 @@
     if (lk) lk.onclick = () => lookupAndSave(t);
     paintMeters(box);
     wireReportButtons(box);
+  }
+
+  // One account in the details panel: who, how it signs in, password age, and its buttons.
+  function accountRowHtml(t, a, many) {
+    const age = passwordAge(a);
+    const tab = many ? tabForTenant(t.id, a.id) : null;
+    const how =
+      a.method === 'passkey'
+        ? 'Passkey or security key'
+        : a.hasPassword
+          ? `Password saved ${age ? (age.days === 0 ? 'today' : `${age.text} ago`) : ''}`
+          : 'No password saved';
+    return `<li class="acct">
+        <div class="who">${many ? `<b>${esc(accountName(a))}</b>` : ''}<span class="one" title="${esc(a.email)}">${esc(a.email) || '<span class="muted">No email</span>'}</span>
+          <span class="how${passwordIsOld(a) ? ' warn-text' : ''}">${esc(how)}${passwordIsOld(a) ? '. Time to change it' : ''}</span></div>
+        <div class="drow">
+          ${many ? `<button class="btn small" data-acc-open="${esc(a.id)}">${tab ? 'Switch to tab' : 'Sign in'}</button>` : ''}
+          <button class="btn small" data-copy="email" data-acc="${esc(a.id)}" ${a.email ? '' : 'disabled'}>${icon('mail')}Copy email</button>
+          <button class="btn small" data-copy="password" data-acc="${esc(a.id)}" ${a.hasPassword ? '' : 'disabled'}>${icon('key')}Copy password</button>
+        </div>
+      </li>`;
   }
 
   async function lookupAndSave(t) {
@@ -681,9 +808,47 @@
 
   // ------------------------------------------------------------ tenant actions
 
-  async function openTenant(id) {
+  // Which account to use. One account, or a tab of the tenant already open: no question.
+  // Otherwise (several accounts) you choose. Resolves to an account id, '' for "no preference",
+  // or null when you cancel.
+  async function chooseAccount(t, { verb = 'Sign in to' } = {}) {
+    const list = accountsOf(t);
+    if (list.length < 2) return '';
+    const open = tabForTenant(t.id);
+    if (open) return open.accountId || '';
+    return modal(
+      `<h2>${esc(verb)} ${esc(t.name)} as</h2>
+       <div class="acct-pick">${list
+         .map(
+           (a, i) => `<button class="pick" data-pick="${esc(a.id)}"><span class="n">${i + 1}</span>
+             <span class="who"><b>${esc(accountName(a))}</b>${a.label && a.email ? `<span>${esc(a.email)}</span>` : ''}</span>
+             <span class="muted small">${a.method === 'passkey' ? 'Passkey' : a.hasPassword ? 'Password' : 'No password saved'}${i === 0 ? ', main' : ''}</span></button>`
+         )
+         .join('')}</div>
+       <p class="hint">Each account signs in in its own private tab. Press 1 to ${list.length > 9 ? 9 : list.length}.</p>
+       <div class="modal-actions"><button class="btn" data-cancel>Cancel</button></div>`,
+      (root, close) => {
+        $$('[data-pick]', root).forEach((b) => (b.onclick = () => close(b.dataset.pick)));
+        root.addEventListener('keydown', (e) => {
+          const n = Number(e.key);
+          if (n >= 1 && n <= list.length) {
+            e.preventDefault();
+            close(list[n - 1].id);
+          }
+        });
+        setTimeout(() => $('[data-pick]', root).focus(), 0);
+      },
+      { cls: 'narrowish' }
+    );
+  }
+
+  async function openTenant(id, accountId) {
+    const t = tenantById(id);
+    if (!t) return;
+    if (accountId === undefined) accountId = await chooseAccount(t);
+    if (accountId === null) return;
     try {
-      await call('tabs:open', id);
+      await call('tabs:open', { tenantId: id, accountId });
       await loadTenants(); // updates "Last opened"
     } catch (ex) {
       showError(ex);
@@ -691,9 +856,28 @@
   }
 
   async function openTenantAt(id, key) {
+    const t = tenantById(id);
+    if (!t) return;
+    const accountId = await chooseAccount(t);
+    if (accountId === null) return;
     try {
-      await call('tabs:openAt', { tenantId: id, key });
+      await call('tabs:openAt', { tenantId: id, key, accountId });
       await loadTenants();
+    } catch (ex) {
+      showError(ex);
+    }
+  }
+
+  // A person found in the reports: their user page in Entra, or Exchange for mailboxes and contacts.
+  async function openUser(hit) {
+    const t = tenantById(hit.tenantId);
+    if (!t) return toast('That tenant is no longer saved.', { kind: 'error' });
+    const accountId = await chooseAccount(t, { verb: `Find ${hit.name} in` });
+    if (accountId === null) return;
+    try {
+      const r = await call('tabs:openUser', { tenantId: t.id, accountId, kind: hit.kind, id: hit.id, address: hit.address });
+      await loadTenants();
+      toast(r.copied ? `Opening ${r.where} for ${t.name}. ${hit.address} is copied: paste it into the search box.` : `Opening ${hit.name} in Entra for ${t.name}.`, { ms: 9000 });
     } catch (ex) {
       showError(ex);
     }
@@ -711,9 +895,9 @@
     }
   }
 
-  async function copyField(id, field) {
+  async function copyField(id, field, accountId) {
     try {
-      const r = await call('clip:copy', { id, field });
+      const r = await call('clip:copy', { id, field, accountId: accountId || undefined });
       toast(field === 'password' ? `Password copied. It will be cleared in ${r.clearsInSeconds} seconds.` : 'Email copied.');
     } catch (ex) {
       showError(ex);
@@ -749,8 +933,34 @@
       <button type="button" class="btn" data-od-remove title="Remove this domain">Remove</button></div>`;
   }
 
+  // One account in the editor. New accounts get a "new-" id; the vault gives them a real one.
+  let newAccountCount = 0;
+  function accountEditHtml(a, i) {
+    const passkey = a.method === 'passkey';
+    return `<fieldset class="acct-edit" data-acc-id="${esc(a.id || `new-${++newAccountCount}`)}">
+        <div class="acct-head"><span class="acct-n">${i === 0 ? 'Main account' : `Account ${i + 1}`}</span>
+          <span class="grow"></span>
+          <button type="button" class="link-btn" data-acc-main ${i === 0 ? 'hidden' : ''} title="Make this the main account: used for reports and when you don't choose">Make main</button>
+          <button type="button" class="link-btn danger-text" data-acc-remove>Remove</button></div>
+        <div class="grid2">
+          <label>Name <span class="muted small">(optional)</span><input name="a_label" maxlength="60" value="${esc(a.label || '')}" placeholder="Global admin, Break-glass, Shared mailbox" /></label>
+          <label>Sign in with
+            <select name="a_method"><option value="password" ${passkey ? '' : 'selected'}>Password</option><option value="passkey" ${passkey ? 'selected' : ''}>Passkey or security key</option></select></label>
+        </div>
+        <div class="grid2">
+          <label>Email<input name="a_email" type="email" maxlength="320" value="${esc(a.email || '')}" placeholder="admin@contoso.onmicrosoft.com" /></label>
+          <label><span data-pw-label>${passkey ? 'Password <span class="muted small">(kept for copying, never typed)</span>' : 'Password'}</span>
+            <div class="inline-row"><input name="a_password" type="password" value="${esc(a.password || '')}" />
+            <button type="button" class="btn" data-reveal title="Show or hide the password">Show</button></div>
+          </label>
+        </div>
+        <label class="check" data-allow-row ${passkey ? 'hidden' : ''}><input type="checkbox" name="a_allow" ${a.allowPasskeys ? 'checked' : ''} />
+          <span>Also allow a passkey or security key when Microsoft asks for one</span></label>
+      </fieldset>`;
+  }
+
   async function editTenant(id) {
-    let t = { name: '', domain: '', otherDomains: [], tenantId: '', email: '', password: '', tags: [], notes: '', startUrl: '', allowPasskeys: false };
+    let t = { name: '', domain: '', otherDomains: [], tenantId: '', email: '', password: '', tags: [], notes: '', startUrl: '', allowPasskeys: false, accounts: [] };
     if (id) {
       try {
         t = await call('tenants:get', id);
@@ -773,17 +983,12 @@
           <div class="od-list" data-od-list>${(t.otherDomains || []).map((d) => odRow(d)).join('')}</div>
           <button type="button" class="link-btn" data-add-domain>+ Add domain</button>
         </div>
-        <div class="grid2">
-          <label>Admin email<input name="email" type="email" maxlength="320" value="${esc(t.email)}" placeholder="admin@contoso.onmicrosoft.com" /></label>
-          <label>Password
-            <div class="inline-row"><input name="password" type="password" value="${esc(t.password)}" />
-            <button type="button" class="btn" data-reveal title="Show or hide the password">Show</button></div>
-          </label>
+        <div class="accts-edit">
+          <div class="acct-list" data-acc-list>${(t.accounts && t.accounts.length ? t.accounts : [{ method: 'password' }]).map((a, i) => accountEditHtml(a, i)).join('')}</div>
+          <button type="button" class="link-btn" data-add-acc>+ Add another account</button>
+          <p class="hint">Each account signs in in its own private tab, so two can be open side by side. Choose Passkey for accounts that use Windows Hello, a phone passkey or a security key: TenantHop types the email and Windows asks for the passkey.</p>
         </div>
         <label>Tags <span class="muted small">(separate with commas)</span><input name="tags" maxlength="300" value="${esc(t.tags.join(', '))}" placeholder="Retail, Priority" /></label>
-        <label class="check"><input type="checkbox" name="allowPasskeys" ${t.allowPasskeys ? 'checked' : ''} />
-          <span>Allow passkey / security key sign-in for this tenant</span></label>
-        <p class="hint">Leave off unless this admin account uses a passkey or a security key. When off, Windows won't ask "which security key?" when signing in. Authenticator, app codes and text codes work either way.</p>
         <label>Start page <span class="muted small">(blank opens the Microsoft 365 admin centre)</span>
           <input name="startUrl" maxlength="1000" value="${esc(t.startUrl)}" placeholder="https://admin.microsoft.com" /></label>
         <label>Notes<textarea name="notes" maxlength="20000" placeholder="Break-glass details, who to call, licence notes">${esc(t.notes)}</textarea></label>
@@ -795,16 +1000,53 @@
         const form = $('form', root);
         const f = form.elements;
         const out = $('[data-lookup-out]', root);
-        $('[data-reveal]', root).onclick = (e) => {
-          const showing = f.password.type === 'password';
-          f.password.type = showing ? 'text' : 'password';
-          e.currentTarget.textContent = showing ? 'Hide' : 'Show';
+        // Accounts: add, remove, make main, show password, passkey or password.
+        const accList = $('[data-acc-list]', root);
+        const renumber = () => {
+          $$('.acct-edit', accList).forEach((fs, i) => {
+            $('.acct-n', fs).textContent = i === 0 ? 'Main account' : `Account ${i + 1}`;
+            $('[data-acc-main]', fs).hidden = i === 0;
+          });
+          $('[data-add-acc]', root).hidden = $$('.acct-edit', accList).length >= 10;
         };
+        const wireAccount = (fs) => {
+          $('[data-reveal]', fs).onclick = (e) => {
+            const pw = $('[name=a_password]', fs);
+            const showing = pw.type === 'password';
+            pw.type = showing ? 'text' : 'password';
+            e.currentTarget.textContent = showing ? 'Hide' : 'Show';
+          };
+          $('[name=a_method]', fs).onchange = (e) => {
+            const passkey = e.target.value === 'passkey';
+            $('[data-allow-row]', fs).hidden = passkey;
+            $('[data-pw-label]', fs).innerHTML = passkey ? 'Password <span class="muted small">(kept for copying, never typed)</span>' : 'Password';
+          };
+          $('[data-acc-remove]', fs).onclick = () => {
+            fs.remove();
+            if (!$$('.acct-edit', accList).length) addAccount(false);
+            renumber();
+          };
+          $('[data-acc-main]', fs).onclick = () => {
+            accList.prepend(fs);
+            renumber();
+          };
+        };
+        const addAccount = (focus = true) => {
+          accList.insertAdjacentHTML('beforeend', accountEditHtml({ method: 'password' }, $$('.acct-edit', accList).length));
+          const fs = $$('.acct-edit', accList).pop();
+          wireAccount(fs);
+          renumber();
+          if (focus) $('[name=a_label]', fs).focus();
+        };
+        $$('.acct-edit', accList).forEach(wireAccount);
+        renumber();
+        $('[data-add-acc]', root).onclick = () => addAccount(true);
+        const firstEmail = () => ($('[name=a_email]', accList) || { value: '' }).value;
         let lastLooked = t.domain;
         let pending = null; // a lookup still running when Save is pressed is waited for
         const lookup = (quiet) => (pending = doLookup(quiet).finally(() => (pending = null)));
         const doLookup = async (quiet) => {
-          const q = f.domain.value.trim() || f.email.value.trim();
+          const q = f.domain.value.trim() || firstEmail().trim();
           if (!q) {
             if (!quiet) out.textContent = 'Enter a domain or admin email first.';
             return;
@@ -854,17 +1096,28 @@
             err.textContent = 'The start page must be a web address beginning with https://';
             return;
           }
+          const accounts = $$('.acct-edit', accList).map((fs) => ({
+            id: fs.dataset.accId,
+            label: $('[name=a_label]', fs).value,
+            email: $('[name=a_email]', fs).value,
+            password: $('[name=a_password]', fs).value,
+            method: $('[name=a_method]', fs).value,
+            allowPasskeys: $('[name=a_allow]', fs).checked,
+          }));
+          const named = accounts.filter((a) => a.email.trim() || a.password || a.label.trim());
+          if (named.some((a) => !a.email.trim())) {
+            err.textContent = 'Every account needs an email address.';
+            return;
+          }
           const data = {
             name: f.name.value,
-            email: f.email.value,
             domain: f.domain.value,
             otherDomains: $$('[data-od-list] input', root).map((i) => i.value.trim()).filter(Boolean),
             tenantId,
-            password: f.password.value,
+            accounts: named,
             tags: f.tags.value,
             startUrl,
             notes: f.notes.value,
-            allowPasskeys: f.allowPasskeys.checked,
           };
           try {
             const r = id ? await call('tenants:update', { id, data }) : await call('tenants:add', data);
@@ -873,7 +1126,8 @@
             err.textContent = friendly(ex);
           }
         };
-      }
+      },
+      { cls: 'wide' }
     );
     if (saved) {
       await loadTenants();
@@ -898,9 +1152,9 @@
       `<div class="tab home${state.activeTabId ? '' : ' on'}" data-tab="" role="tab">${PAGE_TITLES[state.page]}</div>` +
       state.tabs
         .map(
-          (t) => `<div class="tab${t.id === state.activeTabId ? ' on' : ''}" data-tab="${esc(t.id)}" role="tab" title="${esc(t.name)}${t.pageTitle ? ': ' + esc(t.pageTitle) : ''}">
+          (t) => `<div class="tab${t.id === state.activeTabId ? ' on' : ''}" data-tab="${esc(t.id)}" role="tab" title="${esc(t.name)}${t.accountLabel ? ` (${esc(t.accountLabel)})` : ''}${t.pageTitle ? ': ' + esc(t.pageTitle) : ''}">
             ${t.loading ? '<span class="spinner"></span>' : `<span class="bar" data-colour="${esc(t.name)}"></span>`}
-            <span class="label">${esc(t.name)}${t.isChild ? ` <span class="sub">${esc(subTitle(t))}</span>` : ''}</span>
+            <span class="label">${esc(t.name)}${t.accountLabel ? ` <span class="sub acc">${esc(t.accountLabel)}</span>` : ''}${t.isChild ? ` <span class="sub">${esc(subTitle(t))}</span>` : ''}</span>
             <button class="icon-btn x" data-close="${esc(t.id)}" title="Close tab (Ctrl+W). Clears its sign-in when it's the tenant's last tab">${icon('close')}</button>
           </div>`
         )
@@ -912,19 +1166,24 @@
     $('#toolbar').hidden = !t;
     $('#edge').hidden = !t;
     $('#signin-hint').hidden = !(t && t.onSignInPage && !t.covered);
+    $('#signin-hint').textContent =
+      t && t.passkey
+        ? 'Sign in with your passkey: choose it when Windows asks, or use your phone or security key. If Microsoft asks for a password, choose "Other ways to sign in" and pick the face, fingerprint, PIN or security key option.'
+        : 'Complete the sign-in on the page below: approve on your phone or type the code.';
     if (t) {
       $('#edge').style.setProperty('--t', tenantColour(t.name));
       $('[data-nav=back]').disabled = !t.canBack;
       $('[data-nav=forward]').disabled = !t.canForward;
-      $('#addr-who').innerHTML = `${markEl(t.name)}${esc(t.name)}`;
+      $('#addr-who').innerHTML = `${markEl(t.name)}${esc(t.name)}${t.accountLabel ? ` <span class="sub">${esc(t.accountLabel)}</span>` : ''}`;
       paint($('#addr-who'));
       $('#address').textContent = t.url.replace(/^https:\/\//, '');
       $('#address').title = t.url;
       const tenant = tenantById(t.tenantId);
-      $('#tb-copy-pw').disabled = !tenant || !tenant.hasPassword;
-      $('#tb-copy-email').disabled = !tenant || !tenant.email;
+      const acc = accountOf(tenant, t.accountId);
+      $('#tb-copy-pw').disabled = !acc || !acc.hasPassword;
+      $('#tb-copy-email').disabled = !acc || !acc.email;
       $('#tb-notes').disabled = !tenant || !tenant.notes;
-      $('#tb-signin').disabled = !tenant || !tenant.email || t.covered;
+      $('#tb-signin').disabled = !acc || !acc.email || t.covered;
       $('#tb-zoom').hidden = t.zoomPercent === 100;
       $('#tb-zoom').textContent = `${t.zoomPercent}%`;
     }
@@ -1020,8 +1279,8 @@
   $('#tb-copy-pw').innerHTML = icon('key');
   $('#tb-notes').innerHTML = icon('note');
   $('#tb-fullscreen').innerHTML = icon('expand');
-  $('#tb-copy-email').onclick = () => activeTab() && copyField(activeTab().tenantId, 'email');
-  $('#tb-copy-pw').onclick = () => activeTab() && copyField(activeTab().tenantId, 'password');
+  $('#tb-copy-email').onclick = () => activeTab() && copyField(activeTab().tenantId, 'email', activeTab().accountId);
+  $('#tb-copy-pw').onclick = () => activeTab() && copyField(activeTab().tenantId, 'password', activeTab().accountId);
   $('#tb-fullscreen').onclick = () => call('win:fullscreen').catch(showError);
   $('#tb-zoom').onclick = () => state.activeTabId && call('tabs:zoom', { id: state.activeTabId, action: 'reset' }).catch(showError);
   $('#tb-signin').onclick = async () => {
@@ -1029,7 +1288,9 @@
     if (!t) return;
     const ok = await confirmBox(
       'Sign in again?',
-      `This signs ${esc(t.name)} out completely, including its other tabs, and signs back in with the saved email and password. You'll need to do the 2FA step again.`,
+      t.passkey
+        ? `This signs ${esc(t.name)}${t.accountLabel ? ` (${esc(t.accountLabel)})` : ''} out completely, including its other tabs, and starts a fresh sign-in with the saved email. You'll need your passkey again.`
+        : `This signs ${esc(t.name)}${t.accountLabel ? ` (${esc(t.accountLabel)})` : ''} out completely, including its other tabs, and signs back in with the saved email and password. You'll need to do the 2FA step again.`,
       'Sign in again'
     );
     if (ok) call('tabs:signInAgain', t.id).catch(showError);
@@ -1131,10 +1392,23 @@
     if (state.coverFor === t.id) return;
     state.coverFor = t.id;
     const el = $('#page');
-    el.innerHTML = `
+    el.innerHTML = t.passkey
+      ? `
       <div class="cover">
         <div class="spinner big"></div>
-        <h2>Signing in to ${esc(t.name)}</h2>
+        <h2>Signing in to ${esc(t.name)}${t.accountLabel ? ` as ${esc(t.accountLabel)}` : ''}</h2>
+        <p>Entering the email. This account uses a passkey, so no password is typed.</p>
+        <ol class="steps">
+          <li>When Windows asks, choose your passkey: Windows Hello (face, fingerprint or PIN), your phone, or a security key.</li>
+          <li>If Microsoft shows a password box instead, choose <b>Other ways to sign in</b>, then the face, fingerprint, PIN or security key option.</li>
+          <li>Using your phone? Scan the QR code Windows shows with the phone that holds the passkey.</li>
+        </ol>
+        <button class="btn" data-uncover>Show the page now</button>
+      </div>`
+      : `
+      <div class="cover">
+        <div class="spinner big"></div>
+        <h2>Signing in to ${esc(t.name)}${t.accountLabel ? ` as ${esc(t.accountLabel)}` : ''}</h2>
         <p>Entering the email and password. The page appears when it's time for your 2FA.</p>
         <button class="btn" data-uncover>Show the page now</button>
       </div>`;
@@ -1159,8 +1433,10 @@
     if (t) {
       const tenant = tenantById(t.tenantId);
       if (tenant) {
-        const st = tenantStatus(tenant);
-        const text = st.key === 'live' && tenant.email ? `Signed in as ${tenant.email}` : st.text;
+        const main = t.isChild ? tabForTenant(tenant.id, t.accountId) || t : t;
+        const st = tabStatus(main, tenant);
+        const acc = accountOf(tenant, t.accountId);
+        const text = st.key === 'live' && acc && acc.email ? `Signed in as ${acc.email}` : st.text;
         segs.push(`<span class="dot ${st.key}"></span>${esc(text)}`);
         if (tenant.tenantId) segs.push(`Tenant ID ${esc(tenant.tenantId)}`);
       }
@@ -1573,17 +1849,18 @@
     }
     if (state.reportQuery.trim() !== q || !$('#rpeople')) return; // typed on since
     box.innerHTML = hits.length
-      ? `<h3>People and mailboxes</h3><table class="list"><colgroup><col class="c-name" /><col class="c-date" /><col /><col /><col class="c-act" /></colgroup>
+      ? `<h3>People and mailboxes</h3><table class="list"><colgroup><col class="c-name" /><col class="c-date" /><col /><col /><col class="c-act2" /></colgroup>
         <thead><tr><th>Name</th><th>Address</th><th>What</th><th>Tenant</th><th></th></tr></thead><tbody>${hits
           .map(
-            (h) => `<tr><td>${esc(h.name)}</td><td class="muted">${esc(h.address)}</td><td class="muted">${esc(h.kind)}</td>
+            (h, i) => `<tr><td>${esc(h.name)}</td><td class="muted">${esc(h.address)}</td><td class="muted">${esc(h.kind)}</td>
             <td><span class="nm">${markEl(h.tenantName)}${esc(h.tenantName)}</span> <span class="muted small">report ${esc(fmtWhen(h.createdAt))}</span></td>
-            <td class="actions"><button class="btn small" data-ropen="${esc(h.reportId)}">Open report</button></td></tr>`
+            <td class="actions">${tenantById(h.tenantId) ? `<button class="btn small" data-user="${i}" title="${/mailbox|contact/i.test(h.kind) ? 'Opens the tenant in Exchange, with the address copied for its search box' : 'Opens their user page in Entra'}">Open in ${/mailbox|contact/i.test(h.kind) ? 'Exchange' : 'Entra'}</button>` : ''}<button class="btn small" data-ropen="${esc(h.reportId)}">Open report</button></td></tr>`
           )
           .join('')}</tbody></table>`
       : `<p class="muted">Nobody called "${esc(q)}" in the latest reports. Reports made before version 1.3.1 can't be searched; run them again to include them.</p>`;
     paint(box);
     wireReportButtons(box);
+    $$('[data-user]', box).forEach((b) => (b.onclick = () => openUser(hits[Number(b.dataset.user)])));
   }
 
   // Pick tenants (by tag or one by one) and queue a report for each.
@@ -1999,7 +2276,12 @@
               <select data-idle class="autow">${[0, 1, 2, 4, 8]
                 .map((h) => `<option value="${h}" ${Number(a.idleCloseHours) === h ? 'selected' : ''}>${h ? h + (h === 1 ? ' hour' : ' hours') : 'Never close them'}</option>`)
                 .join('')}</select></label></div>
-             <p class="hint">Closing a forgotten tab also clears its sign-in. A tenant only closes when none of its tabs has been used for that long.</p>`
+             <p class="hint">Closing a forgotten tab also clears its sign-in. A tenant only closes when none of its tabs has been used for that long.</p>
+             <div class="row"><label class="check flat">Flag saved passwords older than
+              <select data-pwdays class="autow">${[0, 30, 60, 90, 180, 365]
+                .map((d) => `<option value="${d}" ${Number(a.passwordDays) === d ? 'selected' : ''}>${d ? d + ' days' : 'Never flag them'}</option>`)
+                .join('')}</select></label></div>
+             <p class="hint">An old password shows as a badge in the tenant list and in the tenant's details, so you remember to change it. Passkey accounts are never flagged.</p>`
         )}
         ${sec(
           'Backups',
@@ -2118,6 +2400,13 @@
           autoLock.value = String(state.app.autoLockMinutes);
         }
       };
+    $('[data-pwdays]', el).onchange = async (e) => {
+      try {
+        state.app.passwordDays = await call('settings:passwordDays', Number(e.target.value));
+      } catch (ex) {
+        showError(ex);
+      }
+    };
     $('[data-idle]', el).onchange = async (e) => {
       try {
         state.app.idleCloseHours = await call('settings:idleClose', Number(e.target.value));
@@ -2179,7 +2468,7 @@
   async function exportCSV() {
     const ok = await confirmBox(
       'Export as spreadsheet?',
-      'The CSV file is not encrypted. Anyone who opens it can read every password. Delete it as soon as you no longer need it.',
+      'The CSV file is not encrypted. Anyone who opens it can read every password. Delete it as soon as you no longer need it.<br /><br />It has one account per tenant (the main one). An encrypted export keeps every account.',
       'Export unencrypted',
       true
     );
@@ -2260,7 +2549,7 @@
     return list;
   }
 
-  function paletteItems(query) {
+  function paletteItems(query, people = []) {
     const words = query.toLowerCase().split(/\s+/).filter(Boolean);
     const groups = [];
     const last = words[words.length - 1] || '';
@@ -2305,6 +2594,20 @@
       if (recent.length) groups.push({ title: 'Recent', items: recent.map(tenantItem) });
     } else if (!portal && !wantsReport) {
       groups.push({ title: 'Tenants', items: matches.slice(0, 8).map(tenantItem) });
+      // Only people whose name or mailbox name matches, not everyone at a matching domain.
+      const pq = query.trim().toLowerCase();
+      const known = people.filter((h) => tenantById(h.tenantId) && (String(h.name).toLowerCase().includes(pq) || String(h.address).split('@')[0].toLowerCase().includes(pq)));
+      if (known.length) {
+        groups.push({
+          title: 'People in the latest reports',
+          items: known.slice(0, 8).map((h) => ({
+            mark: h.tenantName,
+            label: `${esc(h.name)} <em>${esc(h.address)}</em>`,
+            sub: `${esc(h.tenantName)} · ${/mailbox|contact/i.test(h.kind) ? `${esc(h.kind)}, opens Exchange` : `${esc(h.kind)}, opens Entra`}`,
+            run: () => openUser(h),
+          })),
+        });
+      }
     }
     const cmds = paletteCommands().filter((c) => words.every((w) => c.label.toLowerCase().includes(w)));
     groups.push({ title: 'Commands', items: (words.length ? cmds : cmds.slice(0, 6)).map((c) => ({ icon: 'cmd', label: esc(c.label), sub: c.keys || '', run: c.run })) });
@@ -2317,14 +2620,40 @@
     let flat = [];
     let hl = 0;
     modal(
-      `<div class="pq">${icon('search')}<input id="pq" placeholder="Tenant name, or tenant and admin centre: contoso exchange" autocomplete="off" spellcheck="false" /></div>
+      `<div class="pq">${icon('search')}<input id="pq" placeholder="Tenant, tenant and admin centre (contoso exchange), or a person's name" autocomplete="off" spellcheck="false" /></div>
        <div class="plist" id="plist"></div>
-       <div class="pfoot">Enter opens. Add an admin centre after a tenant name to go straight there.</div>`,
+       <div class="pfoot">Enter opens. Add an admin centre after a tenant name to go straight there. People come from each tenant's newest report.</div>`,
       (root, close) => {
         const input = $('#pq', root);
         const box = $('#plist', root);
+        // People are looked up in the saved reports as you type (3 letters or more).
+        let people = [];
+        let peopleFor = '';
+        let peopleTimer = null;
+        const findPeople = () => {
+          clearTimeout(peopleTimer);
+          const q = input.value.trim();
+          if (q.length < 3) {
+            people = [];
+            peopleFor = '';
+            return;
+          }
+          if (q === peopleFor) return;
+          peopleTimer = setTimeout(async () => {
+            let hits = [];
+            try {
+              hits = await call('reports:search', q);
+            } catch {
+              /* locked or no reports: no people */
+            }
+            if (input.value.trim() !== q || !root.isConnected) return;
+            people = hits;
+            peopleFor = q;
+            draw();
+          }, 180);
+        };
         const draw = () => {
-          groups = paletteItems(input.value);
+          groups = paletteItems(input.value, input.value.trim() === peopleFor ? people : []);
           flat = groups.flatMap((g) => g.items);
           hl = Math.min(hl, Math.max(0, flat.length - 1));
           let i = 0;
@@ -2355,6 +2684,7 @@
         input.addEventListener('input', () => {
           hl = 0;
           draw();
+          findPeople();
         });
         input.addEventListener('keydown', (e) => {
           if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
@@ -2480,6 +2810,53 @@
     if (state.page === 'settings' && !state.activeTabId) renderBackupList();
   });
   api.on('report:progress', onReportProgress);
+
+  // Microsoft said the saved password is wrong: offer to save the new one and sign in again.
+  let pwPromptOpen = false;
+  api.on('tabs:password-rejected', async (p) => {
+    if (pwPromptOpen) return;
+    pwPromptOpen = true;
+    try {
+      const who = p.email || p.accountLabel || 'this account';
+      const done = await modal(
+        `<form autocomplete="off" novalidate><h2>Password changed?</h2>
+          <p>Microsoft didn't accept the saved password for <b>${esc(who)}</b> at ${esc(p.name)}. TenantHop has stopped typing it, so the account won't be locked out.</p>
+          <p class="muted">If the password was changed, type the new one. TenantHop saves it and signs in again.</p>
+          <label>New password
+            <div class="inline-row"><input type="password" name="pw" />
+            <button type="button" class="btn" data-reveal>Show</button></div></label>
+          <p class="error" data-err></p>
+          <div class="modal-actions"><button type="button" class="btn" data-cancel>Not now</button>
+          <button class="btn primary">Save and sign in again</button></div></form>`,
+        (root, close) => {
+          const form = $('form', root);
+          $('[data-reveal]', root).onclick = (e) => {
+            const showing = form.elements.pw.type === 'password';
+            form.elements.pw.type = showing ? 'text' : 'password';
+            e.currentTarget.textContent = showing ? 'Hide' : 'Show';
+          };
+          form.onsubmit = async (e) => {
+            e.preventDefault();
+            const pw = form.elements.pw.value;
+            if (!pw) return ($('[data-err]', root).textContent = 'Type the new password, or choose Not now.');
+            try {
+              await call('tenants:setPassword', { tenantId: p.tenantId, accountId: p.accountId, password: pw, tabId: p.tabId });
+              close(true);
+            } catch (ex) {
+              $('[data-err]', root).textContent = friendly(ex);
+            }
+          };
+        }
+      );
+      if (done) {
+        await loadTenants();
+        renderAll();
+        toast('New password saved. Signing in again.');
+      }
+    } finally {
+      pwPromptOpen = false;
+    }
+  });
 
   function renderAll() {
     renderTabs();

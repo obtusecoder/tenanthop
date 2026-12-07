@@ -778,9 +778,36 @@ function render(d, meta) {
 }
 
 // A short summary kept alongside the report for the reports list.
+const SUMMARY_DAY = 24 * 60 * 60 * 1000;
+
+// For the health badges in the tenant list: Secure Score, the soonest licence renewal or
+// trial end, and how many mail domains passed the DNS checks.
+function healthSummary(d) {
+  const now = d.generatedAt || Date.now();
+  const s = d.secureScore;
+  const score = s && s.max > 0 ? { current: Math.round(s.current * 10) / 10, max: s.max, pct: Math.round((s.current / s.max) * 100) } : null;
+  const upcoming = (list) =>
+    list
+      .filter((l) => l.nextDate && l.nextDate >= now - SUMMARY_DAY)
+      .sort((a, b) => a.nextDate - b.nextDate)
+      .map((l) => ({ at: l.nextDate, name: l.name, trial: !!l.trial }))[0] || null;
+  const paid = (d.licences || []).filter((l) => !l.free || l.trial);
+  const expired = paid.filter((l) => l.subStatus === 'Expired' || /suspended/i.test(l.status || '')).map((l) => l.name);
+  const checks = Array.isArray(d.mailChecks) ? d.mailChecks : [];
+  const count = (st) => checks.filter((m) => m.status === st).length;
+  return {
+    score,
+    renewal: upcoming(paid.filter((l) => !l.trial)),
+    trial: upcoming(paid.filter((l) => l.trial)),
+    expired,
+    mail: checks.length ? { domains: checks.length, fix: count('FIX'), warn: count('WARN'), ok: count('OK'), error: count('ERROR'), fixDomains: checks.filter((m) => m.status === 'FIX').map((m) => m.domain) } : null,
+  };
+}
+
 function summary(d) {
   const missing = missingParts(d);
   return {
+    ...healthSummary(d),
     users: d.users.filter((u) => !u.guest).length,
     mailboxes: d.notes.exchange || d.notes.mailboxes ? null : d.mailboxes.length,
     issues: d.checks.filter((c) => c.level !== 'info').length,
@@ -794,4 +821,4 @@ function withChanges(sum, changes) {
   return changes ? { ...sum, changes: changes.count, changesSince: changes.since } : sum;
 }
 
-module.exports = { render, summary, withChanges, esc, missingParts };
+module.exports = { render, summary, healthSummary, withChanges, esc, missingParts };
