@@ -1,5 +1,11 @@
 [
   {
+    "version": "1.6.1",
+    "changes": [
+      "Favourites have their own section at the top of the tenant list, above Other tenants, in the list, cards and icons views."
+    ]
+  },
+  {
     "version": "1.6.0",
     "changes": [
       "Up to 3 reports run at the same time. Sign-ins still happen one tenant at a time, so you're never asked for two MFA codes at once; reports already signed in carry on meanwhile.",
