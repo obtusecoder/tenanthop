@@ -1,5 +1,11 @@
 [
   {
+    "version": "1.5.7",
+    "changes": [
+      "Choose how the tenant list looks with the buttons above it: List (the table), Cards (domain, account, tags, health and status on each card) or Icons (just initials and names, so many fit on screen). Cards and Icons have a sort box. TenantHop remembers your choice."
+    ]
+  },
+  {
     "version": "1.5.6",
     "changes": [
       "Update checks no longer run into GitHub's limit of 60 checks an hour, which showed as \"Couldn't reach GitHub\" while you were online.",
