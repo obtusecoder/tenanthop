@@ -1,5 +1,13 @@
 [
   {
+    "version": "1.5.6",
+    "changes": [
+      "Update checks no longer run into GitHub's limit of 60 checks an hour, which showed as \"Couldn't reach GitHub\" while you were online.",
+      "Settings > Updates shows Update now next to Check now when a new version is available.",
+      "Settings > Import mentions that Bitwarden exports (.json or .csv) can be imported."
+    ]
+  },
+  {
     "version": "1.5.5",
     "changes": [
       "Look up every missing tenant ID at once: click Look up N tenant IDs above the tenant list. Domains that no Microsoft 365 tenant uses are listed so you can fix them.",
