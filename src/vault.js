@@ -622,8 +622,15 @@ class Vault {
 
     const key = (t) => `${String(t.name).trim().toLowerCase()}|${String(t.email).trim().toLowerCase()}`;
     const existing = new Set(this.data.tenants.filter((t) => !t.deletedAt).map(key));
+    // Tenants saved with a name but no login (e.g. an earlier import that missed the logins):
+    // importing a login with the same name fills it in instead of adding a second tenant.
+    const noLogin = new Map();
+    for (const t of this.data.tenants) {
+      if (!t.deletedAt && !(t.accounts || []).length && !t.email && !t.password) noLogin.set(String(t.name).trim().toLowerCase(), t);
+    }
     let added = 0;
     let skipped = 0;
+    let updated = 0;
     const now = Date.now();
     for (const row of rows) {
       let clean;
@@ -637,12 +644,33 @@ class Vault {
         skipped++;
         continue;
       }
+      const bare = clean.accounts.length && noLogin.get(clean.name.trim().toLowerCase());
+      if (bare) {
+        noLogin.delete(clean.name.trim().toLowerCase());
+        existing.delete(key(bare));
+        Object.assign(bare, {
+          accounts: clean.accounts,
+          email: clean.email,
+          password: clean.password,
+          allowPasskeys: clean.allowPasskeys,
+          // Only fill what is empty; anything you typed in TenantHop stays.
+          domain: bare.domain || clean.domain,
+          otherDomains: bare.otherDomains && bare.otherDomains.length ? bare.otherDomains : clean.otherDomains,
+          notes: bare.notes || clean.notes,
+          tags: bare.tags && bare.tags.length ? bare.tags : clean.tags,
+          tenantId: bare.tenantId || clean.tenantId,
+          updatedAt: now,
+        });
+        existing.add(key(bare));
+        updated++;
+        continue;
+      }
       existing.add(key(clean));
       this.data.tenants.push({ id: c.newId(), ...clean, createdAt: now, updatedAt: now, lastUsedAt: null, deletedAt: null });
       added++;
     }
-    if (added) this.save();
-    return { added, skipped };
+    if (added || updated) this.save();
+    return { added, skipped, updated };
   }
 
   // ---------- backups ----------

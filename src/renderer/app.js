@@ -2519,7 +2519,10 @@
     if (!r) return;
     await loadTenants();
     renderAll();
-    toast(`Imported ${r.added} tenant${r.added === 1 ? '' : 's'}${r.skipped ? `. Skipped ${r.skipped} already saved or without a name` : ''}.`, { ms: 9000 });
+    toast(
+      `Imported ${r.added} tenant${r.added === 1 ? '' : 's'}${r.updated ? `. Added the login to ${r.updated} tenant${r.updated === 1 ? '' : 's'} that had none` : ''}${r.skipped ? `. Skipped ${r.skipped} already saved or without a name` : ''}.`,
+      { ms: 9000 }
+    );
   }
 
   // ------------------------------------------------------------ Ctrl+K palette

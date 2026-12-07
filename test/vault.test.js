@@ -142,8 +142,8 @@ test('encrypted export round-trips and skips duplicates', () => {
   const w = new Vault({ dir: tmpDir(), os: fakeOS() });
   w.create();
   assert.throws(() => w.import(file, { password: 'bad-password' }), /WRONG_PASSWORD/);
-  assert.deepEqual(w.import(file, { password: 'export-pass-1' }), { added: 2, skipped: 0 });
-  assert.deepEqual(w.import(file, { password: 'export-pass-1' }), { added: 0, skipped: 2 });
+  assert.deepEqual(w.import(file, { password: 'export-pass-1' }), { added: 2, skipped: 0, updated: 0 });
+  assert.deepEqual(w.import(file, { password: 'export-pass-1' }), { added: 0, skipped: 2, updated: 0 });
   const c = w.list().find((t) => t.name === 'Contoso Ltd');
   assert.equal(w.get(c.id).password, sample.password);
 });
@@ -158,7 +158,7 @@ test('CSV export/import keeps tricky passwords intact', () => {
 
   const w = new Vault({ dir: tmpDir(), os: fakeOS() });
   w.create();
-  assert.deepEqual(w.import(csv), { added: 2, skipped: 0 });
+  assert.deepEqual(w.import(csv), { added: 2, skipped: 0, updated: 0 });
   const byName = Object.fromEntries(w.list().map((t) => [t.name, w.get(t.id)]));
   assert.equal(byName['Contoso Ltd'].password, sample.password);
   assert.equal(byName['=HYPERLINK("x")'].password, '-starts-with-dash');
@@ -169,7 +169,7 @@ test('CSV import understands common column names', () => {
   const v = new Vault({ dir: tmpDir(), os: fakeOS() });
   v.create();
   const csv = '﻿Tenant,Username,Password,Group\r\nNorthwind,admin@nw.com,pw1,Gold\r\n,,,\r\nWoodgrove,admin@wg.com,pw2,\r\n';
-  assert.deepEqual(v.import(csv), { added: 2, skipped: 0 });
+  assert.deepEqual(v.import(csv), { added: 2, skipped: 0, updated: 0 });
   assert.throws(() => v.import('a,b\n1,2'), /CSV_NO_HEADER/);
   assert.throws(() => v.import('{"hello":1}'), /UNKNOWN_FORMAT/);
 });

@@ -153,7 +153,7 @@ test('accounts: encrypted export carries every account; CSV has the main one', (
   v.add({ name: 'Multi', accounts: [{ label: 'GA', email: 'ga@m.com', password: '1' }, { label: 'Shared', email: 'shared@m.com', password: '2', method: 'passkey' }] });
   const enc = v.exportEncrypted('long enough pw');
   const { v: w } = newVault();
-  assert.deepEqual(w.import(enc, { password: 'long enough pw' }), { added: 1, skipped: 0 });
+  assert.deepEqual(w.import(enc, { password: 'long enough pw' }), { added: 1, skipped: 0, updated: 0 });
   const t = w.get(w.list()[0].id);
   assert.deepEqual(t.accounts.map((a) => [a.label, a.email, a.password, a.method]), [
     ['GA', 'ga@m.com', '1', 'password'],
@@ -372,7 +372,7 @@ test('import: a Bitwarden CSV export brings in its logins only', () => {
     'Personal,,note,Wifi code,the code is 1234,,0,,,,',
     'Personal,,card,Visa,,,0,,,,',
   ].join('\n');
-  assert.deepEqual(v.import(csv), { added: 2, skipped: 0 });
+  assert.deepEqual(v.import(csv), { added: 2, skipped: 0, updated: 0 });
   const [contoso, fab] = v.list().map((t) => v.get(t.id)).sort((a, b) => a.name.localeCompare(b.name));
   assert.equal(contoso.name, 'Contoso Ltd');
   assert.equal(contoso.email, 'admin@contoso.onmicrosoft.com');
@@ -383,4 +383,25 @@ test('import: a Bitwarden CSV export brings in its logins only', () => {
   assert.equal(contoso.notes, 'Call Sam first');
   assert.equal(fab.domain, 'fabrikam.com');
   assert.equal(fab.accounts[0].pwExact, false, "Bitwarden doesn't say how old the password is");
+});
+
+test('import: importing again fills in tenants that came in without a login', () => {
+  const { v } = newVault();
+  // What 1.5.1 made of a Bitwarden file: names, notes and tags, but no logins.
+  const first = v.add({ name: 'Contoso Ltd', notes: 'Call Sam first', tags: 'Tenants', domain: 'contoso.com' });
+  v.add({ name: 'Already Fine', email: 'a@fine.com', password: 'x' });
+  const csv = [
+    'folder,favorite,type,name,notes,fields,reprompt,login_uri,login_username,login_password,login_totp',
+    'Clients,,login,Contoso Ltd,different note,,0,,admin@contoso.onmicrosoft.com,pw-contoso,',
+    'Clients,,login,already fine,,,0,,b@fine.com,y,',
+    'Clients,,login,New One,,,0,,new@new.com,z,',
+  ].join('\n');
+  assert.deepEqual(v.import(csv), { added: 2, skipped: 0, updated: 1 });
+  const c1 = v.get(first.id);
+  assert.equal(c1.email, 'admin@contoso.onmicrosoft.com');
+  assert.equal(c1.accounts[0].password, 'pw-contoso');
+  assert.equal(c1.notes, 'Call Sam first', 'what was there stays');
+  assert.equal(c1.domain, 'contoso.com');
+  assert.equal(v.list().length, 4, 'no second Contoso; a tenant that already had a login is left alone');
+  assert.deepEqual(v.import(csv), { added: 0, skipped: 3, updated: 0 }, 'a third import changes nothing');
 });
