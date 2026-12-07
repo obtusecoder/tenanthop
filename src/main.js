@@ -1754,7 +1754,7 @@ function registerIpc() {
       title: 'Import tenants',
       properties: ['openFile'],
       filters: [
-        { name: 'TenantHop export or CSV', extensions: ['tenanthop', 'csv', 'txt'] },
+        { name: 'TenantHop export, CSV or Bitwarden export', extensions: ['tenanthop', 'csv', 'txt', 'json'] },
         { name: 'All files', extensions: ['*'] },
       ],
     });

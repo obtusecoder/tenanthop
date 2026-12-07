@@ -1,5 +1,13 @@
 [
   {
+    "version": "1.5.4",
+    "changes": [
+      "Import reads Bitwarden's .json export as well as its .csv. An encrypted Bitwarden export now says it needs exporting again unencrypted, instead of \"not a TenantHop export\".",
+      "Importing your own spreadsheet with a column called Type no longer skips its rows. Only Bitwarden files are filtered to logins.",
+      "Bitwarden logins saved for phone apps no longer give the tenant a made-up domain."
+    ]
+  },
+  {
     "version": "1.5.3",
     "changes": [
       "Delete now asks before moving a tenant to the recycle bin.",

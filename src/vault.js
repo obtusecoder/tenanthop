@@ -155,6 +155,8 @@ const MICROSOFT_HOST = /(^|\.)(microsoftonline\.com|microsoft\.com|office\.com|o
 function domainFromUri(uri) {
   const first = String(uri || '').split(/[\s,]+/)[0];
   if (!first) return '';
+  // Only websites: not phone apps (androidapp://, iosapp://) or other kinds of address.
+  if (/^[a-z][a-z0-9+.-]*:/i.test(first) && !/^https?:\/\//i.test(first)) return '';
   let host = '';
   try {
     host = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(first) ? first : `https://${first}`).hostname.toLowerCase();
@@ -549,13 +551,41 @@ class Vault {
     const s = String(text).trim();
     if (s.startsWith('{')) {
       try {
-        if (JSON.parse(s).format === EXPORT_FORMAT) return 'encrypted';
+        const j = JSON.parse(s);
+        if (j.format === EXPORT_FORMAT) return 'encrypted';
+        // Bitwarden's .json export: { encrypted, folders, items }. Its encrypted kind can't be read here.
+        if (j && Array.isArray(j.items)) return 'bitwarden';
+        if (j && j.encrypted === true) return 'bitwarden-encrypted';
       } catch {
         /* fall through */
       }
       return 'unknown';
     }
     return 'csv';
+  }
+
+  // Bitwarden's .json export (not encrypted): its logins become rows like a spreadsheet's.
+  rowsFromBitwarden(text) {
+    const j = JSON.parse(String(text));
+    if (j.encrypted === true) throw new Error('BITWARDEN_ENCRYPTED');
+    const folders = new Map((Array.isArray(j.folders) ? j.folders : []).map((f) => [f.id, f.name]));
+    const collections = new Map((Array.isArray(j.collections) ? j.collections : []).map((f) => [f.id, f.name]));
+    return (j.items || [])
+      .filter((it) => it && it.type === 1 && it.login)
+      .map((it) => {
+        const uris = Array.isArray(it.login.uris) ? it.login.uris.map((u) => (u && u.uri) || '').filter(Boolean) : [];
+        const tags = [folders.get(it.folderId), ...(Array.isArray(it.collectionIds) ? it.collectionIds.map((id) => collections.get(id)) : [])].filter(Boolean);
+        const domain = uris.map(domainFromUri).find(Boolean) || '';
+        return {
+          name: cleanText(it.name, 120) || domain || cleanText(it.login.username, 320),
+          domain,
+          email: it.login.username || '',
+          password: it.login.password || '',
+          notes: it.notes || '',
+          tags,
+          favourite: !!it.favorite,
+        };
+      });
   }
 
   rowsFromCSV(text) {
@@ -570,7 +600,7 @@ class Vault {
       password: ['password', 'pass', 'pwd', 'loginpassword'],
       uri: ['loginuri', 'uri'],
       type: ['type'],
-      tags: ['tags', 'tag', 'group', 'category', 'folder'],
+      tags: ['tags', 'tag', 'group', 'category', 'folder', 'collections'],
       notes: ['notes', 'note', 'comments', 'comment', 'extra'],
       startUrl: ['starturl', 'startpage'],
       favourite: ['favourite', 'favorite', 'pinned', 'star'],
@@ -583,9 +613,11 @@ class Vault {
       idx[field] = header.findIndex((h) => names.includes(h));
     }
     if (idx.name < 0 && idx.email < 0) throw new Error('CSV_NO_HEADER');
-    // A password manager export (Bitwarden: type, login_uri, login_username, login_password)
-    // also holds secure notes, cards and identities: only logins are tenants.
-    const rowsIn = rows.slice(1).filter((r) => idx.type < 0 || !r[idx.type] || /^login$/i.test(String(r[idx.type]).trim()));
+    // A Bitwarden export (type, login_uri, login_username, login_password) also holds secure
+    // notes, cards and identities: only logins are tenants. Other spreadsheets keep every row,
+    // even with a column called "type".
+    const bitwarden = header.includes('loginusername') || header.includes('loginpassword');
+    const rowsIn = rows.slice(1).filter((r) => !bitwarden || idx.type < 0 || !r[idx.type] || /^login$/i.test(String(r[idx.type]).trim()));
     return rowsIn.map((r) => {
       const get = (f) => (idx[f] >= 0 ? r[idx[f]] ?? '' : '');
       const domain = unguard(get('domain')) || domainFromUri(unguard(get('uri')));
@@ -616,6 +648,8 @@ class Vault {
       rows = JSON.parse(c.passwordDecrypt(blob, password).toString('utf8')).tenants || [];
     } else if (format === 'csv') {
       rows = this.rowsFromCSV(text);
+    } else if (format === 'bitwarden' || format === 'bitwarden-encrypted') {
+      rows = this.rowsFromBitwarden(text);
     } else {
       throw new Error('UNKNOWN_FORMAT');
     }

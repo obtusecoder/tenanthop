@@ -369,11 +369,13 @@ test('import: a Bitwarden CSV export brings in its logins only', () => {
     'folder,favorite,type,name,notes,fields,reprompt,login_uri,login_username,login_password,login_totp',
     'Tenants,1,login,Contoso Ltd,Call Sam first,,0,https://login.microsoftonline.com/,admin@contoso.onmicrosoft.com,pw-contoso,',
     'Tenants,,login,Fabrikam,,,0,https://www.fabrikam.com/login,it@fabrikam.com,pw-fab,JBSWY3DPEHPK3PXP',
+    'Tenants,,login,Northwind,,,0,androidapp://com.microsoft.office.outlook,admin@northwind.com,pw-nw,',
     'Personal,,note,Wifi code,the code is 1234,,0,,,,',
     'Personal,,card,Visa,,,0,,,,',
   ].join('\n');
-  assert.deepEqual(v.import(csv), { added: 2, skipped: 0, updated: 0 });
-  const [contoso, fab] = v.list().map((t) => v.get(t.id)).sort((a, b) => a.name.localeCompare(b.name));
+  assert.deepEqual(v.import(csv), { added: 3, skipped: 0, updated: 0 });
+  const [contoso, fab, nw] = v.list().map((t) => v.get(t.id)).sort((a, b) => a.name.localeCompare(b.name));
+  assert.equal(nw.domain, '', 'a phone app address is not a domain');
   assert.equal(contoso.name, 'Contoso Ltd');
   assert.equal(contoso.email, 'admin@contoso.onmicrosoft.com');
   assert.equal(contoso.password, 'pw-contoso');
@@ -404,4 +406,34 @@ test('import: importing again fills in tenants that came in without a login', ()
   assert.equal(c1.domain, 'contoso.com');
   assert.equal(v.list().length, 4, 'no second Contoso; a tenant that already had a login is left alone');
   assert.deepEqual(v.import(csv), { added: 0, skipped: 3, updated: 0 }, 'a third import changes nothing');
+});
+
+test('import: a Bitwarden .json export works too; its encrypted kinds say so', () => {
+  const { v } = newVault();
+  const json = JSON.stringify({
+    encrypted: false,
+    folders: [{ id: 'f1', name: 'Tenants' }],
+    items: [
+      { type: 1, name: 'Contoso Ltd', notes: 'n1', favorite: true, folderId: 'f1', login: { username: 'admin@contoso.com', password: 'pw1', uris: [{ uri: 'https://admin.microsoft.com' }, { uri: 'https://contoso.com' }] } },
+      { type: 2, name: 'A secure note', notes: 'secret', folderId: null, secureNote: { type: 0 } },
+      { type: 3, name: 'Visa', card: {} },
+    ],
+  });
+  assert.equal(Vault.detectFormat(json), 'bitwarden');
+  assert.deepEqual(v.import(json), { added: 1, skipped: 0, updated: 0 });
+  const t = v.get(v.list()[0].id);
+  assert.deepEqual([t.name, t.email, t.password, t.domain, t.notes, t.favourite], ['Contoso Ltd', 'admin@contoso.com', 'pw1', 'contoso.com', 'n1', true]);
+  assert.deepEqual(t.tags, ['Tenants']);
+
+  const locked = JSON.stringify({ encrypted: true, encKeyValidation_DO_NOT_EDIT: 'x', folders: [], items: [{ type: 1, name: '2.abc', login: {} }] });
+  assert.throws(() => v.import(locked), /BITWARDEN_ENCRYPTED/);
+  const pwLocked = JSON.stringify({ encrypted: true, passwordProtected: true, salt: 'x', data: 'y' });
+  assert.equal(Vault.detectFormat(pwLocked), 'bitwarden-encrypted');
+  assert.throws(() => v.import(pwLocked), /BITWARDEN_ENCRYPTED/);
+});
+
+test('import: a spreadsheet with its own "type" column keeps every row', () => {
+  const { v } = newVault();
+  const csv = 'name,email,password,type\nContoso,a@c.com,p,Customer\nFabrikam,b@f.com,q,Partner\n';
+  assert.deepEqual(v.import(csv), { added: 2, skipped: 0, updated: 0 });
 });
