@@ -33,7 +33,7 @@
     UPDATE_CHECKSUM_FAILED: "The downloaded update didn't match GitHub's fingerprint for it, so it wasn't installed. Try again later.",
     UPDATE_INSTALL_FAILED: "The update couldn't be installed. You can download it from the Releases page instead.",
     NO_UPDATE: 'There is no update to install.',
-    UPDATE_CHECK_FAILED: "Couldn't reach GitHub to check for updates. Check your internet connection and try again.",
+    UPDATE_CHECK_FAILED: "Couldn't check GitHub for updates. Either this computer is offline, or GitHub is busy or limiting checks from your internet connection. Try again later.",
     MAILCHECK_NO_DOMAINS: 'Type at least one domain or email address.',
     MAILCHECK_NO_TENANT_DOMAINS: 'This tenant has no domain saved. Add one with Edit, or run a report to check all its domains.',
     MAILCHECK_TOO_MANY: 'Check up to 30 domains at a time.',
@@ -1732,8 +1732,11 @@
     else showProgress(`Downloading update ${percent}%`, percent);
   });
   api.on('app:update', (u) => {
+    const isNew = !(state.app && state.app.update && state.app.update.version === (u && u.version));
     if (state.app) state.app.update = u;
     renderUpdate();
+    // Settings shows Update now beside Check now.
+    if (isNew && state.page === 'settings' && !state.activeTabId && !openModals) renderPage();
   });
 
   // ---- what's new (once, after an update)
@@ -2542,7 +2545,7 @@
         )}
         ${sec(
           'Import and export',
-          'Import accepts TenantHop exports and CSV files with columns such as name, email, password, domain, tags and notes. Tenants already saved are skipped.',
+          'Import accepts TenantHop exports, Bitwarden exports (.json or .csv) and CSV files with columns such as name, email, password, domain, tags and notes. Tenants already saved are skipped.',
           `<div class="row">
             <button class="btn" data-import>Import…</button>
             <button class="btn" data-export-enc>Export (encrypted)…</button>
@@ -2555,7 +2558,7 @@
           `<p>TenantHop ${esc(a.version)}${a.update ? `. Version ${esc(a.update.version)} is available.` : ''}</p>
            <p class="muted small" data-last-check>${lastCheckText()}</p>
            <div class="row"><label class="check flat"><input type="checkbox" data-upd ${a.checkUpdates ? 'checked' : ''} /> Check for new versions automatically</label></div>
-           <div class="row"><button class="btn small" data-upd-now>Check now</button><button class="btn small" data-changelog>What's new</button></div>`
+           <div class="row">${a.update ? `<button class="btn small primary" data-upd-install>${a.update.canInstall ? `Update now to ${esc(a.update.version)}` : `Download ${esc(a.update.version)}`}</button>` : ''}<button class="btn small" data-upd-now>Check now</button><button class="btn small" data-changelog>What's new</button></div>`
         )}
         ${sec(
           'Privacy',
@@ -2665,6 +2668,12 @@
     };
     $('[data-changelog]', el).onclick = showChangelog;
     $('[data-upd-now]', el).onclick = checkUpdatesNow;
+    const inst = $('[data-upd-install]', el);
+    if (inst)
+      inst.onclick = () => {
+        inst.disabled = true;
+        $('#update-get').click(); // the same as Update now in the status bar, with its progress
+      };
     $('[data-import]', el).onclick = importFlow;
     $('[data-export-enc]', el).onclick = exportEncrypted;
     $('[data-export-csv]', el).onclick = exportCSV;
@@ -2689,7 +2698,7 @@
       const u = await call('app:checkUpdates');
       state.app.update = u;
       renderUpdate();
-      toast(u ? `Version ${u.version} is available. Use Update now in the status bar.` : "You're on the latest version.");
+      toast(u ? `Version ${u.version} is available.` : "You're on the latest version.");
       if (state.page === 'settings' && !state.activeTabId) renderPage();
     } catch (ex) {
       showError(ex);

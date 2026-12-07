@@ -124,6 +124,20 @@ jobs:
         with:
           path: out
           merge-multiple: true
+      - name: update.json (what the app's update check reads; no GitHub API limits)
+        env:
+          TAG: ${{ github.event_name == 'release' && github.event.release.tag_name || format('v{0}', needs.version.outputs.version) }}
+        run: |
+          node -e '
+            const fs = require("fs"), path = require("path"), crypto = require("crypto");
+            const files = fs.readdirSync("out").filter((f) => /\.(exe|AppImage|deb)$/.test(f)).map((name) => {
+              const buf = fs.readFileSync(path.join("out", name));
+              return { name, size: buf.length, sha256: crypto.createHash("sha256").update(buf).digest("hex") };
+            });
+            const version = process.env.TAG.replace(/^v/, "");
+            fs.writeFileSync("out/update.json", JSON.stringify({ version, files }, null, 2) + "\n");
+          '
+          cat out/update.json
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.event_name == 'release' && github.event.release.tag_name || format('v{0}', needs.version.outputs.version) }}

@@ -135,3 +135,34 @@ test('changelog has an entry for the current version, newest first', () => {
   for (const e of log) assert.ok(Array.isArray(e.changes) && e.changes.length, `${e.version} needs at least one change`);
   for (let i = 1; i < log.length; i++) assert.ok(isNewer(log[i - 1].version, log[i].version), 'keep newest first');
 });
+
+test("update check reads the release's update.json first, and only asks GitHub's API without one", async () => {
+  const sha = 'a'.repeat(64);
+  const manifest = { version: '1.6.0', files: [{ name: 'TenantHop-Setup-1.6.0.exe', size: 1234, sha256: sha }, { name: '../evil.exe', size: 1, sha256: sha }] };
+  const asked = [];
+  const fetchFn = (answers) => async (url) => {
+    asked.push(url);
+    const a = answers[url.includes('api.github.com') ? 'api' : 'manifest'];
+    return typeof a === 'number' ? { ok: false, status: a } : { ok: true, json: async () => a };
+  };
+  const r = await checkLatest('1.5.5', fetchFn({ manifest, api: 500 }));
+  assert.deepEqual(r, {
+    version: '1.6.0',
+    url: 'https://github.com/obtusecoder/tenanthop/releases/tag/v1.6.0',
+    assets: [{ name: 'TenantHop-Setup-1.6.0.exe', url: 'https://github.com/obtusecoder/tenanthop/releases/download/v1.6.0/TenantHop-Setup-1.6.0.exe', size: 1234, digest: `sha256:${sha}` }],
+  });
+  assert.ok(asked.every((u) => !u.includes('api.github.com')), 'the API is not asked at all');
+  assert.equal(pickAsset(r.assets, 'win32').sha256, sha, 'the installer is checked against the SHA-256');
+
+  asked.length = 0;
+  assert.equal(await checkLatest('1.6.0', fetchFn({ manifest, api: 500 })), null, 'up to date');
+  assert.equal(asked.length, 1);
+
+  // A release without update.json (1.5.5 and older): the API answers.
+  const viaApi = await checkLatest('1.5.0', fetchFn({ manifest: 404, api: { tag_name: 'v1.5.5', html_url: 'https://github.com/obtusecoder/tenanthop/releases/tag/v1.5.5', assets: [] } }));
+  assert.equal(viaApi.version, '1.5.5');
+  await assert.rejects(checkLatest('1.5.0', fetchFn({ manifest: 404, api: 403 })), /UPDATE_CHECK_FAILED/);
+  // Nonsense in update.json is ignored, not trusted.
+  const junk = await checkLatest('1.5.0', fetchFn({ manifest: { version: 'x', files: 'y' }, api: { tag_name: 'v1.5.5', assets: [] } }));
+  assert.equal(junk.version, '1.5.5');
+});

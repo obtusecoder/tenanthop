@@ -8,6 +8,10 @@ const crypto = require('crypto');
 
 const REPO = 'obtusecoder/tenanthop';
 const LATEST_URL = `https://api.github.com/repos/${REPO}/releases/latest`;
+// A small file attached to each release (from 1.5.6) listing its installers, sizes and
+// SHA-256s. It's fetched from github.com itself, which, unlike GitHub's API, doesn't limit
+// how often you can ask (the API allows 60 checks an hour per internet connection).
+const MANIFEST_URL = `https://github.com/${REPO}/releases/latest/download/update.json`;
 const RELEASES_PAGE = `https://github.com/${REPO}/releases/`;
 const DOWNLOAD_PREFIX = `https://github.com/${REPO}/releases/download/`;
 const MAX_DOWNLOAD = 500 * 1024 * 1024;
@@ -63,6 +67,31 @@ function pickAsset(assets, platform, { appImage } = {}) {
  * @returns {Promise<null | {version, url, assets}>}
  */
 async function checkLatest(current, fetchFn) {
+  const fromManifest = await checkManifest(current, fetchFn).catch(() => undefined);
+  if (fromManifest !== undefined) return fromManifest;
+  return checkApi(current, fetchFn);
+}
+
+// The release's update.json. undefined = not usable (older release, odd answer): ask the API.
+async function checkManifest(current, fetchFn) {
+  const res = await fetchFn(MANIFEST_URL, { cache: 'no-store', headers: { 'User-Agent': 'TenantHop', 'Cache-Control': 'no-cache' } });
+  if (!res.ok) return undefined;
+  const body = await res.json();
+  if (!body || typeof body !== 'object' || !parseVersion(body.version) || !Array.isArray(body.files)) return undefined;
+  const version = String(body.version).replace(/^v/, '');
+  if (!isNewer(version, current)) return null;
+  const assets = body.files
+    .filter((f) => f && /^[\w.-]{1,200}$/.test(String(f.name || '')) && /^[0-9a-f]{64}$/i.test(String(f.sha256 || '')))
+    .map((f) => ({
+      name: String(f.name),
+      url: `${DOWNLOAD_PREFIX}v${version}/${String(f.name)}`,
+      size: Number(f.size) || 0,
+      digest: `sha256:${String(f.sha256).toLowerCase()}`,
+    }));
+  return { version, url: `${RELEASES_PAGE}tag/v${version}`, assets };
+}
+
+async function checkApi(current, fetchFn) {
   const res = await fetchFn(LATEST_URL, {
     // Always ask GitHub: never reuse a saved copy of an earlier answer.
     cache: 'no-store',

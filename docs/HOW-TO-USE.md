@@ -319,7 +319,9 @@ The activity history isn't included in exports.
 
 TenantHop checks GitHub for a new version when it starts and twice a day. When there is one, the status bar says so with an **Update now** button. Click it: a progress bar shows the download, then TenantHop closes, installs the update and reopens, showing what's changed. The download is checked against the fingerprint GitHub publishes for it before anything is installed. Open tenant tabs close (their sign-ins are cleared); your tenants and settings are kept. On Linux with the `.deb`, the button says **Download** instead and opens the release page, because installing a `.deb` needs `sudo`.
 
-**Settings → Updates** has **Check now**, **What's new**, and the switch to turn automatic checks off.
+**Settings → Updates** has **Check now**, **What's new**, and the switch to turn automatic checks off. When a new version is found, **Update now** appears there too, next to **Check now**.
+
+If a check says it couldn't reach GitHub while you're online, GitHub was probably limiting checks from your internet connection (its API allows 60 an hour, shared with everything else on your network). From 1.5.6, TenantHop reads a small file attached to each release instead, which isn't limited.
 
 ---
 
