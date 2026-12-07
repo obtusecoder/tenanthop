@@ -148,6 +148,23 @@ function cleanAccounts(list, oldList = [], opts = {}) {
   return out.slice(0, MAX_ACCOUNTS);
 }
 
+// The website saved with a password manager login, as a tenant domain. Microsoft's own sign-in
+// and admin sites say nothing about the tenant, so they give none.
+const MICROSOFT_HOST = /(^|\.)(microsoftonline\.com|microsoft\.com|office\.com|office365\.com|live\.com|microsoft365\.com|azure\.com|windows\.net|sharepoint\.com|outlook\.com|cloud\.microsoft)$/i;
+
+function domainFromUri(uri) {
+  const first = String(uri || '').split(/[\s,]+/)[0];
+  if (!first) return '';
+  let host = '';
+  try {
+    host = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(first) ? first : `https://${first}`).hostname.toLowerCase();
+  } catch {
+    return '';
+  }
+  if (!host.includes('.') || MICROSOFT_HOST.test(host) || /^\d+(\.\d+){3}$/.test(host)) return '';
+  return host.replace(/^www\./, '');
+}
+
 class Vault {
   /**
    * @param {object} opts
@@ -549,8 +566,10 @@ class Vault {
       name: ['name', 'tenant', 'tenantname', 'client', 'customer', 'company', 'title'],
       domain: ['domain', 'tenantdomain', 'url', 'website', 'maindomain'],
       otherDomains: ['otherdomains', 'extradomains', 'domains', 'moredomains'],
-      email: ['email', 'username', 'login', 'user', 'adminemail', 'emailaddress', 'upn'],
-      password: ['password', 'pass', 'pwd'],
+      email: ['email', 'username', 'login', 'user', 'adminemail', 'emailaddress', 'upn', 'loginusername'],
+      password: ['password', 'pass', 'pwd', 'loginpassword'],
+      uri: ['loginuri', 'uri'],
+      type: ['type'],
       tags: ['tags', 'tag', 'group', 'category', 'folder'],
       notes: ['notes', 'note', 'comments', 'comment', 'extra'],
       startUrl: ['starturl', 'startpage'],
@@ -564,11 +583,15 @@ class Vault {
       idx[field] = header.findIndex((h) => names.includes(h));
     }
     if (idx.name < 0 && idx.email < 0) throw new Error('CSV_NO_HEADER');
-    return rows.slice(1).map((r) => {
+    // A password manager export (Bitwarden: type, login_uri, login_username, login_password)
+    // also holds secure notes, cards and identities: only logins are tenants.
+    const rowsIn = rows.slice(1).filter((r) => idx.type < 0 || !r[idx.type] || /^login$/i.test(String(r[idx.type]).trim()));
+    return rowsIn.map((r) => {
       const get = (f) => (idx[f] >= 0 ? r[idx[f]] ?? '' : '');
+      const domain = unguard(get('domain')) || domainFromUri(unguard(get('uri')));
       return {
-        name: unguard(get('name')) || unguard(get('domain')) || unguard(get('email')),
-        domain: unguard(get('domain')),
+        name: unguard(get('name')) || domain || unguard(get('email')),
+        domain,
         otherDomains: unguard(get('otherDomains')),
         email: unguard(get('email')),
         password: get('password'),

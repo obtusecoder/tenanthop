@@ -293,6 +293,7 @@ In **Settings → Import and export**:
 - **Export (encrypted):** saves a `.tenanthop` file protected by a password you choose (at least 8 characters). Use this to move to another computer or keep an off-computer copy.
 - **Export as spreadsheet (CSV):** saves everything, **including passwords, in plain readable text**. TenantHop warns you first. Delete the file when you're done with it.
 - **Import:** accepts a `.tenanthop` export (it asks for that file's password) or a CSV spreadsheet. For CSV, the first row must be column names. TenantHop understands common ones: `name`/`tenant`/`client`, `email`/`username`/`login`, `password`, `domain`, `tenantid`, `tags`/`group`, `notes`. Tenants already saved (same name and email) are skipped, so importing the same file twice won't create duplicates.
+- **From Bitwarden:** in Bitwarden, choose **Export vault** with the file format **.csv**, then import that file here. Each login becomes a tenant: its name, username, password, notes and favourite come across, and its folder becomes a tag. Secure notes, cards and identities are left out. Bitwarden's CSV holds your whole vault, so open it in Excel first and delete the rows that aren't tenants (or delete the extras in TenantHop afterwards). Authenticator (TOTP) keys aren't imported. Delete the CSV when you're done: it has every password in plain text.
 
 ---
 

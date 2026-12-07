@@ -360,3 +360,27 @@ test('find a person: users open in Entra, mailboxes and contacts in Exchange', (
   assert.match(odd.url, /AllUsers$/);
   assert.equal(odd.copy, true);
 });
+
+// ---------------------------------------------------------------- Bitwarden
+
+test('import: a Bitwarden CSV export brings in its logins only', () => {
+  const { v } = newVault();
+  const csv = [
+    'folder,favorite,type,name,notes,fields,reprompt,login_uri,login_username,login_password,login_totp',
+    'Tenants,1,login,Contoso Ltd,Call Sam first,,0,https://login.microsoftonline.com/,admin@contoso.onmicrosoft.com,pw-contoso,',
+    'Tenants,,login,Fabrikam,,,0,https://www.fabrikam.com/login,it@fabrikam.com,pw-fab,JBSWY3DPEHPK3PXP',
+    'Personal,,note,Wifi code,the code is 1234,,0,,,,',
+    'Personal,,card,Visa,,,0,,,,',
+  ].join('\n');
+  assert.deepEqual(v.import(csv), { added: 2, skipped: 0 });
+  const [contoso, fab] = v.list().map((t) => v.get(t.id)).sort((a, b) => a.name.localeCompare(b.name));
+  assert.equal(contoso.name, 'Contoso Ltd');
+  assert.equal(contoso.email, 'admin@contoso.onmicrosoft.com');
+  assert.equal(contoso.password, 'pw-contoso');
+  assert.equal(contoso.domain, '', "Microsoft's sign-in page is not the tenant's domain");
+  assert.deepEqual(contoso.tags, ['Tenants'], 'the Bitwarden folder becomes a tag');
+  assert.equal(contoso.favourite, true);
+  assert.equal(contoso.notes, 'Call Sam first');
+  assert.equal(fab.domain, 'fabrikam.com');
+  assert.equal(fab.accounts[0].pwExact, false, "Bitwarden doesn't say how old the password is");
+});
