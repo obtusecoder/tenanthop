@@ -64,7 +64,7 @@ You can switch between these at any time in **Settings → Security**.
 
 To change one later, select it and click **Edit** at the bottom of the details panel, or right-click it in the table.
 
-Tenants you added before version 1.2 have no tenant ID yet: select one and click **Look up** next to Tenant ID in the details panel.
+Tenants without a tenant ID (added before version 1.2, or imported) can be looked up all at once: click **Look up N tenant IDs** above the tenant list. It checks each tenant's domain (or its admin email's domain) with Microsoft, saves the IDs it finds, and lists any domain no Microsoft 365 tenant uses. To look up particular tenants, select them (Ctrl+click or Shift+click) and click **Look up tenant IDs** in the details panel, or select one and click **Look up** next to Tenant ID.
 
 ### Deleting tenants
 

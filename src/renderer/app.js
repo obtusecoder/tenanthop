@@ -592,7 +592,7 @@
             <div class="tools">
               <div class="q">${icon('search')}<input type="search" id="tsearch" placeholder="Search name, domain, email, notes" autocomplete="off" spellcheck="false" /></div>
               <div class="row" id="tagchips"></div>
-              <div class="right"><button class="link-btn" id="go-bin"></button><button class="btn primary" id="add-tenant">${icon('plus')}Add tenant</button></div>
+              <div class="right"><button class="link-btn" id="lookup-all" hidden title="Finds the tenant ID of every tenant that has a domain or admin email but no tenant ID yet"></button><button class="link-btn" id="go-bin"></button><button class="btn primary" id="add-tenant">${icon('plus')}Add tenant</button></div>
             </div>
             <div class="table-wrap" id="twrap"></div>
           </div>
@@ -607,6 +607,7 @@
       s.addEventListener('keydown', onTableKey);
       $('#add-tenant', el).onclick = () => editTenant(null);
       $('#go-bin', el).onclick = () => goPage('bin');
+      $('#lookup-all', el).onclick = () => lookupMany(missingTenantIds().map((t) => t.id));
       $('#twrap', el).addEventListener('click', onTableClick);
       $('#twrap', el).addEventListener('dblclick', (e) => {
         const tr = e.target.closest('.trow');
@@ -649,6 +650,12 @@
       : '';
     const bin = $('#go-bin');
     if (bin) bin.textContent = state.deleted.length ? `Recycle bin (${state.deleted.length})` : 'Recycle bin';
+    const look = $('#lookup-all');
+    if (look) {
+      const n = missingTenantIds().length;
+      look.hidden = !n;
+      look.textContent = `Look up ${n} tenant ID${n === 1 ? '' : 's'}`;
+    }
   }
 
   function statusSignature() {
@@ -827,13 +834,14 @@
       <div class="dh"><div><b>${list.length} tenants selected</b><span>Ctrl+click to add or remove one, Shift+click for a range</span></div></div>
       <ul class="picked">${shown.map((t) => `<li>${markEl(t.name)}${esc(t.name)}</li>`).join('')}</ul>
       ${list.length > shown.length ? `<p class="muted">and ${list.length - shown.length} more</p>` : ''}
-      <div class="dfoot"><button class="btn small" data-clear>Clear selection</button><button class="btn small danger" data-delete-many>Delete ${list.length} tenants</button></div>`;
+      <div class="dfoot"><button class="btn small" data-clear>Clear selection</button><button class="btn small" data-lookup-many>Look up tenant IDs</button><button class="btn small danger" data-delete-many>Delete ${list.length} tenants</button></div>`;
     paint(box);
     $('[data-clear]', box).onclick = () => {
       state.picked.clear();
       paintSelection();
     };
     $('[data-delete-many]', box).onclick = () => deleteTenants(list.map((t) => t.id));
+    $('[data-lookup-many]', box).onclick = () => lookupMany(list.map((t) => t.id));
   }
 
   // One account in the details panel: who, how it signs in, password age, and its buttons.
@@ -855,6 +863,66 @@
           <button class="btn small" data-copy="password" data-acc="${esc(a.id)}" ${a.hasPassword ? '' : 'disabled'}>${icon('key')}Copy password</button>
         </div>
       </li>`;
+  }
+
+  // Tenants that could be looked up (they have a domain or admin email) but have no tenant ID.
+  function missingTenantIds() {
+    return state.tenants.filter((t) => !t.tenantId && (t.domain || t.email));
+  }
+
+  // Looks up the tenant ID of several tenants (4 at a time) and saves what's found. A tenant
+  // without a domain also gets the domain it was found by (from its admin email).
+  async function lookupMany(ids) {
+    const list = ids.map(tenantById).filter((t) => t && (t.domain || t.email));
+    if (!list.length) return toast('Add a domain or admin email to a tenant to look it up.');
+    const found = [];
+    const missing = [];
+    const failed = [];
+    let done = 0;
+    let stop = false;
+    const result = modal(
+      `<h2>Looking up tenant IDs</h2>
+       <p data-prog>0 of ${list.length}</p>
+       <div class="modal-actions"><button class="btn" data-cancel>Stop</button></div>`,
+      () => {}
+    );
+    // Closing the box (Stop or Esc) stops after the lookups already running.
+    result.then(() => (stop = true));
+    const queue = [...list];
+    const worker = async () => {
+      while (queue.length && !stop) {
+        const t = queue.shift();
+        try {
+          const r = await call('tenants:lookup', t.domain || t.email);
+          if (r.found) {
+            await call('tenants:update', { id: t.id, data: { tenantId: r.tenantId, ...(t.domain ? {} : { domain: r.domain }) } });
+            found.push(t);
+          } else missing.push({ t, domain: r.domain });
+        } catch (ex) {
+          failed.push({ t, why: friendly(ex) });
+        }
+        done++;
+        const prog = $('#modal-root [data-prog]');
+        if (prog) prog.textContent = `${done} of ${list.length}: ${found.length} found`;
+      }
+    };
+    await Promise.all([worker(), worker(), worker(), worker()]);
+    const stopped = stop;
+    // Close the progress box if it's still open, then show what happened.
+    for (const close of [...modalClosers]) close(null);
+    await loadTenants();
+    renderAll();
+    if (!missing.length && !failed.length) {
+      return toast(`Saved ${found.length} tenant ID${found.length === 1 ? '' : 's'}${stopped && done < list.length ? `. Stopped with ${list.length - done} left` : ''}.`, { ms: 9000 });
+    }
+    await modal(
+      `<h2>Tenant ID lookup</h2>
+       <p>Saved ${found.length} tenant ID${found.length === 1 ? '' : 's'}.${stopped && done < list.length ? ` Stopped with ${list.length - done} not looked up.` : ''}</p>
+       ${missing.length ? `<p><b>No Microsoft 365 tenant uses these domains</b>. Check the domain in Edit:</p><ul class="confirm-list">${missing.map((m) => `<li>${esc(m.t.name)}: ${esc(m.domain)}</li>`).join('')}</ul>` : ''}
+       ${failed.length ? `<p><b>Couldn't look up</b>:</p><ul class="confirm-list">${failed.map((f) => `<li>${esc(f.t.name)}: ${esc(f.why)}</li>`).join('')}</ul>` : ''}
+       <div class="modal-actions"><button class="btn primary" data-cancel>OK</button></div>`,
+      () => {}
+    );
   }
 
   async function lookupAndSave(t) {
