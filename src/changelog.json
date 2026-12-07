@@ -1,5 +1,11 @@
 [
   {
+    "version": "1.5.2",
+    "changes": [
+      "Import from Bitwarden: export your vault from Bitwarden as a .csv file and import it in Settings. Each login comes in as a tenant with its username, password, notes and favourite; its folder becomes a tag. Secure notes, cards and identities are skipped."
+    ]
+  },
+  {
     "version": "1.5.1",
     "changes": [
       "Sign in again now works after an account is switched to or from passkey sign-in: it opens a fresh tab, so Windows offers the passkey.",
