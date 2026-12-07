@@ -102,7 +102,7 @@ jobs:
           name: ${{ matrix.name }}
           path: ${{ matrix.files }}
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 1 # only needed by this run's release step; releases keep the installers, and stored artifacts count against the free 0.5 GB
 
   attach:
     # Manual release on GitHub, or a push with a new version (and only if everything built).
