@@ -306,6 +306,7 @@ test('health summary: Secure Score, soonest renewal, trial and mail checks', () 
       { name: 'Power BI (free)', free: true, nextDate: now + 2 * DAY },
       { name: 'Old thing', free: false, nextDate: now - 60 * DAY },
       { name: 'Visio', free: false, subStatus: 'Expired' },
+      { name: 'Project Plan 3', free: false, subStatus: 'Warning', status: 'Warning' },
     ],
     mailChecks: [
       { domain: 'contoso.com', status: 'FIX' },
@@ -318,6 +319,7 @@ test('health summary: Secure Score, soonest renewal, trial and mail checks', () 
   assert.deepEqual(h.renewal, { at: now + 12 * DAY, name: 'Exchange Plan 1', trial: false }, 'soonest paid one, free and past ones ignored');
   assert.deepEqual(h.trial, { at: now + 5 * DAY, name: 'Teams Exploratory', trial: true });
   assert.deepEqual(h.expired, ['Visio']);
+  assert.deepEqual(h.lapsing, ['Project Plan 3'], 'grace period, not renewed');
   assert.deepEqual(h.mail, { domains: 3, fix: 1, warn: 1, ok: 1, error: 0, fixDomains: ['contoso.com'] });
 
   const bare = healthSummary({ generatedAt: now, secureScore: null, licences: [], mailChecks: [] });

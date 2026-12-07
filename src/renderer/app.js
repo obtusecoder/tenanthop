@@ -137,9 +137,11 @@
     return (a && (a.label || a.email)) || 'Account';
   }
 
+  // The tab's account; no id means the main one. An account that was removed gives null.
   function accountOf(tenant, accountId) {
     const list = accountsOf(tenant);
-    return (accountId && list.find((a) => a.id === accountId)) || list[0] || null;
+    if (accountId) return list.find((a) => a.id === accountId) || null;
+    return list[0] || null;
   }
 
   // "Password saved 40 days ago" / "at least 40 days ago" (saved before TenantHop kept track).
@@ -169,7 +171,8 @@
     const out = [];
     const r = latestReportFor(t.id);
     const s = (r && r.summary) || {};
-    if (s.expired && s.expired.length) out.push({ level: 'bad', text: 'Licence expired', title: `Expired or suspended: ${s.expired.join(', ')}` });
+    if (s.expired && s.expired.length) out.push({ level: 'bad', text: 'Licence expired', title: `Expired or suspended: ${s.expired.join(', ')}`, part: 'licences' });
+    if (s.lapsing && s.lapsing.length) out.push({ level: 'warn', text: 'Licence lapsing', title: `Not renewed, in the grace period: ${s.lapsing.join(', ')}`, part: 'licences' });
     if (s.mail && s.mail.fix) {
       out.push({ level: 'bad', text: `${s.mail.fix} mail domain${s.mail.fix === 1 ? '' : 's'} to fix`, title: `Needs fixing: ${(s.mail.fixDomains || []).join(', ')}. Open the report's Mail settings tab, or use Mail check.`, part: 'mail' });
     }
@@ -641,7 +644,8 @@
   }
 
   function statusSignature() {
-    return state.tenants.map((t) => `${t.id}:${tenantStatus(t).key}`).join('|');
+    // Includes which accounts are open, for "Sign in" / "Switch to tab" in the details panel.
+    return state.tenants.map((t) => `${t.id}:${tenantStatus(t).key}:${openTabsOf(t.id).map((x) => x.accountId).join(',')}`).join('|');
   }
 
   function renderTable() {
@@ -872,7 +876,7 @@
   async function openUser(hit) {
     const t = tenantById(hit.tenantId);
     if (!t) return toast('That tenant is no longer saved.', { kind: 'error' });
-    const accountId = await chooseAccount(t, { verb: `Find ${hit.name} in` });
+    const accountId = await chooseAccount(t, { verb: 'Open' });
     if (accountId === null) return;
     try {
       const r = await call('tabs:openUser', { tenantId: t.id, accountId, kind: hit.kind, id: hit.id, address: hit.address });
@@ -2206,7 +2210,7 @@
       drawReportJobs();
       drawReportTable();
     }
-    if (!state.activeTabId && state.page === 'tenants') renderDetail();
+    if (!state.activeTabId && state.page === 'tenants') renderTable(); // health badges come from reports
     renderStatus();
   }
 

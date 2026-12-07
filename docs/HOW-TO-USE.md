@@ -169,6 +169,7 @@ The **Health** column and the details panel show short badges, worst first:
 | Badge | What it means |
 |---|---|
 | **Licence expired** | A paid licence is expired or suspended. |
+| **Licence lapsing** | A paid licence wasn't renewed and is in Microsoft's grace period: it still works, but not for long. |
 | **2 mail domains to fix** | The report's mail checks found SPF, DKIM, DMARC or MX problems. |
 | **Score 36%** | Microsoft Secure Score. Red under 40%, amber under 60%. |
 | **Trial ends 13 Dec** | A trial ends within 30 days. |

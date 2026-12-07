@@ -777,9 +777,24 @@ async function signInAgain(id) {
   } catch {
     account = vault.account(tab.tenantId); // that account was removed: use the main one
   }
-  await wipeSession(tab.partition);
   const sign = signInFor(account);
-  tab.passkey = sign.passkey;
+  // Whether a page may use passkeys is fixed when its tab is made. If that changed (the
+  // account was switched to or from passkey sign-in), sign in again in a fresh tab instead.
+  if (!!sign.allowPasskeys !== !!tab.allowPasskeys) {
+    for (const t of [...tabs.values()].filter((x) => x.partition === tab.partition)) await closeTab(t.id);
+    openTenant(tab.tenantId, { accountId: account ? account.id : undefined });
+    return;
+  }
+  // If the tab's account was removed, it now signs in as the main account: say so.
+  tab.accountId = account ? account.id : null;
+  tab.accountLabel = accountLabelOf(tenant, account);
+  for (const t of tabs.values()) {
+    if (t.partition !== tab.partition) continue;
+    t.accountId = tab.accountId;
+    t.accountLabel = tab.accountLabel;
+    t.passkey = sign.passkey;
+  }
+  await wipeSession(tab.partition);
   setCreds(tab, sign.creds);
   layoutViews();
   pushTabs();

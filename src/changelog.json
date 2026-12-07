@@ -1,5 +1,15 @@
 [
   {
+    "version": "1.5.1",
+    "changes": [
+      "Sign in again now works after an account is switched to or from passkey sign-in: it opens a fresh tab, so Windows offers the passkey.",
+      "If a tab's account is removed, Sign in again uses the main account and the tab says so. Its copy buttons no longer copy another account's details.",
+      "Health badges in the tenant list update as soon as a report finishes.",
+      "New badge: Licence lapsing, for a paid licence in Microsoft's grace period after it wasn't renewed.",
+      "The details panel's Sign in and Switch to tab buttons stay right when a second account of the same tenant opens or closes."
+    ]
+  },
+  {
     "version": "1.5.0",
     "changes": [
       "Several accounts per tenant, such as the global admin, a break-glass account and a shared mailbox login. Choose which one to sign in with; each gets its own private tab, and the first is the main one used for reports.",

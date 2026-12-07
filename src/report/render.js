@@ -793,6 +793,8 @@ function healthSummary(d) {
       .map((l) => ({ at: l.nextDate, name: l.name, trial: !!l.trial }))[0] || null;
   const paid = (d.licences || []).filter((l) => !l.free || l.trial);
   const expired = paid.filter((l) => l.subStatus === 'Expired' || /suspended/i.test(l.status || '')).map((l) => l.name);
+  // Not renewed and in Microsoft's grace period: still working, but about to stop.
+  const lapsing = paid.filter((l) => !expired.includes(l.name) && (l.subStatus === 'Warning' || /warning/i.test(l.status || ''))).map((l) => l.name);
   const checks = Array.isArray(d.mailChecks) ? d.mailChecks : [];
   const count = (st) => checks.filter((m) => m.status === st).length;
   return {
@@ -800,6 +802,7 @@ function healthSummary(d) {
     renewal: upcoming(paid.filter((l) => !l.trial)),
     trial: upcoming(paid.filter((l) => l.trial)),
     expired,
+    lapsing,
     mail: checks.length ? { domains: checks.length, fix: count('FIX'), warn: count('WARN'), ok: count('OK'), error: count('ERROR'), fixDomains: checks.filter((m) => m.status === 'FIX').map((m) => m.domain) } : null,
   };
 }
