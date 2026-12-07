@@ -1,5 +1,11 @@
 [
   {
+    "version": "1.4.4",
+    "changes": [
+      "The TenantHop icon now shows at the top left of the window, where there used to be a grey square."
+    ]
+  },
+  {
     "version": "1.4.3",
     "changes": [
       "Tenant reports no longer fail with \"AADSTS90002 tenant not found\" when the saved domain or tenant ID isn't one Microsoft recognises: the report signs in without naming the tenant and Microsoft works it out from the account.",
