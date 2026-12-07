@@ -2033,3 +2033,38 @@ ul.confirm-list {
   height: 12px;
   fill: currentColor;
 }
+
+/* Favourites in their own section */
+tr.tgroup td {
+  padding: 14px 10px 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  border-bottom: 1px solid var(--line);
+  background: transparent !important;
+}
+tr.tgroup:first-child td {
+  padding-top: 6px;
+}
+tr.tgroup svg,
+.tgroup-h svg {
+  width: 13px;
+  height: 13px;
+  fill: currentColor;
+  vertical-align: -2px;
+  margin-right: 6px;
+}
+tr.tgroup .n,
+.tgroup-h .n {
+  font-weight: 400;
+  margin-left: 4px;
+}
+.tgroup-h {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  margin: 16px 2px 8px;
+}
+.tgroup-h:first-child {
+  margin-top: 2px;
+}

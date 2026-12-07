@@ -757,8 +757,16 @@
     } else if (!list.length) {
       wrap.innerHTML = '<div class="empty">No tenants match your search.</div>';
     } else {
+      // Favourites get a section of their own above the rest (only when there are both).
+      const favs = list.filter((t) => t.favourite);
+      const others = list.filter((t) => !t.favourite);
+      const grouped = favs.length > 0 && others.length > 0;
+      const groupTitle = (text, n) => `${esc(text)} <span class="n">${n}</span>`;
       if (state.view !== 'list') {
-        wrap.innerHTML = `<div class="tgrid ${state.view}">${list.map(tenantCardHtml).join('')}</div>`;
+        const grid = (items) => `<div class="tgrid ${state.view}">${items.map(tenantCardHtml).join('')}</div>`;
+        wrap.innerHTML = grouped
+          ? `<h3 class="tgroup-h">${icon('star')}${groupTitle('Favourites', favs.length)}</h3>${grid(favs)}<h3 class="tgroup-h">${groupTitle('Other tenants', others.length)}</h3>${grid(others)}`
+          : grid(list);
         paint(wrap);
         wrap.scrollTop = scroll;
         return renderDetail();
@@ -767,10 +775,12 @@
         const sorted = state.sort.key === c.key;
         return `<th class="${c.fixed ? '' : 'sortable'}${sorted ? ' sorted' : ''}" ${c.fixed ? '' : `data-sort="${c.key}"`}>${c.label}${sorted ? (state.sort.dir > 0 ? ' ▴' : ' ▾') : ''}</th>`;
       }).join('');
+      const groupRow = (html) => `<tr class="tgroup"><td colspan="${COLUMNS.length + 1}">${html}</td></tr>`;
       const rows = list
-        .map((t) => {
+        .map((t, i) => {
+          const heading = !grouped ? '' : i === 0 ? groupRow(`${icon('star')}${groupTitle('Favourites', favs.length)}`) : i === favs.length ? groupRow(groupTitle('Other tenants', others.length)) : '';
           const st = tenantStatus(t);
-          return `<tr class="trow${isSelected(t.id) ? ' sel' : ''}" data-id="${esc(t.id)}">
+          return `${heading}<tr class="trow${isSelected(t.id) ? ' sel' : ''}" data-id="${esc(t.id)}">
             <td class="fav"><button class="icon-btn${t.favourite ? ' on' : ''}" data-fav title="${t.favourite ? 'Remove from favourites' : 'Add to favourites'}">${icon('star')}</button></td>
             <td><span class="nm">${markEl(t.name)}${esc(t.name)}</span></td>
             <td class="muted">${esc(t.domain)}${t.otherDomains && t.otherDomains.length ? ` <span class="more" title="${esc(t.otherDomains.join(', '))}">+${t.otherDomains.length}</span>` : ''}</td>
@@ -847,7 +857,7 @@
       // In cards and icons, down/up move a whole row of the grid.
       let step = 1;
       if (state.view !== 'list') {
-        const tiles = $$('#twrap .trow');
+        const tiles = $$('#twrap .tgrid:last-of-type .trow');
         const top = tiles.length ? tiles[0].offsetTop : 0;
         step = Math.max(1, tiles.filter((x) => x.offsetTop === top).length);
       }

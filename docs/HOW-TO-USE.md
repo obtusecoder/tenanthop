@@ -176,7 +176,7 @@ Right-click inside a page for cut, copy, paste, back and reload.
 - **Search box above the table** matches the name, domain, email, tags, notes and tenant ID. Several words narrow it down. `↑` `↓` move the selection and `Enter` signs in.
 - **Tag buttons** next to it show only tenants with that tag. **All** shows everything again.
 - **Click a column heading** to sort by it; click again to reverse.
-- **Favourites:** click the ☆ at the start of a row. Favourites (★) always stay at the top.
+- **Favourites:** click the ☆ at the start of a row (or on a card). Favourites (★) get their own **Favourites** section at the top of the list, in every view, with everything else under **Other tenants**.
 - **`Ctrl+K`** opens **Search or jump to** from anywhere, even inside a tenant page. Type a tenant, a tenant plus an admin centre, or a command such as *activity*, *settings*, *add tenant* or *theme dark*. With nothing typed it lists your open tabs and recent tenants.
 - **Find a person:** type 3 or more letters of someone's name or mailbox in `Ctrl+K`. **People in the latest reports** lists matches from each tenant's newest report. Pick one and the tenant opens at their **Entra** user page. Shared and room mailboxes and contacts open the **Exchange** admin centre's mailbox or contact list instead, with the address copied so you can paste it into its search box.
 
