@@ -322,10 +322,10 @@ kbd {
   margin-right: 14px;
 }
 .logo {
-  width: 14px;
-  height: 14px;
-  border-radius: 3px;
-  background: var(--muted);
+  width: 18px;
+  height: 18px;
+  flex: none;
+  background: url(icon.png) center / contain no-repeat;
 }
 .menu {
   display: flex;
@@ -1617,4 +1617,8 @@ code.wrap {
 }
 .mc-act.note .mc-problem {
   font-weight: 400;
+}
+.brand.big .logo {
+  width: 26px;
+  height: 26px;
 }
