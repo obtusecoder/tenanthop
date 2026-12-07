@@ -834,7 +834,7 @@
       <div class="dh"><div><b>${list.length} tenants selected</b><span>Ctrl+click to add or remove one, Shift+click for a range</span></div></div>
       <ul class="picked">${shown.map((t) => `<li>${markEl(t.name)}${esc(t.name)}</li>`).join('')}</ul>
       ${list.length > shown.length ? `<p class="muted">and ${list.length - shown.length} more</p>` : ''}
-      <div class="dfoot"><button class="btn small" data-clear>Clear selection</button><button class="btn small" data-lookup-many>Look up tenant IDs</button><button class="btn small danger" data-delete-many>Delete ${list.length} tenants</button></div>`;
+      <div class="dfoot"><button class="btn small" data-clear>Clear selection</button><button class="btn small" data-tags-many>Tags…</button><button class="btn small" data-lookup-many>Look up tenant IDs</button><button class="btn small danger" data-delete-many>Delete ${list.length} tenants</button></div>`;
     paint(box);
     $('[data-clear]', box).onclick = () => {
       state.picked.clear();
@@ -842,6 +842,7 @@
     };
     $('[data-delete-many]', box).onclick = () => deleteTenants(list.map((t) => t.id));
     $('[data-lookup-many]', box).onclick = () => lookupMany(list.map((t) => t.id));
+    $('[data-tags-many]', box).onclick = () => tagMany(list.map((t) => t.id));
   }
 
   // One account in the details panel: who, how it signs in, password age, and its buttons.
@@ -863,6 +864,70 @@
           <button class="btn small" data-copy="password" data-acc="${esc(a.id)}" ${a.hasPassword ? '' : 'disabled'}>${icon('key')}Copy password</button>
         </div>
       </li>`;
+  }
+
+  // Adds tags to, or removes tags from, several tenants at once.
+  async function tagMany(ids) {
+    const list = ids.map(tenantById).filter(Boolean);
+    if (!list.length) return;
+    // Tags on any of them, with how many have each.
+    const counts = new Map();
+    for (const t of list) for (const g of t.tags) counts.set(g, (counts.get(g) || 0) + 1);
+    const onThem = [...counts.keys()].sort((a, b) => a.localeCompare(b));
+    const known = [...new Set(state.tenants.flatMap((t) => t.tags))].sort((a, b) => a.localeCompare(b));
+    const change = await modal(
+      `<form autocomplete="off" novalidate><h2>Tags for ${list.length} tenants</h2>
+        <label>Add tags <span class="muted small">(separate with commas)</span>
+          <input name="add" maxlength="300" list="tag-suggest" placeholder="Retail, Priority" /></label>
+        <datalist id="tag-suggest">${known.map((g) => `<option value="${esc(g)}"></option>`).join('')}</datalist>
+        ${
+          onThem.length
+            ? `<p class="muted">Remove tags from them:</p>
+               <div class="tag-remove">${onThem
+                 .map(
+                   (g) => `<label class="check"><input type="checkbox" name="rm" value="${esc(g)}" />
+                     <span><span class="tag">${esc(g)}</span> <span class="muted small">on ${counts.get(g)} of ${list.length}</span></span></label>`
+                 )
+                 .join('')}</div>`
+            : '<p class="muted">None of them has a tag yet.</p>'
+        }
+        <p class="error" data-err></p>
+        <div class="modal-actions"><button type="button" class="btn" data-cancel>Cancel</button><button class="btn primary">Save</button></div></form>`,
+      (root, close) => {
+        const form = $('form', root);
+        form.onsubmit = (e) => {
+          e.preventDefault();
+          // A tag typed in another case uses the spelling already in use ("retail" -> "Retail").
+          const add = form.elements.add.value
+            .split(/[;,|]/)
+            .map((x) => x.trim())
+            .filter(Boolean)
+            .map((x) => known.find((g) => g.toLowerCase() === x.toLowerCase()) || x);
+          const rm = $$('[name=rm]:checked', root).map((b) => b.value);
+          if (!add.length && !rm.length) return ($('[data-err]', root).textContent = 'Type a tag to add, or tick one to remove.');
+          close({ add, rm });
+        };
+      }
+    );
+    if (!change) return;
+    const lower = (g) => g.toLowerCase();
+    const rmSet = new Set(change.rm.map(lower));
+    let changed = 0;
+    try {
+      for (const t of list) {
+        const kept = t.tags.filter((g) => !rmSet.has(lower(g)));
+        const have = new Set(kept.map(lower));
+        const tags = [...kept, ...change.add.filter((g) => !have.has(lower(g)) && have.add(lower(g)))];
+        if (tags.length === t.tags.length && tags.every((g, i) => g === t.tags[i])) continue;
+        await call('tenants:update', { id: t.id, data: { tags } });
+        changed++;
+      }
+    } catch (ex) {
+      showError(ex);
+    }
+    await loadTenants();
+    renderAll();
+    toast(changed ? `Updated the tags of ${changed} tenant${changed === 1 ? '' : 's'}.` : 'No tags changed.');
   }
 
   // Tenants that could be looked up (they have a domain or admin email) but have no tenant ID.

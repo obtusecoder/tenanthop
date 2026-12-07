@@ -66,11 +66,13 @@ To change one later, select it and click **Edit** at the bottom of the details p
 
 Tenants without a tenant ID (added before version 1.2, or imported) can be looked up all at once: click **Look up N tenant IDs** above the tenant list. It checks each tenant's domain (or its admin email's domain) with Microsoft, saves the IDs it finds, and lists any domain no Microsoft 365 tenant uses. To look up particular tenants, select them (Ctrl+click or Shift+click) and click **Look up tenant IDs** in the details panel, or select one and click **Look up** next to Tenant ID.
 
-### Deleting tenants
+### Working with several tenants
 
 **Delete** in the details panel asks first, then moves the tenant to the recycle bin, where it can be restored for 30 days.
 
 To delete several at once, **Ctrl+click** tenants in the list to add or remove them one at a time, or click one and **Shift+click** another to select everything between. The details panel then lists them with **Delete N tenants** (after a confirmation) and **Clear selection**. Right-clicking one of them and choosing **Delete N tenants** does the same. **Undo** in the message that follows restores them all.
+
+The same panel has **Tags…** to add tags to all the selected tenants at once (type them, separated by commas) or remove tags from them (tick the ones to take off; each shows how many of the selected tenants have it). A tag typed in a different case uses the spelling you already have, so *retail* joins *Retail*. It also has **Look up tenant IDs** for the selected tenants.
 
 ### Several accounts for one tenant
 

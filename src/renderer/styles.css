@@ -1847,3 +1847,18 @@ ul.confirm-list {
   margin: 0 0 8px;
   padding-left: 20px;
 }
+.tag-remove {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 260px;
+  overflow: auto;
+  margin-bottom: 4px;
+}
+.tag-remove label.check {
+  margin: 2px 0;
+}
+/* Several tenants selected: four buttons wrap rather than run off the panel */
+.dfoot {
+  flex-wrap: wrap;
+}
