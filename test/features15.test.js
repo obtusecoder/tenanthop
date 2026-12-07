@@ -437,3 +437,22 @@ test('import: a spreadsheet with its own "type" column keeps every row', () => {
   const csv = 'name,email,password,type\nContoso,a@c.com,p,Customer\nFabrikam,b@f.com,q,Partner\n';
   assert.deepEqual(v.import(csv), { added: 2, skipped: 0, updated: 0 });
 });
+
+// ---------------------------------------------------------------- 1.6: the right tenant
+
+const { checkTenant } = require('../src/report/tenantcheck');
+
+test('report: the organisation signed in to must be the tenant asked for', () => {
+  const contoso = '9f3c2a1e-77b0-4c1d-8a52-1e0f4d7b0a11';
+  const msp = '11111111-2222-3333-4444-555555555555';
+  // Saved tenant ID: must match.
+  assert.deepEqual(checkTenant({ savedTenantId: contoso, tokenTid: contoso.toUpperCase() }), { ok: true, tenantId: contoso });
+  const wrong = checkTenant({ savedTenantId: contoso, tokenTid: msp, orgId: msp, orgName: 'Our MSP Ltd' });
+  assert.equal(wrong.ok, false);
+  assert.match(wrong.why, /Our MSP Ltd/);
+  // No tenant ID: one of its saved domains must be the organisation's.
+  assert.deepEqual(checkTenant({ savedDomains: ['contoso.com'], tokenTid: contoso, orgId: contoso, orgDomains: ['Contoso.com', 'contoso.onmicrosoft.com'] }), { ok: true, tenantId: contoso });
+  assert.equal(checkTenant({ savedDomains: ['contoso.com'], orgId: msp, orgName: 'Our MSP Ltd', orgDomains: ['ourmsp.com'] }).ok, false);
+  // Nothing saved to compare with: allowed (the report names the organisation it read).
+  assert.equal(checkTenant({ tokenTid: msp, orgId: msp, orgDomains: ['ourmsp.com'] }).ok, true);
+});

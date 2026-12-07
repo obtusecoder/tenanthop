@@ -320,3 +320,28 @@ test('saved reports are encrypted and can be listed, opened and deleted', () => 
   store.remove(a.id);
   assert.deepEqual(store.list().map((m) => m.id), [b.id]);
 });
+
+test('Secure Score: the newest score of the signed-in tenant, whatever order Microsoft sends', async () => {
+  const { collect } = require('../src/report/collect');
+  const tid = '9f3c2a1e-77b0-4c1d-8a52-1e0f4d7b0a11';
+  const scores = [
+    { azureTenantId: tid, createdDateTime: '2026-12-01T00:00:00Z', currentScore: 10, maxScore: 100, controlScores: [] },
+    { azureTenantId: '11111111-2222-3333-4444-555555555555', createdDateTime: '2026-12-07T00:00:00Z', currentScore: 90, maxScore: 100, controlScores: [] },
+    { azureTenantId: tid, createdDateTime: '2026-12-06T00:00:00Z', currentScore: 55.5, maxScore: 120, controlScores: [] },
+  ];
+  const graph = {
+    async get(p) {
+      if (p.startsWith('security/secureScores')) return { value: scores };
+      if (p === 'organization') return { value: [{ id: tid, displayName: 'Contoso' }] };
+      throw Object.assign(new Error('not in this test'), { status: 404 });
+    },
+    async all(p) {
+      if (p.startsWith('security/secureScoreControlProfiles')) return [];
+      throw Object.assign(new Error('not in this test'), { status: 404 });
+    },
+  };
+  const d = await collect({ graph, exchange: null }, { tenantId: tid });
+  assert.equal(d.secureScore.current, 55.5);
+  assert.equal(d.secureScore.max, 120);
+  assert.equal(d.secureScore.at, Date.parse('2026-12-06T00:00:00Z'));
+});

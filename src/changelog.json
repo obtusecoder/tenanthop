@@ -1,5 +1,13 @@
 [
   {
+    "version": "1.6.0",
+    "changes": [
+      "Up to 3 reports run at the same time. Sign-ins still happen one tenant at a time, so you're never asked for two MFA codes at once; reports already signed in carry on meanwhile.",
+      "Reports check they're reading the right tenant: the saved tenant ID, or one of the saved domains, must match the organisation Microsoft signed in to. If it doesn't (for example an MSP's own account and no tenant ID saved), the report stops and says which organisation it got. A report that matches by domain saves the tenant ID.",
+      "Secure Score is always the tenant's own and the newest Microsoft has, shown with its date and to two decimals like the Defender portal. The average for all organisations is shown in points, as Microsoft gives it, and left out when Microsoft has no figure."
+    ]
+  },
+  {
     "version": "1.5.7",
     "changes": [
       "Choose how the tenant list looks with the buttons above it: List (the table), Cards (domain, account, tags, health and status on each card) or Icons (just initials and names, so many fit on screen). Cards and Icons have a sort box. TenantHop remembers your choice."

@@ -45,6 +45,7 @@
     REPORT_SIGNIN_REFUSED: 'Microsoft refused the sign-in for the report.',
     REPORT_MISSING: "That report can't be opened. It is missing, or was made before a backup was restored.",
     REPORT_FAILED: "The report couldn't be made.",
+    REPORT_WRONG_TENANT: 'The report was stopped: Microsoft signed in to a different organisation than this tenant.',
     ACCOUNT_NOT_FOUND: 'That account is no longer saved with this tenant.',
   };
 
@@ -2550,6 +2551,7 @@
       delete state.reportJobs[j.tenantId];
       if (j.state === 'done') {
         await loadReports();
+        await loadTenants().catch(() => {}); // a report can save the tenant ID it found
         toast(`The report for ${j.name} is ready.`);
       } else if (j.state === 'failed') {
         const msg = friendly({ message: j.error });

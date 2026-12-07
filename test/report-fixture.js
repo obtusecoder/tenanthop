@@ -40,7 +40,7 @@ function clients({ noPremium = false, noIntune = false, noExchange = false, evil
       { skuId: SKU.EXO, skuPartNumber: 'EXCHANGESTANDARD', status: 'Enabled', totalLicenses: 1, isTrial: true, nextLifecycleDateTime: iso(NOW + 12 * DAY) },
       { skuId: SKU.FLOW, skuPartNumber: 'FLOW_FREE', status: 'Enabled', totalLicenses: 10000, isTrial: false, nextLifecycleDateTime: null },
     ]],
-    ['security/secureScores?$top=1', () => {
+    ['security/secureScores?$top=7', () => {
       if (noPremium) throw err(403, 'Forbidden', 'Insufficient privileges to complete the operation.');
       return [{ currentScore: 41.5, maxScore: 120, createdDateTime: iso(NOW - DAY), averageComparativeScores: [{ basis: 'AllTenants', averageScore: 52.3 }], controlScores: [
         { controlName: 'MFARegistrationV2', controlCategory: 'Identity', score: 0 },
@@ -111,7 +111,9 @@ function clients({ noPremium = false, noIntune = false, noExchange = false, evil
   };
   const graph = {
     async get(p) {
-      return route(p);
+      // Like Graph: a list comes back as { value: [...] }.
+      const v = route(p);
+      return Array.isArray(v) ? { value: v } : v;
     },
     async all(p) {
       const v = route(p);

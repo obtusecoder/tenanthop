@@ -363,10 +363,11 @@ function secureScore(d) {
   const s = d.secureScore;
   if (!s) return d.notes.secureScore ? `<section><h2>Secure Score</h2>${note(d, 'secureScore')}</section>` : '';
   const pct = s.max ? Math.round((s.current / s.max) * 100) : 0;
-  const avgPct = s.average != null && s.max ? Math.round((s.average / s.max) * 100) : null;
+  // Points with up to 2 decimals, as the Defender portal shows them (41.25, not 41).
+  const pts = (n) => num(Math.round(n * 100) / 100);
   return `<section><h2>Microsoft Secure Score</h2>
-    <div class="score"><b>${pct}%</b><span>${num(Math.round(s.current))} of ${num(Math.round(s.max))} points${avgPct != null ? `. Average for all organisations: ${avgPct}%` : ''}${s.at ? `. Worked out ${esc(date(s.at))}` : ''}.</span>
-    <span class="bar big"><i style="width:${pct}%"></i>${avgPct != null ? `<em style="left:${avgPct}%" title="Average for all organisations"></em>` : ''}</span></div>
+    <div class="score"><b>${pct}%</b><span>${pts(s.current)} of ${pts(s.max)} points${s.average != null ? `. Average for all organisations: ${pts(s.average)} points` : ''}${s.at ? `. Microsoft worked this out on ${esc(date(s.at))}; it updates once a day, so changes made today show tomorrow` : ''}.</span>
+    <span class="bar big"><i style="width:${pct}%"></i></span></div>
     ${
       s.actions.length
         ? `<h3>Biggest improvements available</h3>${table(

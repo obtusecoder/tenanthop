@@ -212,6 +212,18 @@ A report is a snapshot of one tenant: users, admins and their MFA methods, licen
 - When it's done the report opens in its own window. Click the tabs along the top, click a column heading to sort, and type in **Filter** to narrow a long table.
 - In the report window, right-click for **Save a copy** (an `.html` file you can email or open in any browser), **Save as PDF** (every tab, in light colours, ready to send to a client) or **Print**. `Ctrl+S`, `Ctrl+Shift+S` and `Ctrl+P` do the same.
 
+### Making sure it's the right tenant
+
+A report only keeps going if Microsoft signed in to the tenant you asked for:
+
+- If the tenant has a **tenant ID** saved, the organisation signed in to must have that ID.
+- If not, one of its saved **domains** must belong to that organisation. When it does, the report saves the tenant ID, so later reports check it directly.
+- If neither matches, the report stops with *Microsoft signed in to a different organisation*, naming the one it got. This happens when the admin account belongs to another organisation (an MSP's own account, say) and the tenant has no tenant ID or a wrong domain saved. Fix the domain or admin account with **Edit**, or use **Look up** to save the tenant ID.
+
+With no tenant ID and no domain saved there's nothing to compare with, so the report runs; its **Company** section shows the organisation's name and tenant ID so you can check. **Look up N tenant IDs** above the tenant list fills them in.
+
+**Secure Score** in the report is that tenant's own, the newest Microsoft has worked out. Microsoft updates it once a day, so something you fixed today shows in tomorrow's score. The report shows the date it's from, and the points to two decimals as the Defender portal does.
+
 ### Several tenants at once
 
 On the **Reports** page, click **Run for several tenants**, tick the tenants (or click a tag to tick all of its tenants) and click **Run reports**. Up to 3 run at the same time; the rest wait their turn. Sign-ins still happen one tenant at a time, so you're never asked for two MFA codes at once: if one needs you, TenantHop opens it and waits, while reports already signed in keep going. The last one opens when they're all done; the rest are on the Reports page. Reports started from the right-click menu join the same queue.

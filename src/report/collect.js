@@ -122,7 +122,7 @@ function friendlyError(e) {
  * @param {{graph, exchange}} clients  exchange may be null (no Exchange sign-in)
  * @param {{onProgress?, now?, exchangeError?}} opts
  */
-async function collect({ graph, exchange, dns = null }, { onProgress = () => {}, now = Date.now(), exchangeError = null } = {}) {
+async function collect({ graph, exchange, dns = null }, { onProgress = () => {}, now = Date.now(), exchangeError = null, tenantId = '' } = {}) {
   const data = {
     generatedAt: now,
     org: null,
@@ -396,8 +396,11 @@ async function collect({ graph, exchange, dns = null }, { onProgress = () => {},
   });
 
   step('secureScore', 'Secure Score', async () => {
-    const scores = await graph.all('security/secureScores?$top=1');
-    const latest = scores[0];
+    // Microsoft works the score out once a day and keeps the history. Take only this tenant's
+    // (the one signed in to) and the newest of them, rather than trusting the order.
+    const page = await graph.get('security/secureScores?$top=7');
+    const mine = (page.value || []).filter((x) => !tenantId || !x.azureTenantId || String(x.azureTenantId).toLowerCase() === String(tenantId).toLowerCase());
+    const latest = mine.sort((a, b) => (toMs(b.createdDateTime) || 0) - (toMs(a.createdDateTime) || 0))[0];
     if (!latest) throw Object.assign(new Error('No Secure Score yet.'), { status: 404 });
     let profiles = [];
     try {
@@ -430,7 +433,9 @@ async function collect({ graph, exchange, dns = null }, { onProgress = () => {},
     data.secureScore = {
       current: Number(latest.currentScore) || 0,
       max: Number(latest.maxScore) || 0,
-      average: avg ? Number(avg.averageScore) || null : null,
+      // Microsoft's average across all organisations, in points. It sometimes sends 0 when it has
+      // no figure, so 0 means "not known".
+      average: avg && Number(avg.averageScore) > 0 ? Number(avg.averageScore) : null,
       at: toMs(latest.createdDateTime),
       actions,
     };

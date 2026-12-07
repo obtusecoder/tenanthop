@@ -35,6 +35,7 @@ const { collect } = require('./report/collect');
 const reportPage = require('./report/render');
 const { ReportStore } = require('./report/store');
 const { authority: reportAuthority } = require('./report/oauth');
+const { checkTenant } = require('./report/tenantcheck');
 const { snapshotOf, diff: reportDiff } = require('./report/changes');
 const mailcheck = require('./mailcheck');
 const { makeDns } = require('./dnsquery');
@@ -1268,9 +1269,30 @@ async function collectReport(job, tenant, { graphToken, exoToken, exchangeError,
         fallbackAnchor: initial ? `UPN:SystemMailbox{bb558c35-97f1-4cb9-8ff7-d53741dc928c}@${initial}` : null,
       })
     : null;
+  // Signed in to the right organisation? A saved tenant ID can be checked straight away.
+  const early = checkTenant({ savedTenantId: tenant.tenantId, tokenTid: tid });
+  if (!early.ok) throw Object.assign(new Error('REPORT_WRONG_TENANT'), { detail: early.why });
   reportProgress(job, { state: 'running' });
-  const data = await collect({ graph, exchange, dns: makeDns() }, { exchangeError, onProgress: (p) => reportProgress(job, p) });
+  const data = await collect({ graph, exchange, dns: makeDns() }, { exchangeError, tenantId: tid, onProgress: (p) => reportProgress(job, p) });
   if (job.cancelled) throw new Error('REPORT_CANCELLED');
+  // Without a saved tenant ID, its domains must match. Then the tenant ID is saved, so next
+  // time it's checked (and signed in to) directly.
+  const check = checkTenant({
+    savedTenantId: tenant.tenantId,
+    savedDomains: tenantDomains(tenant),
+    tokenTid: tid,
+    orgId: data.org && data.org.id,
+    orgName: data.org && data.org.name,
+    orgDomains: (data.domains || []).map((d) => d.name),
+  });
+  if (!check.ok) throw Object.assign(new Error('REPORT_WRONG_TENANT'), { detail: check.why });
+  if (!tenant.tenantId && check.tenantId && tenantDomains(tenant).length) {
+    try {
+      vault.update(tenant.id, { tenantId: check.tenantId });
+    } catch {
+      /* not saved this time */
+    }
+  }
   const adminUpn = graphToken.upn || loginHint;
   // Compare with this tenant's previous report, if there is one.
   const snapshot = snapshotOf(data);
