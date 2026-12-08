@@ -417,6 +417,24 @@ function encode(script) {
   return Buffer.from(script, 'utf16le').toString('base64');
 }
 
+// The script as a .ps1 file: a byte order mark (so Windows PowerShell reads names with
+// accents properly) and a first line that deletes the file once PowerShell has read it.
+function scriptFile(script) {
+  return '\uFEFF' + 'Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue\r\n' + script.replace(/\r?\n/g, '\r\n');
+}
+
+/**
+ * How to open PowerShell in a window of its own on Windows. A program started straight
+ * from TenantHop gets no console window, so this asks cmd's "start" to open one (as
+ * double-clicking would). cmd is given the file's path rather than the script, which is
+ * too long for its command line.
+ */
+function windowsLaunch(exe, file, title = 'TenantHop PowerShell') {
+  for (const p of [exe, file, title]) if (/["%^&|<>\r\n]/.test(p)) throw new Error('PS_BAD_PATH');
+  const line = `start "${title}" "${exe}" -NoExit -NoLogo -ExecutionPolicy Bypass -File "${file}"`;
+  return { command: 'cmd.exe', args: ['/d', '/s', '/c', `"${line}"`] };
+}
+
 // The menu as the window needs it (no code).
 function menu() {
   return {
@@ -426,4 +444,4 @@ function menu() {
   };
 }
 
-module.exports = { q, buildScript, encode, menu, taskById, cleanValues, TASKS, SERVICES };
+module.exports = { q, buildScript, encode, scriptFile, windowsLaunch, menu, taskById, cleanValues, TASKS, SERVICES };

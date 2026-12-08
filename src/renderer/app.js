@@ -48,6 +48,7 @@
     REPORT_WRONG_TENANT: "The report was stopped so it can't read the wrong organisation.",
     ACCOUNT_NOT_FOUND: 'That account is no longer saved with this tenant.',
     PS_NOT_FOUND: "PowerShell wasn't found on this computer. Windows has it built in; on Linux, install PowerShell (pwsh).",
+    PS_BAD_PATH: "PowerShell can't be started from this computer's temporary folder (its path has an unusual character). Use Copy script and paste it into PowerShell instead.",
     PS_NO_TERMINAL: "No terminal app was found to open PowerShell in. Use Copy script and paste it into PowerShell yourself.",
     PS_BAD_INPUT: 'Check the details and try again.',
     PS_UNCLEAR: "TenantHop can't tell which organisation this tenant is. Add its domain or tenant ID in Edit.",

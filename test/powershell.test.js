@@ -73,3 +73,19 @@ test('the menu sent to the window has no code in it', () => {
   assert.ok(m.tasks.length >= 15);
   assert.ok(m.tasks.every((t) => !('run' in t)));
 });
+
+test('Windows: opened through cmd "start" so it gets a window, with a short command line', () => {
+  const { windowsLaunch, scriptFile } = require('../src/powershell');
+  const how = windowsLaunch('C:\\Program Files\\PowerShell\\7\\pwsh.exe', 'C:\\Users\\Sam Smith\\AppData\\Local\\Temp\\tenanthop-ps-0123456789ab.ps1');
+  assert.equal(how.command, 'cmd.exe');
+  assert.deepEqual(how.args.slice(0, 3), ['/d', '/s', '/c']);
+  assert.equal(
+    how.args[3],
+    '"start "TenantHop PowerShell" "C:\\Program Files\\PowerShell\\7\\pwsh.exe" -NoExit -NoLogo -ExecutionPolicy Bypass -File "C:\\Users\\Sam Smith\\AppData\\Local\\Temp\\tenanthop-ps-0123456789ab.ps1""'
+  );
+  assert.ok(how.args[3].length < 8000, "within cmd's limit");
+  assert.throws(() => windowsLaunch('C:\\x.exe', 'C:\\a&b.ps1'), /PS_BAD_PATH/);
+  const f = scriptFile('Write-Host 1\nWrite-Host 2');
+  assert.ok(f.startsWith('\uFEFFRemove-Item -LiteralPath $PSCommandPath'), 'BOM, then it deletes itself');
+  assert.ok(f.endsWith('Write-Host 1\r\nWrite-Host 2'));
+});

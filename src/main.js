@@ -20,6 +20,7 @@ const {
   protocol,
 } = require('electron');
 const fs = require('fs');
+const crypto = require('crypto');
 const path = require('path');
 const { spawn } = require('child_process');
 const { Vault, DEFAULT_START_URL } = require('./vault');
@@ -719,8 +720,17 @@ function openPowerShell(opts) {
   const args = ['-NoExit', '-NoLogo', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', powershell.encode(script)];
   let child;
   if (process.platform === 'win32') {
-    // Its own console window (a detached console program gets one on Windows).
-    child = spawn(exe, args, { detached: true, stdio: 'ignore', windowsHide: false });
+    // The script goes in a temporary .ps1 (no password in it; it deletes itself once read),
+    // and cmd's "start" opens it in a new console window.
+    const file = path.join(app.getPath('temp'), `tenanthop-ps-${crypto.randomBytes(6).toString('hex')}.ps1`);
+    fs.writeFileSync(file, powershell.scriptFile(script), 'utf8');
+    const how = powershell.windowsLaunch(exe, file);
+    child = spawn(how.command, how.args, { detached: true, stdio: 'ignore', windowsHide: true, windowsVerbatimArguments: true });
+    child.on('exit', (code) => {
+      if (code) send('ui:toast', { kind: 'error', text: `PowerShell didn't open (Windows said ${code}).` });
+    });
+    // If PowerShell never ran it, don't leave it lying about.
+    setTimeout(() => fs.rm(file, { force: true }, () => {}), 2 * 60 * 1000).unref();
   } else {
     const terms = [
       ['x-terminal-emulator', ['-e']],
@@ -744,6 +754,20 @@ function openPowerShell(opts) {
     /* best-effort */
   }
   return { exe: path.basename(exe), copied: !!(opts.copyPassword && account.password && account.method !== 'passkey') };
+}
+
+// Scripts PowerShell never got to (TenantHop closed within the two minutes, say).
+function removeOldPsScripts() {
+  try {
+    const dir = app.getPath('temp');
+    for (const f of fs.readdirSync(dir)) {
+      if (!/^tenanthop-ps-[0-9a-f]{12}\.ps1$/.test(f)) continue;
+      const p = path.join(dir, f);
+      if (Date.now() - fs.statSync(p).mtimeMs > 10 * 60 * 1000) fs.rmSync(p, { force: true });
+    }
+  } catch {
+    /* best-effort */
+  }
 }
 
 function openUser({ tenantId, accountId, kind, id, address }) {
@@ -2006,6 +2030,7 @@ app.on('second-instance', () => {
 });
 
 app.whenReady().then(() => {
+  removeOldPsScripts();
   Menu.setApplicationMenu(null);
   app.userAgentFallback = cleanUserAgent(app.userAgentFallback);
   vault = new Vault({ dir: dataDir, os: osProtection });
