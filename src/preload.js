@@ -77,6 +77,9 @@ const channels = [
   'tabs:openUser',
   'tenants:setPassword',
   'settings:passwordDays',
+  'ps:menu',
+  'ps:open',
+  'ps:copyScript',
 ];
 
 const events = ['tabs:changed', 'app:locked', 'ui:toast', 'ui:palette', 'ui:tenant-action', 'ui:find', 'tabs:found', 'app:update', 'app:update-progress', 'app:update-check', 'backups:changed', 'report:progress', 'tabs:password-rejected'];

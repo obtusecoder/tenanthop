@@ -76,6 +76,32 @@ The three buttons above the tenant list switch how tenants are shown:
 
 In Cards and Icons, the box next to the buttons chooses the order. Everything else works the same in all three: click to select, double-click to sign in, right-click for the menu, Ctrl+click or Shift+click to select several. TenantHop remembers the view you chose.
 
+### PowerShell
+
+Some Microsoft 365 settings can only be changed with PowerShell. **PowerShell…** in a tenant's details panel (also in its right-click menu, or type *contoso powershell* in `Ctrl+K`) lists them as jobs:
+
+| Group | Jobs |
+|---|---|
+| Calendars | Show who can see a calendar; give someone access; remove someone's access; meeting rooms: show meeting subjects, and bookings from outside the organisation |
+| Mailboxes | Show who has access; Full Access without adding it to Outlook; shared mailbox: keep sent items in it; auto-expanding archive; SMTP AUTH for one mailbox |
+| Organisation | Show the mail settings; organisation customisation; SMTP AUTH for everyone; Focused Inbox for everyone; Reject Direct Send; the audit log |
+| Users | Password never expires for a user; show users whose password never expires |
+
+Pick a job, fill in its boxes and click **Open PowerShell**. A PowerShell window opens and:
+
+1. Connects to the service the job needs (Exchange Online or Microsoft Graph), for this tenant, with the admin account filled in. Sign in and do MFA in Microsoft's own window. TenantHop never gives PowerShell the password. Leave **Copy the password** ticked to have it on the clipboard for 30 seconds, ready to paste.
+2. For a job that changes something, shows exactly what it will run and asks **Make this change? (Y/N)**. Nothing changes until you type Y.
+3. Shows the result, then stays open and connected, so you can type more commands.
+
+**Type commands yourself** opens a window connected to the services you tick: Exchange Online, Microsoft Graph, Teams, Security & Compliance and SharePoint Online. For Graph, list the permissions you need (read ones to look, e.g. *User.Read.All*; write ones to change, e.g. *User.ReadWrite.All*).
+
+- **Several accounts:** choose which one in **Sign in as**.
+- **Partner (MSP) accounts:** if you sign in to clients with your own organisation's account (through GDAP), tick **This is a partner (MSP) account**. TenantHop ticks it for you when the account's domain isn't one of the tenant's. Exchange then connects to the client rather than your own organisation.
+- **Missing modules:** the first time, PowerShell may say a module (ExchangeOnlineManagement, Microsoft.Graph, MicrosoftTeams...) isn't installed and offer to install it for your Windows user. Type Y.
+- **Copy script** copies the same script, to paste into a PowerShell window yourself. It contains no password.
+- Each window keeps its sign-in to itself (Microsoft Graph isn't saved to disk), so windows for different tenants don't mix. Closing the window ends it.
+- TenantHop uses PowerShell 7 if it's installed, otherwise Windows PowerShell.
+
 ### Working with several tenants
 
 **Delete** in the details panel asks first, then moves the tenant to the recycle bin, where it can be restored for 30 days.

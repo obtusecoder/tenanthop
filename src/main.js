@@ -25,7 +25,7 @@ const { spawn } = require('child_process');
 const { Vault, DEFAULT_START_URL } = require('./vault');
 const { Backups } = require('./backups');
 const autofill = require('./autofill');
-const { portalLinks, portalByKey, userPageFor } = require('./portals');
+const { portalLinks, portalByKey, userPageFor, sharePointAdminUrl } = require('./portals');
 const { lookupTenant } = require('./lookup');
 const updates = require('./updates');
 const { idleGroupsToClose } = require('./idle');
@@ -36,6 +36,7 @@ const reportPage = require('./report/render');
 const { ReportStore } = require('./report/store');
 const { authority: reportAuthority } = require('./report/oauth');
 const { checkTenant, cannotIdentify } = require('./report/tenantcheck');
+const powershell = require('./powershell');
 const { snapshotOf, diff: reportDiff } = require('./report/changes');
 const mailcheck = require('./mailcheck');
 const { makeDns } = require('./dnsquery');
@@ -641,6 +642,110 @@ function openTenantAt(tenantId, key, accountId) {
   return openTenant(tenantId, { url: portal.url, accountId });
 }
 
+// ---------------------------------------------------------------- PowerShell
+
+// pwsh (PowerShell 7) if installed, else Windows PowerShell. Elsewhere, pwsh on the PATH.
+function findPowerShell() {
+  const exists = (p) => {
+    try {
+      return !!p && fs.statSync(p).isFile();
+    } catch {
+      return false;
+    }
+  };
+  if (process.platform === 'win32') {
+    const pf = process.env.ProgramFiles || 'C:\\Program Files';
+    const sys = process.env.SystemRoot || 'C:\\Windows';
+    return [path.join(pf, 'PowerShell', '7', 'pwsh.exe'), path.join(sys, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')].find(exists) || null;
+  }
+  return onPath('pwsh');
+
+  function onPath(name) {
+    for (const dir of String(process.env.PATH || '').split(path.delimiter)) if (exists(path.join(dir, name))) return path.join(dir, name);
+    return null;
+  }
+}
+
+function onPathAny(names) {
+  for (const n of names) {
+    for (const dir of String(process.env.PATH || '').split(path.delimiter)) {
+      const p = path.join(dir, n);
+      try {
+        if (fs.statSync(p).isFile()) return p;
+      } catch {
+        /* not here */
+      }
+    }
+  }
+  return null;
+}
+
+// How a tenant is reached from PowerShell, for one of its accounts.
+function psConnection(tenant, account, partner) {
+  const domains = tenantDomains(tenant);
+  const onms = domains.find((d) => /\.onmicrosoft\.com$/i.test(d)) || '';
+  return {
+    upn: account.email,
+    tenant: tenant.tenantId || tenant.domain || '',
+    // Signing in with a partner (MSP) account: Exchange needs to be told which customer.
+    partner: !!partner,
+    org: onms || tenant.domain || '',
+    spoAdmin: onms ? sharePointAdminUrl(onms) : '',
+  };
+}
+
+function psScript({ tenantId, accountId, taskId, values, services, graphScopes, partner }) {
+  const tenant = vault.get(tenantId);
+  const unclear = cannotIdentify(tenant, vault.list());
+  if (unclear) throw Object.assign(new Error('PS_UNCLEAR'), { detail: unclear.replace('run the report again', 'try again') });
+  const account = vault.account(tenantId, accountId || undefined);
+  if (!account || !account.email) throw Object.assign(new Error('PS_BAD_INPUT'), { detail: 'This tenant has no admin account saved. Add one with Edit.' });
+  const script = powershell.buildScript({
+    tenantName: tenant.name,
+    conn: psConnection(tenant, account, partner),
+    taskId,
+    values,
+    services,
+    graphScopes: Array.isArray(graphScopes) ? graphScopes : String(graphScopes || '').split(/[\s,;]+/).filter(Boolean),
+  });
+  return { script, tenant, account };
+}
+
+// Opens a PowerShell window running the script. It stays open for more commands.
+function openPowerShell(opts) {
+  const { script, tenant, account } = psScript(opts);
+  const exe = findPowerShell();
+  if (!exe) throw new Error('PS_NOT_FOUND');
+  const args = ['-NoExit', '-NoLogo', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', powershell.encode(script)];
+  let child;
+  if (process.platform === 'win32') {
+    // Its own console window (a detached console program gets one on Windows).
+    child = spawn(exe, args, { detached: true, stdio: 'ignore', windowsHide: false });
+  } else {
+    const terms = [
+      ['x-terminal-emulator', ['-e']],
+      ['gnome-terminal', ['--']],
+      ['konsole', ['-e']],
+      ['xfce4-terminal', ['-x']],
+      ['xterm', ['-e']],
+    ];
+    const found = terms.map(([n, a]) => [onPathAny([n]), a]).find(([p]) => p);
+    if (!found) throw new Error('PS_NO_TERMINAL');
+    child = spawn(found[0], [...found[1], exe, ...args], { detached: true, stdio: 'ignore' });
+  }
+  child.on('error', () => send('ui:toast', { kind: 'error', text: "PowerShell didn't start." }));
+  child.unref();
+  if (opts.copyPassword && account.password && account.method !== 'passkey') copyTemporarily(account.password);
+  // In the activity log, as a moment rather than a session (TenantHop can't see when the window closes).
+  try {
+    const task = opts.taskId ? powershell.taskById(opts.taskId) : null;
+    vault.activityEnd(vault.activityStart(tenant.id, `${tenant.name} (PowerShell${task ? `: ${task.title}` : ''})`));
+  } catch {
+    /* best-effort */
+  }
+  return { exe: path.basename(exe), copied: !!(opts.copyPassword && account.password && account.method !== 'passkey') };
+}
+
 function openUser({ tenantId, accountId, kind, id, address }) {
   const page = userPageFor({ kind, id });
   if (page.copy && address) clipboard.writeText(String(address).slice(0, 320));
@@ -702,6 +807,7 @@ function showTenantMenu(id, x, y, count = 1) {
       : [copyItem('email', accounts[0] || { email: t.email, password: t.password }), copyItem('password', accounts[0] || { email: t.email, password: t.password })]),
     { type: 'separator' },
     { label: t.favourite ? 'Remove from favourites' : 'Add to favourites', click: act('favourite') },
+    { label: 'PowerShell…', click: act('powershell') },
     { label: 'Edit…', click: act('edit') },
     { label: count > 1 ? `Delete ${Math.min(Number(count) || 1, 9999)} tenants` : 'Delete', click: act('delete') },
   ];
@@ -1537,7 +1643,8 @@ function handle(channel, fn) {
     try {
       return { ok: true, data: await fn(arg) };
     } catch (e) {
-      return { ok: false, error: e && e.message ? e.message : String(e) };
+      // detail: a sentence for you (which field is missing, which tenant it reached...).
+      return { ok: false, error: e && e.message ? e.message : String(e), ...(e && e.detail ? { detail: String(e.detail).slice(0, 800) } : {}) };
     }
   });
 }
@@ -1627,6 +1734,12 @@ function registerIpc() {
 
   handle('tabs:open', (arg) => (arg && typeof arg === 'object' ? openTenant(arg.tenantId, { accountId: arg.accountId || undefined }) : openTenant(arg)));
   handle('tabs:openUser', (arg) => openUser(arg || {}));
+  handle('ps:menu', () => ({ ...powershell.menu(), available: !!findPowerShell(), platform: process.platform }));
+  handle('ps:open', (arg) => openPowerShell(arg || {}));
+  handle('ps:copyScript', (arg) => {
+    clipboard.writeText(psScript(arg || {}).script);
+    return true;
+  });
   handle('tenants:setPassword', async ({ tenantId, accountId, password, tabId } = {}) => {
     const t = vault.setAccountPassword(tenantId, accountId, password);
     const tab = tabId && tabs.get(tabId);

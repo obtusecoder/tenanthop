@@ -47,18 +47,27 @@
     REPORT_FAILED: "The report couldn't be made.",
     REPORT_WRONG_TENANT: "The report was stopped so it can't read the wrong organisation.",
     ACCOUNT_NOT_FOUND: 'That account is no longer saved with this tenant.',
+    PS_NOT_FOUND: "PowerShell wasn't found on this computer. Windows has it built in; on Linux, install PowerShell (pwsh).",
+    PS_NO_TERMINAL: "No terminal app was found to open PowerShell in. Use Copy script and paste it into PowerShell yourself.",
+    PS_BAD_INPUT: 'Check the details and try again.',
+    PS_UNCLEAR: "TenantHop can't tell which organisation this tenant is. Add its domain or tenant ID in Edit.",
   };
 
   class AppError extends Error {}
 
   async function call(name, arg) {
     const res = await api[name](arg);
-    if (!res || !res.ok) throw new AppError(res ? res.error : 'UNKNOWN');
+    if (!res || !res.ok) {
+      const err = new AppError(res ? res.error : 'UNKNOWN');
+      if (res && res.detail) err.detail = res.detail;
+      throw err;
+    }
     return res.data;
   }
 
   function friendly(err) {
     const code = err && err.message ? err.message : String(err);
+    if (err && err.detail) return err.detail;
     return MESSAGES[code] || `Something went wrong: ${code}`;
   }
 
@@ -234,6 +243,8 @@
     down: '<path d="M6 9l6 6 6-6"/>',
     star: '<path d="M12 3l2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3 6.4 20.2l1.1-6.2L3 9.6l6.2-.9z"/>',
     search: '<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>',
+    alert: '<path d="M12 3l9.5 17h-19z"/><path d="M12 10v4M12 17.5v.01"/>',
+    terminal: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9l3 3-3 3M12 15h5"/>',
     list: '<path d="M8 6h13M8 12h13M8 18h13"/><path d="M3.5 6h.01M3.5 12h.01M3.5 18h.01"/>',
     cards: '<rect x="3" y="4" width="8" height="16" rx="1.5"/><rect x="13" y="4" width="8" height="16" rx="1.5"/>',
     grid: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
@@ -917,12 +928,14 @@
         .filter((p) => p.key !== 'm365')
         .map((p) => `<button data-portal="${esc(p.key)}" title="${esc(p.label)}">${esc(p.short)}</button>`)
         .join('')}</div>
+      <button class="btn small ps-open" data-ps title="Settings that can only be changed with PowerShell, or a connected PowerShell window to type into">${icon('terminal')}PowerShell…</button>
       <div class="dsec">Report</div>
       <div id="detail-report">${detailReportHtml(t)}</div>
       ${t.notes ? `<div class="dsec">Notes</div><div class="dnotes">${esc(t.notes)}</div>` : ''}
       <div class="dfoot"><button class="btn small" data-edit>Edit</button><button class="btn small danger" data-delete title="To delete several, Ctrl+click or Shift+click them in the list">Delete</button></div>`;
     paint(box);
     $('[data-open]', box).onclick = () => openTenant(t.id);
+    $('[data-ps]', box).onclick = () => powerShellMenu(t.id);
     $$('[data-copy]', box).forEach((b) => (b.onclick = () => copyField(t.id, b.dataset.copy, b.dataset.acc)));
     $$('[data-acc-open]', box).forEach((b) => (b.onclick = () => openTenant(t.id, b.dataset.accOpen)));
     $$('[data-portal]', box).forEach((b) => (b.onclick = () => openTenantAt(t.id, b.dataset.portal)));
@@ -1055,6 +1068,163 @@
     const shared = sharedEmailDomain(t);
     if (shared) return { q: '', why: `its admin email is @${shared}, which other tenants use too, so it isn't this tenant's own domain. Add the tenant's domain in Edit.` };
     return { q: t.email };
+  }
+
+  // ------------------------------------------------------------ PowerShell menu
+
+  // The last job, services and Graph permissions you used are remembered on this computer.
+  function psPrefs(next) {
+    try {
+      if (next) localStorage.setItem('tenanthop.ps', JSON.stringify(next));
+      return JSON.parse(localStorage.getItem('tenanthop.ps') || '{}') || {};
+    } catch {
+      return next || {};
+    }
+  }
+
+  // Signing in with an account from another organisation (an MSP's own): Exchange needs
+  // to be told which customer. Ticked when the account's domain isn't one of the tenant's.
+  function looksLikePartner(t, a) {
+    const dom = String((a && a.email) || '').split('@')[1] || '';
+    const mine = domainsOf(t).map((d) => d.toLowerCase());
+    return !!dom && mine.length > 0 && !mine.includes(dom.toLowerCase()) && !/\.onmicrosoft\.com$/i.test(dom);
+  }
+
+  let psMenuCache = null;
+  async function powerShellMenu(id) {
+    const t = tenantById(id);
+    if (!t) return;
+    const accounts = accountsOf(t).filter((a) => a.email);
+    if (!accounts.length) return toast(`Add an admin account to ${t.name} first, with Edit.`, { kind: 'error' });
+    let m;
+    try {
+      m = psMenuCache || (psMenuCache = await call('ps:menu'));
+    } catch (ex) {
+      return showError(ex);
+    }
+    const prefs = psPrefs();
+    const open = tabForTenant(t.id);
+    const startAcc = (open && accounts.find((a) => a.id === open.accountId)) || accounts[0];
+    const groups = [...new Set(m.tasks.map((x) => x.group))];
+    const svcName = Object.fromEntries(m.services.map((x) => [x.key, x.name]));
+    const first = prefs.task && (prefs.task === 'manual' || m.tasks.some((x) => x.id === prefs.task)) ? prefs.task : m.tasks[0].id;
+
+    const formHtml = (taskId) => {
+      if (taskId === 'manual') {
+        const chosen = prefs.services && prefs.services.length ? prefs.services : ['exchange'];
+        return `<h3>Type commands yourself</h3>
+          <p class="muted">Opens PowerShell connected to the services you tick, then leaves it to you.</p>
+          <div class="ps-svcs">${m.services
+            .map((x) => `<label class="check"><input type="checkbox" name="svc" value="${esc(x.key)}" ${chosen.includes(x.key) ? 'checked' : ''} /><span>${esc(x.name)}</span></label>`)
+            .join('')}</div>
+          <label>Microsoft Graph permissions <span class="muted small">(separate with commas)</span>
+            <input name="scopes" value="${esc((prefs.scopes && prefs.scopes.length ? prefs.scopes : m.defaultScopes).join(', '))}" spellcheck="false" /></label>
+          <p class="hint">Read permissions are enough to look. To change things, add the matching write permission, e.g. User.ReadWrite.All. Microsoft asks you to approve new permissions the first time.</p>`;
+      }
+      const task = m.tasks.find((x) => x.id === taskId);
+      return `<h3>${esc(task.title)}</h3>
+        <p>${esc(task.help)}</p>
+        ${task.inputs
+          .map((i) =>
+            i.kind === 'choice'
+              ? `<label>${esc(i.label)}<select name="${esc(i.name)}">${i.options.map(([v, l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join('')}</select></label>`
+              : `<label>${esc(i.label)}<input name="${esc(i.name)}" placeholder="${esc(i.placeholder || '')}" spellcheck="false" autocomplete="off" />${i.help ? `<span class="muted small">${esc(i.help)}</span>` : ''}</label>`
+          )
+          .join('')}
+        <p class="ps-note">${task.change ? `${icon('alert')}Changes a setting. PowerShell shows the commands and asks before running them.` : 'Only looks: nothing is changed.'} Connects to ${esc(svcName[task.service])}.</p>`;
+    };
+
+    await modal(
+      `<form autocomplete="off" novalidate><h2>PowerShell for ${esc(t.name)}</h2>
+        <div class="ps-wrap">
+          <nav class="ps-list" aria-label="Jobs">
+            <button type="button" class="ps-item" data-task="manual">${icon('terminal')}Type commands yourself</button>
+            ${groups
+              .map(
+                (g) => `<div class="ps-group">${esc(g)}</div>${m.tasks
+                  .filter((x) => x.group === g)
+                  .map((x) => `<button type="button" class="ps-item" data-task="${esc(x.id)}">${esc(x.title)}</button>`)
+                  .join('')}`
+              )
+              .join('')}
+          </nav>
+          <div class="ps-form" data-form></div>
+        </div>
+        <div class="ps-common">
+          ${
+            accounts.length > 1
+              ? `<label>Sign in as<select name="account">${accounts.map((a) => `<option value="${esc(a.id)}" ${a.id === startAcc.id ? 'selected' : ''}>${esc(accountName(a))}${a.label && a.email ? ` (${esc(a.email)})` : ''}</option>`).join('')}</select></label>`
+              : `<p class="muted">Signs in as ${esc(accounts[0].email)}</p>`
+          }
+          <label class="check" data-partner-row><input type="checkbox" name="partner" /><span>This is a partner (MSP) account from another organisation</span></label>
+          <label class="check" data-copy-row><input type="checkbox" name="copypw" checked /><span>Copy the password, to paste when Microsoft asks (cleared after 30 seconds)</span></label>
+        </div>
+        ${m.available ? '' : `<p class="error">${esc(friendly(new Error('PS_NOT_FOUND')))} Copy script still works.</p>`}
+        <p class="error" data-err></p>
+        <div class="modal-actions"><button type="button" class="btn" data-cancel>Close</button>
+          <button type="button" class="btn" data-copy title="Copy the script, to paste into a PowerShell window yourself">Copy script</button>
+          <button class="btn primary" ${m.available ? '' : 'disabled'}>Open PowerShell</button></div></form>`,
+      (root, close) => {
+        const form = $('form', root);
+        const err = $('[data-err]', root);
+        let current = first;
+        const acc = () => accounts.find((a) => a.id === (form.elements.account ? form.elements.account.value : accounts[0].id)) || accounts[0];
+        const syncAccount = () => {
+          const a = acc();
+          form.elements.partner.checked = looksLikePartner(t, a);
+          $('[data-copy-row]', root).hidden = !a.hasPassword || a.method === 'passkey';
+        };
+        const pick = (taskId) => {
+          current = taskId;
+          $$('.ps-item', root).forEach((b) => b.classList.toggle('on', b.dataset.task === taskId));
+          $('[data-form]', root).innerHTML = formHtml(taskId);
+          err.textContent = '';
+          const firstInput = $('[data-form] input:not([type=checkbox]), [data-form] select', root);
+          if (firstInput) firstInput.focus();
+        };
+        const gather = () => {
+          const out = { tenantId: t.id, accountId: acc().id, partner: form.elements.partner.checked, copyPassword: !$('[data-copy-row]', root).hidden && form.elements.copypw.checked };
+          if (current === 'manual') {
+            out.services = $$('[name=svc]:checked', root).map((b) => b.value);
+            out.graphScopes = String(form.elements.scopes.value || '').split(/[\s,;]+/).filter(Boolean);
+          } else {
+            out.taskId = current;
+            out.values = {};
+            for (const el of $$('[data-form] input, [data-form] select', root)) out.values[el.name] = el.value;
+          }
+          return out;
+        };
+        const remember = (o) => psPrefs({ ...psPrefs(), task: current, ...(o.services ? { services: o.services, scopes: o.graphScopes } : {}) });
+        $$('.ps-item', root).forEach((b) => (b.onclick = () => pick(b.dataset.task)));
+        if (form.elements.account) form.elements.account.onchange = syncAccount;
+        $('[data-copy]', root).onclick = async () => {
+          try {
+            const o = gather();
+            await call('ps:copyScript', o);
+            remember(o);
+            err.textContent = '';
+            toast('Script copied. Paste it into PowerShell (it contains no password).');
+          } catch (ex) {
+            err.textContent = friendly(ex);
+          }
+        };
+        form.onsubmit = async (e) => {
+          e.preventDefault();
+          try {
+            const o = gather();
+            const r = await call('ps:open', o);
+            remember(o);
+            close(true);
+            toast(`PowerShell is opening. Sign in as ${acc().email} when Microsoft asks.${r.copied ? ' The password is copied for 30 seconds.' : ''}`, { ms: 10000 });
+          } catch (ex) {
+            err.textContent = friendly(ex);
+          }
+        };
+        syncAccount();
+        pick(first);
+      },
+      { cls: 'ps' }
+    );
   }
 
   // Tenants that could be looked up (they have a domain or admin email) but have no tenant ID.
@@ -2949,8 +3119,9 @@
     const groups = [];
     const last = words[words.length - 1] || '';
     const wantsReport = words.length >= 2 && last.length >= 3 && 'report'.startsWith(last);
-    const portal = words.length >= 2 && !wantsReport ? portalFor(last) : null;
-    const tWords = portal || wantsReport ? words.slice(0, -1) : words;
+    const wantsPs = words.length >= 2 && !wantsReport && (['ps', 'cli', 'pwsh', 'shell'].includes(last) || (last.length >= 3 && 'powershell'.startsWith(last)));
+    const portal = words.length >= 2 && !wantsReport && !wantsPs ? portalFor(last) : null;
+    const tWords = portal || wantsReport || wantsPs ? words.slice(0, -1) : words;
     const matches = state.tenants.filter((t) => {
       const hay = `${t.name} ${domainsOf(t).join(' ')} ${t.email} ${t.tags.join(' ')}`.toLowerCase();
       return tWords.every((w) => hay.includes(w));
@@ -2973,6 +3144,12 @@
         items: matches.slice(0, 6).map((t) => ({ mark: t.name, label: `${esc(t.name)} <em>report</em>`, sub: state.reportJobs[t.id] ? 'Running' : '', run: () => runReport(t.id) })),
       });
     }
+    if (wantsPs) {
+      groups.push({
+        title: 'PowerShell',
+        items: matches.slice(0, 6).map((t) => ({ mark: t.name, label: `${esc(t.name)} <em>PowerShell</em>`, sub: 'Jobs and a connected window', run: () => powerShellMenu(t.id) })),
+      });
+    }
     if (portal) {
       groups.push({
         title: `Open in ${portal.short}`,
@@ -2987,7 +3164,7 @@
         });
       const recent = [...state.tenants].filter((t) => t.lastUsedAt).sort((a, b) => b.lastUsedAt - a.lastUsedAt).slice(0, 5);
       if (recent.length) groups.push({ title: 'Recent', items: recent.map(tenantItem) });
-    } else if (!portal && !wantsReport) {
+    } else if (!portal && !wantsReport && !wantsPs) {
       groups.push({ title: 'Tenants', items: matches.slice(0, 8).map(tenantItem) });
       // Only people whose name or mailbox name matches, not everyone at a matching domain.
       const pq = query.trim().toLowerCase();
@@ -3198,6 +3375,7 @@
   api.on('ui:tenant-action', ({ id, action }) => {
     if (action === 'favourite') toggleFavourite(id);
     if (action === 'edit') editTenant(id);
+    if (action === 'powershell') powerShellMenu(id);
     if (action === 'delete') {
       if (state.picked.size > 1 && state.picked.has(id)) deleteTenants([...state.picked]);
       else deleteTenant(id);
