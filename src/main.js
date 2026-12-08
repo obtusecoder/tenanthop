@@ -39,6 +39,7 @@ const { authority: reportAuthority } = require('./report/oauth');
 const { checkTenant, cannotIdentify } = require('./report/tenantcheck');
 const powershell = require('./powershell');
 const { snapshotOf, diff: reportDiff } = require('./report/changes');
+const { renderClient } = require('./report/client');
 const mailcheck = require('./mailcheck');
 const { makeDns } = require('./dnsquery');
 
@@ -75,7 +76,7 @@ protocol.registerSchemesAsPrivileged([{ scheme: 'tenanthop-report', privileges: 
 
 const dataDir = app.getPath('userData');
 const settingsFile = path.join(dataDir, 'settings.json');
-const DEFAULT_SETTINGS = { theme: 'system', backupDir: null, autoLockMinutes: 15, idleCloseHours: 4, checkUpdates: true, bounds: null, reportKeep: 0, passwordDays: 90 };
+const DEFAULT_SETTINGS = { theme: 'system', backupDir: null, autoLockMinutes: 15, idleCloseHours: 4, checkUpdates: true, bounds: null, reportKeep: 0, passwordDays: 90, weekly: { day: -1, mode: 'remind' } };
 const REPORT_KEEP_CHOICES = [0, 5, 10, 20, 50];
 const PASSWORD_DAYS_CHOICES = [0, 30, 60, 90, 180, 365];
 const REJECT_WATCH_MS = 2 * 60 * 1000; // how long after typing a password to watch for "incorrect password"
@@ -1538,6 +1539,29 @@ async function saveReportPdf(id, parent = win) {
   }
 }
 
+// A short summary for the client, as a PDF (A4, portrait), from the summary kept with the report.
+async function saveClientPdf(id, parent = win) {
+  const meta = reports.list().find((m) => m.id === id);
+  if (!meta || meta.unreadable) throw new Error('REPORT_MISSING');
+  if (!meta.summary || !Array.isArray(meta.summary.baseline)) throw new Error('REPORT_TOO_OLD');
+  const r = await dialog.showSaveDialog(parent, {
+    title: 'Save a summary for the client',
+    defaultPath: path.join(app.getPath('documents'), reportFileName(meta).replace(/\.html$/, ' - summary.pdf')),
+    filters: [{ name: 'PDF', extensions: ['pdf'] }],
+  });
+  if (r.canceled || !r.filePath) return null;
+  const html = renderClient(meta);
+  const w = new BrowserWindow({ show: false, width: 900, height: 1200, webPreferences: { session: getReportSession(), sandbox: true, contextIsolation: true, nodeIntegration: false, javascript: false } });
+  try {
+    await w.loadURL(`data:text/html;charset=utf-8;base64,${Buffer.from(html, 'utf8').toString('base64')}`);
+    const pdf = await w.webContents.printToPDF({ printBackground: true, pageSize: 'A4', margins: { marginType: 'none' }, preferCSSPageSize: true });
+    fs.writeFileSync(r.filePath, pdf);
+    return r.filePath;
+  } finally {
+    if (!w.isDestroyed()) w.destroy();
+  }
+}
+
 function openReportWindow(id, part) {
   const hash = /^[a-z]+$/.test(part || '') ? `#${part}` : '';
   for (const w of reportWindows) {
@@ -1686,6 +1710,7 @@ function appState() {
     idleCloseHours: settings.idleCloseHours,
     checkUpdates: settings.checkUpdates,
     reportKeep: settings.reportKeep || 0,
+    weekly: weeklySetting(settings.weekly),
     passwordDays: PASSWORD_DAYS_CHOICES.includes(Number(settings.passwordDays)) ? Number(settings.passwordDays) : 90,
     update: latestUpdate,
     lastUpdateCheck,
@@ -1693,6 +1718,12 @@ function appState() {
     backupDir: backupDir(),
     dataDir,
   };
+}
+
+// Weekly reports: day 0-6 (Sunday-Saturday) or -1 for off; mode 'remind' or 'auto'.
+function weeklySetting(w) {
+  const day = Number(w && w.day);
+  return { day: Number.isInteger(day) && day >= 0 && day <= 6 ? day : -1, mode: w && w.mode === 'auto' ? 'auto' : 'remind' };
 }
 
 function today() {
@@ -1775,6 +1806,11 @@ function registerIpc() {
     saveSettings();
     return settings.passwordDays;
   });
+  handle('settings:weekly', (w) => {
+    settings.weekly = weeklySetting(w);
+    saveSettings();
+    return settings.weekly;
+  });
   handle('reports:run', (tenantId) => startReport(tenantId));
   handle('mail:check', (arg) => runMailCheck(arg || {}));
   handle('mail:tenantDomains', (tenantId) => {
@@ -1786,6 +1822,7 @@ function registerIpc() {
   });
   handle('reports:runMany', (ids) => startReports(ids));
   handle('reports:pdf', (id) => saveReportPdf(id));
+  handle('reports:clientPdf', (id) => saveClientPdf(id));
   handle('reports:search', (q) => reports.search(String(q || '').slice(0, 100)));
   handle('settings:reportKeep', (n) => {
     settings.reportKeep = REPORT_KEEP_CHOICES.includes(Number(n)) ? Number(n) : 0;

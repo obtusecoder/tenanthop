@@ -243,6 +243,17 @@ Get-OrganizationConfig | Format-List RejectDirectSend`,
     run: () => `Set-AdminAuditLogConfig -UnifiedAuditLogIngestionEnabled $true
 Get-AdminAuditLogConfig | Format-List UnifiedAuditLogIngestionEnabled`,
   },
+  {
+    id: 'org-mbxaudit',
+    group: 'Organisation',
+    service: 'exchange',
+    change: true,
+    title: 'Turn on mailbox auditing',
+    help: 'Records who opened, sent from or deleted mail in each mailbox. It is on by default; this turns it back on if it was switched off for the organisation.',
+    inputs: [],
+    run: () => `Set-OrganizationConfig -AuditDisabled $false
+Get-OrganizationConfig | Format-List AuditDisabled`,
+  },
 
   // ---- users (Microsoft Graph)
   {

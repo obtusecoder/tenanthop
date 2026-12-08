@@ -36,7 +36,7 @@ You can switch between these at any time in **Settings → Security**.
 
 | Part of the window | What it's for |
 |---|---|
-| **Top bar** | **Tenants**, **Reports**, **Mail check**, **Activity** and **Settings** pages, the **Search or jump to** box (`Ctrl+K`), the theme button, and the lock button if you use an app password. Drag it to move the window. |
+| **Top bar** | **Tenants**, **Overview**, **Reports**, **Mail check**, **Activity** and **Settings** pages, the **Search or jump to** box (`Ctrl+K`), the theme button, and the lock button if you use an app password. Drag it to move the window. |
 | **Tab row** | The first tab shows the page you picked in the top bar (usually **All tenants**). Each tenant you open gets its own tab after it, with that tenant's colour. |
 | **Tenant table** | Every saved tenant: domain, admin account, tags, health badges, when you last opened it, and whether it's open now. |
 | **Details panel** (right) | Everything about the selected tenant: its health badges and accounts, with buttons to sign in, open a specific admin centre, copy an email or password, edit or delete. |
@@ -82,16 +82,26 @@ Some Microsoft 365 settings can only be changed with PowerShell. **PowerShell…
 
 | Group | Jobs |
 |---|---|
-| Calendars | Show who can see a calendar; give someone access; remove someone's access; meeting rooms: show meeting subjects, and bookings from outside the organisation |
+| Calendars | Show who can see a calendar; give someone access; remove someone's access; meeting rooms: show meeting subjects, and bookings from outside the organisation; what everyone sees in each other's calendars |
 | Mailboxes | Show who has access; Full Access without adding it to Outlook; shared mailbox: keep sent items in it; auto-expanding archive; SMTP AUTH for one mailbox |
-| Organisation | Show the mail settings; organisation customisation; SMTP AUTH for everyone; Focused Inbox for everyone; Reject Direct Send; the audit log |
-| Users | Password never expires for a user; show users whose password never expires |
+| Organisation | Show the mail settings; organisation customisation; SMTP AUTH for everyone; Focused Inbox for everyone; Reject Direct Send; the audit log; mailbox auditing |
+| Users | Reset a password; hacked account; leaver; new starter; password never expires for a user; show users whose password never expires |
+| Mail | Message trace (did an email arrive?); show inbox rules and forwarding; litigation hold; export a group's members to a spreadsheet |
 
 Pick a job, fill in its boxes and click **Open PowerShell**. A PowerShell window opens and:
 
 1. Connects to the service the job needs (Exchange Online or Microsoft Graph), for this tenant, with the admin account filled in. Sign in and do MFA in Microsoft's own window. TenantHop never gives PowerShell the password. Leave **Copy the password** ticked to have it on the clipboard for 30 seconds, ready to paste.
 2. For a job that changes something, shows exactly what it will run and asks **Make this change? (Y/N)**. Nothing changes until you type Y.
 3. Shows the result, then stays open and connected, so you can type more commands.
+
+**Jobs with several steps** (hacked account, leaver, new starter) ask about each change on its own, so you can skip any, and carry on if one step fails:
+
+- **Reset a password** sets a strong temporary password, shows it and copies it to send on. Tick whether they must change it, and whether to sign them out everywhere.
+- **Hacked account** first stops whoever got in (block sign-in, sign out everywhere, new password), then shows what they may have left behind: inbox rules that forward or delete mail, mailbox forwarding, recent sign-ins and the sign-in methods on the account.
+- **Leaver** turns their mailbox into a shared mailbox (it keeps its mail without a licence), gives it to whoever you name, and can set an out-of-office reply, block sign-in, set a password nobody knows, sign them out, hide them from the address book, remove them from groups and remove their licences. Untick what you don't want. A summary is copied for the ticket.
+- **New starter** creates the account with a temporary password, offers the licences the tenant has spare, adds them to groups and gives them shared mailboxes. Distribution lists and shared mailboxes wait until the new mailbox exists. A summary with their sign-in name and temporary password is copied, to send on.
+- **Message trace** shows the last few days of mail from and/or to an address, and whether each message was delivered, junked, quarantined or failed.
+- **Export a group's members** saves a spreadsheet (CSV) in your Downloads folder.
 
 **Type commands yourself** opens a window connected to the services you tick: Exchange Online, Microsoft Graph, Teams, Security & Compliance and SharePoint Online. For Graph, list the permissions you need (read ones to look, e.g. *User.Read.All*; write ones to change, e.g. *User.ReadWrite.All*).
 
@@ -226,7 +236,34 @@ All but the password badge come from the tenant's newest report, so run a report
 
 ---
 
-## 7. Reports
+## 7. Overview
+
+The **Overview** page puts every tenant side by side, from its newest report (made with 1.8.0 or later):
+
+- **Security baseline:** the same ten checks for each tenant: MFA required, admins have MFA, 2 to 4 Global Administrators, old sign-in methods blocked, SMTP AUTH off, mailbox auditing on, SPF/DKIM/DMARC, no mail forwarded outside, no licences on blocked users and Secure Score 60% or more. Green is fine, amber could be better, red needs fixing, and a hollow circle means the report couldn't tell (no permission, or the tenant doesn't have that part). Click a result for the details. A ringed result can be dealt with from TenantHop: **Fix with PowerShell…** opens the PowerShell job with the boxes filled in. Tick **Only tenants with something to look at** to hide the rest.
+- **Licences:** paid licences that aren't assigned to anyone, and licences on blocked users, across every tenant. These are the ones costing money for nothing.
+- **What changed:** each tenant's changes since its report before (new users, blocked users, new admins, forwarding and so on).
+
+Tenants without a report that has these checks are listed underneath, with a button to run them.
+
+### Weekly reports
+
+**Settings → Reports → Weekly reports** picks a day. From that day, every tenant without a report that week is due:
+
+- **Remind me** shows a bar on the Tenants and Overview pages with **Run them** (and **Tomorrow** to put it off for a day).
+- **Run them when TenantHop is open** starts them by itself, once a day, while TenantHop is open. A tenant that needs you to sign in or do MFA waits for you, as with any report.
+
+Each report compares itself with the one before, so the Overview's **What changed** becomes a weekly summary.
+
+### Secure Score over time
+
+The report's Secure Score section has a chart of the last 90 days (Microsoft keeps the daily history). The details panel shows a small version, built from the tenant's reports.
+
+### A summary for the client
+
+**Summary PDF…** (on the Reports page and in the details panel) saves a short A4 PDF in plain words: the Secure Score and its chart, each security check with what it means, licences that could be saved and what changed. It leaves out admin detail, so it can go straight to the client. It needs a report made with 1.8.0 or later.
+
+## 8. Reports
 
 A report is a snapshot of one tenant: users, admins and their MFA methods, licences and when they renew, Microsoft Secure Score, groups, mailboxes, devices and mail settings. At the top it shows **what changed since the tenant's last report** and a list of **things to check** (admins without MFA, mailboxes forwarding mail, DKIM turned off, trials ending, spare licences and so on).
 
@@ -273,7 +310,7 @@ Good to know:
 
 ---
 
-## 8. Mail check
+## 9. Mail check
 
 **Mail check** (top bar) checks a domain's mail records in public DNS, the same checks as the Test-MailAuth script:
 
@@ -300,7 +337,7 @@ Every **report** also runs these checks for all of the tenant's mail domains (Ma
 
 ---
 
-## 9. Activity
+## 10. Activity
 
 The **Activity** page shows which tenants you opened and for how long: time runs from opening a tenant until its last tab closes.
 
@@ -313,7 +350,7 @@ The history is kept for a year, encrypted with your logins, and never sent anywh
 
 ---
 
-## 10. Delete and restore
+## 11. Delete and restore
 
 - Select a tenant and click **Delete** in the details panel, or right-click it and choose **Delete**. The status bar offers **Undo** for a few seconds.
 - Deleted tenants go to the **Recycle bin** (the link next to **Add tenant**) for **30 days**, then they are removed for good.
@@ -321,7 +358,7 @@ The history is kept for a year, encrypted with your logins, and never sent anywh
 
 ---
 
-## 11. Backups
+## 12. Backups
 
 TenantHop backs itself up automatically:
 
@@ -343,7 +380,7 @@ Backups are encrypted exactly like your live data, which means **they can only b
 
 ---
 
-## 12. Import and export
+## 13. Import and export
 
 In **Settings → Import and export**:
 
@@ -354,7 +391,7 @@ In **Settings → Import and export**:
 
 ---
 
-## 13. Moving to a new computer
+## 14. Moving to a new computer
 
 1. On the old computer: **Settings → Export (encrypted)**, choose a password, save the file somewhere safe (USB stick, OneDrive).
 2. Install TenantHop on the new computer and set it up.
@@ -364,7 +401,7 @@ The activity history isn't included in exports.
 
 ---
 
-## 14. Updates
+## 15. Updates
 
 TenantHop checks GitHub for a new version when it starts and twice a day. When there is one, the status bar says so with an **Update now** button. Click it: a progress bar shows the download, then TenantHop closes, installs the update and reopens, showing what's changed. The download is checked against the fingerprint GitHub publishes for it before anything is installed. Open tenant tabs close (their sign-ins are cleared); your tenants and settings are kept. On Linux with the `.deb`, the button says **Download** instead and opens the release page, because installing a `.deb` needs `sudo`.
 
@@ -374,13 +411,13 @@ If a check says it couldn't reach GitHub while you're online, GitHub was probabl
 
 ---
 
-## 15. Look and feel
+## 16. Look and feel
 
 Click the theme button in the top bar to switch between **Match system**, **Light** and **Dark**, or choose in **Settings → Appearance**.
 
 ---
 
-## 16. Keyboard shortcuts
+## 17. Keyboard shortcuts
 
 | Keys | Action |
 |---|---|
@@ -400,7 +437,7 @@ Click the theme button in the top bar to switch between **Match system**, **Ligh
 
 ---
 
-## 17. Where your data is kept
+## 18. Where your data is kept
 
 | | Windows | Linux |
 |---|---|---|
@@ -412,7 +449,7 @@ TenantHop only connects to Microsoft's sign-in and admin pages, Microsoft Graph 
 
 ---
 
-## 18. Troubleshooting
+## 19. Troubleshooting
 
 **The email or password isn't filled in.**
 Some tenants sign in through their own system (ADFS, Okta and similar) instead of Microsoft's page. For safety, TenantHop only ever types credentials into Microsoft's own sign-in page. Use the copy password button on the toolbar and paste it in.
@@ -427,7 +464,7 @@ TenantHop forgets the credentials for a tab as soon as you are signed in. Click 
 Check your internet connection and try again. The lookup is only a convenience; the tenant works the same without a tenant ID.
 
 **"Can't open your saved logins" when TenantHop starts.**
-The data folder was copied from another computer or user account, or your Windows profile was rebuilt. Restore an encrypted export (see section 13). Backups won't help here, because they are tied to the old account in the same way.
+The data folder was copied from another computer or user account, or your Windows profile was rebuilt. Restore an encrypted export (see section 14). Backups won't help here, because they are tied to the old account in the same way.
 
 **Linux: the AppImage won't start on Ubuntu 24.04 or newer.**
 Ubuntu blocks the browser sandbox AppImages rely on. Install the `.deb` instead.

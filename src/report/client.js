@@ -1,0 +1,126 @@
+'use strict';
+// A short summary of a report for the client: plain words, no admin detail, made to print
+// as a PDF (A4, portrait). Built from the summary kept with each report, so it works for any
+// report made since 1.8.0 without opening the full report.
+
+const { esc, scoreChart, date } = require('./render');
+
+// What each baseline check means, for someone who doesn't run Microsoft 365.
+const WHY = {
+  mfa: 'Signing in needs a second step (an app or code), not just a password. This stops most account takeovers.',
+  adminMfa: 'The accounts that can change everything have that second step too.',
+  admins: 'Few people hold full admin rights, with a spare account in case one is locked out.',
+  legacy: 'Old apps that only send a password are blocked, so the second step can’t be skipped.',
+  smtpAuth: 'An old way of sending email with just a password is turned off.',
+  audit: 'Mailbox activity is recorded, so a problem can be looked into afterwards.',
+  mail: 'Email settings (SPF, DKIM and DMARC) make it harder for others to send email pretending to be you.',
+  forwarding: 'No mailbox quietly sends copies of your email to an outside address.',
+  licences: 'You’re not paying for licences on accounts that are switched off.',
+  score: 'Microsoft’s own measure of how well the account is protected.',
+};
+
+const STATUS = {
+  ok: ['In place', 'ok'],
+  warn: ['Worth improving', 'warn'],
+  bad: ['Needs attention', 'bad'],
+  unknown: ['Not checked', 'unknown'],
+};
+
+/** @param {{tenantName, createdAt, summary}} meta  @param {{by?: string}} opts */
+function renderClient(meta, { by = '' } = {}) {
+  const s = meta.summary || {};
+  const checks = Array.isArray(s.baseline) ? s.baseline : [];
+  const counts = { ok: 0, warn: 0, bad: 0 };
+  for (const c of checks) if (counts[c.status] != null) counts[c.status]++;
+  const history = (s.scoreHistory || []).map(([at, pct]) => ({ at, pct }));
+  const lic = (s.licenceUse || []).filter((l) => l.total > 0);
+  const spare = lic.reduce((n, l) => n + l.spare, 0);
+  const onBlocked = lic.reduce((n, l) => n + l.blocked, 0);
+  const groups = Array.isArray(s.changeGroups) ? s.changeGroups : [];
+  const renew = [s.renewal, s.trial].filter(Boolean);
+
+  const intro = [];
+  if (s.score) intro.push(`Microsoft Secure Score is <b>${s.score.pct}%</b>.`);
+  if (checks.length) {
+    intro.push(
+      counts.bad || counts.warn
+        ? `${counts.ok} of ${checks.length} security checks are in place; ${[counts.bad && `${counts.bad} need${counts.bad === 1 ? 's' : ''} attention`, counts.warn && `${counts.warn} could be improved`].filter(Boolean).join(' and ')}.`
+        : `All ${counts.ok} security checks that could be read are in place.`
+    );
+  }
+  if (s.users != null) intro.push(`${s.users} user${s.users === 1 ? '' : 's'}${s.mailboxes != null ? ` and ${s.mailboxes} mailbox${s.mailboxes === 1 ? '' : 'es'}` : ''}.`);
+
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8" /><title>${esc(meta.tenantName)} – Microsoft 365 summary</title>
+<style>
+@page{size:A4;margin:16mm 15mm}
+:root{--text:#1f2428;--mute:#5d646b;--line:#d6dadd;--acc:#3f5f7a;--good:#3f7a5c;--warn:#8a6d2c;--bad:#a4473f}
+*{box-sizing:border-box}
+body{margin:0;font:10.5pt/1.5 "Segoe UI",system-ui,-apple-system,sans-serif;color:var(--text);background:#fff}
+header{border-bottom:2px solid var(--text);padding-bottom:8px;margin-bottom:16px}
+h1{font-size:20pt;font-weight:600;margin:0;letter-spacing:-.01em}
+header p{margin:2px 0 0;color:var(--mute)}
+h2{font-size:12.5pt;font-weight:600;margin:22px 0 8px;break-after:avoid}
+.lead{font-size:11.5pt;margin:0 0 4px}
+table{width:100%;border-collapse:collapse;break-inside:auto}
+tr{break-inside:avoid}
+th{text-align:left;font-weight:600;color:var(--mute);font-size:9pt;border-bottom:1px solid var(--line);padding:4px 8px 4px 0}
+td{border-bottom:1px solid var(--line);padding:6px 8px 6px 0;vertical-align:top}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
+.st{white-space:nowrap;font-weight:600}
+.st i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;vertical-align:1px;background:#9aa1a7}
+.st.ok{color:var(--good)}.st.ok i{background:var(--good)}
+.st.warn{color:var(--warn)}.st.warn i{background:var(--warn)}
+.st.bad{color:var(--bad)}.st.bad i{background:var(--bad)}
+.st.unknown{color:var(--mute)}
+.why{color:var(--mute);font-size:9.5pt}
+.d{font-size:9.5pt;margin-top:2px}
+.score-chart{margin:8px 0 0}.score-chart svg{width:100%;height:auto;display:block}
+.score-chart .grid{stroke:var(--line)}.score-chart .line{fill:none;stroke:var(--acc);stroke-width:2}
+.score-chart .dot{fill:var(--acc)}.score-chart text{fill:var(--mute);font-size:11px}
+.score-chart figcaption{color:var(--mute);font-size:9pt}
+ul{margin:4px 0 0;padding-left:18px}
+.chg{break-inside:avoid;margin-bottom:8px}
+.chg b{font-weight:600}
+footer{margin-top:24px;padding-top:6px;border-top:1px solid var(--line);color:var(--mute);font-size:8.5pt}
+</style></head><body>
+<header><h1>${esc(meta.tenantName)}</h1><p>Microsoft 365 summary, ${esc(date(meta.createdAt))}${by ? `. Prepared by ${esc(by)}` : ''}</p></header>
+${intro.length ? `<p class="lead">${intro.join(' ')}</p>` : ''}
+${
+  history.length >= 2
+    ? `<h2>Secure Score over time</h2>${scoreChart(history)}`
+    : ''
+}
+${
+  checks.length
+    ? `<h2>Security checks</h2><table><thead><tr><th style="width:34%">Check</th><th style="width:18%">Result</th><th>What it means</th></tr></thead><tbody>${checks
+        .map((c) => {
+          const [label, cls] = STATUS[c.status] || STATUS.unknown;
+          const detail = c.status === 'bad' || c.status === 'warn' ? `<div class="d">${esc(c.detail || '')}</div>` : '';
+          return `<tr><td>${esc(c.label)}</td><td><span class="st ${cls}"><i></i>${label}</span></td><td><span class="why">${esc(WHY[c.id] || '')}</span>${detail}</td></tr>`;
+        })
+        .join('')}</tbody></table>`
+    : '<p>This report was made before security checks were added. Run the report again for them.</p>'
+}
+${
+  lic.length
+    ? `<h2>Licences</h2>${spare || onBlocked ? `<p>${[spare && `${spare} paid licence${spare === 1 ? ' is' : 's are'} not assigned to anyone`, onBlocked && `${onBlocked} ${onBlocked === 1 ? 'is' : 'are'} on accounts that are switched off`].filter(Boolean).join('; ')}. These could be removed to save money.</p>` : ''}
+      <table><thead><tr><th>Licence</th><th class="n">Owned</th><th class="n">In use</th><th class="n">Spare</th><th class="n">On switched-off accounts</th></tr></thead><tbody>${lic
+        .map((l) => `<tr><td>${esc(l.name)}</td><td class="n">${l.total}</td><td class="n">${l.used}</td><td class="n">${l.spare || ''}</td><td class="n">${l.blocked || ''}</td></tr>`)
+        .join('')}</tbody></table>
+      ${renew.length ? `<p class="why">${renew.map((r) => `${esc(r.name)} ${r.trial ? 'trial ends' : 'renews'} on ${esc(date(r.at))}.`).join(' ')}</p>` : ''}`
+    : ''
+}
+${
+  groups.length
+    ? `<h2>What changed since ${esc(date(s.changesSince))}</h2>${groups
+        .map((g) => `<div class="chg"><b>${esc(g.title)}</b> (${g.n})<ul>${g.items.map((i) => `<li>${esc(i)}</li>`).join('')}${g.n > g.items.length ? `<li class="why">and ${g.n - g.items.length} more</li>` : ''}</ul></div>`)
+        .join('')}`
+    : s.changes === 0
+      ? `<h2>What changed</h2><p>Nothing changed since ${esc(date(s.changesSince))}.</p>`
+      : ''
+}
+<footer>Made from a report of the Microsoft 365 account on ${esc(date(meta.createdAt))}. Figures are as Microsoft reported them that day.</footer>
+</body></html>`;
+}
+
+module.exports = { renderClient, WHY };

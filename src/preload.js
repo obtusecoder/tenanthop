@@ -77,6 +77,8 @@ const channels = [
   'tabs:openUser',
   'tenants:setPassword',
   'settings:passwordDays',
+  'settings:weekly',
+  'reports:clientPdf',
   'ps:menu',
   'ps:open',
   'ps:copyScript',

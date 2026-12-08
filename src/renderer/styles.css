@@ -2194,3 +2194,227 @@ tr.tgroup .n,
 .ps-checks label.check {
   margin: 2px 0;
 }
+
+/* ---- Overview */
+.ov-head {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin: 22px 0 8px;
+}
+.ov-head h3 {
+  margin: 0;
+}
+.ov-head .check {
+  margin-left: auto;
+}
+.base-wrap {
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+}
+table.base {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 13px;
+}
+table.base th {
+  font-weight: 500;
+  color: var(--muted);
+  font-size: 12px;
+  text-align: center;
+  padding: 8px 6px;
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+  vertical-align: bottom;
+}
+table.base td {
+  text-align: center;
+  padding: 6px;
+  border-bottom: 1px solid var(--line);
+}
+table.base tr:last-child td {
+  border-bottom: 0;
+}
+table.base tbody tr:hover {
+  background: var(--raised);
+}
+table.base .bt {
+  text-align: left;
+  padding-left: 12px;
+  position: sticky;
+  left: 0;
+  background: var(--surface);
+  min-width: 180px;
+  max-width: 260px;
+}
+table.base tbody tr:hover .bt {
+  background: var(--raised);
+}
+table.base .bt .nm {
+  display: inline-flex;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text);
+}
+table.base .br {
+  text-align: right;
+  padding-right: 12px;
+  white-space: nowrap;
+}
+.bdot {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 0;
+  padding: 0;
+  background: var(--line);
+  vertical-align: middle;
+  cursor: pointer;
+}
+i.bdot {
+  cursor: default;
+  width: 10px;
+  height: 10px;
+  margin-right: 6px;
+}
+.bdot.ok {
+  background: var(--live);
+}
+.bdot.warn {
+  background: var(--wait);
+}
+.bdot.bad {
+  background: var(--danger);
+}
+.bdot.unknown {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--muted);
+}
+.bdot.fixable {
+  box-shadow: 0 0 0 2px var(--surface), 0 0 0 3.5px var(--danger);
+}
+.bdot.warn.fixable {
+  box-shadow: 0 0 0 2px var(--surface), 0 0 0 3.5px var(--wait);
+}
+button.bdot:hover {
+  transform: scale(1.2);
+}
+button.bdot:focus-visible {
+  outline: 2px solid var(--acc);
+  outline-offset: 3px;
+}
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  font-size: 12px;
+  color: var(--muted);
+  margin: 8px 0 0;
+}
+.legend span {
+  display: inline-flex;
+  align-items: center;
+}
+.ov-missing {
+  margin-top: 8px;
+}
+.bres {
+  display: inline-flex;
+  align-items: center;
+  font-weight: 500;
+}
+.doc table.list col.c-num {
+  width: 10%;
+}
+.doc table.list th.num,
+.doc table.list td.num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.ov-changes {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: 10px;
+}
+.ovc {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  padding: 10px 12px;
+  font-size: 13px;
+}
+.ovc-h {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+.ovc-h .nm {
+  font-weight: 500;
+}
+.ovc-h .link-btn {
+  margin-left: auto;
+}
+.ovc details summary {
+  cursor: pointer;
+  padding: 2px 0;
+}
+.ovc details summary b {
+  font-weight: 500;
+}
+.ovc ul {
+  margin: 2px 0 6px;
+  padding-left: 18px;
+  color: var(--muted);
+}
+.ovc li {
+  overflow-wrap: anywhere;
+}
+.banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  margin: 0 0 10px;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--acc);
+  border-radius: 6px;
+  background: var(--surface);
+  font-size: 13px;
+}
+.banner > span {
+  flex: 1;
+}
+.banner svg {
+  flex: none;
+  color: var(--muted);
+}
+
+/* Secure Score over time, in the details panel */
+.spark {
+  margin: 6px 0 10px;
+}
+.spark svg {
+  width: 100%;
+  height: 44px;
+  display: block;
+}
+.spark polyline {
+  fill: none;
+  stroke: var(--acc);
+  stroke-width: 1.6;
+  vector-effect: non-scaling-stroke;
+  stroke-linejoin: round;
+}
+.spark .sp-cap {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+  color: var(--muted);
+}

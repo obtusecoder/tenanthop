@@ -44,6 +44,7 @@
     REPORT_SIGNIN_FAILED: "Microsoft didn't accept the sign-in for the report.",
     REPORT_SIGNIN_REFUSED: 'Microsoft refused the sign-in for the report.',
     REPORT_MISSING: "That report can't be opened. It is missing, or was made before a backup was restored.",
+    REPORT_TOO_OLD: 'That report was made before version 1.8.0, so it has no security checks to summarise. Run the report again.',
     REPORT_FAILED: "The report couldn't be made.",
     REPORT_WRONG_TENANT: "The report was stopped so it can't read the wrong organisation.",
     ACCOUNT_NOT_FOUND: 'That account is no longer saved with this tenant.',
@@ -498,6 +499,7 @@
       .then(() => {
         renderAll();
         sendBounds();
+        weeklyAuto();
       })
       .catch(showError);
   }
@@ -634,6 +636,7 @@
       el.innerHTML = `
         <div class="tenants">
           <div class="tlist">
+            <div id="weekly"></div>
             <div class="tools">
               <div class="q">${icon('search')}<input type="search" id="tsearch" placeholder="Search name, domain, email, notes" autocomplete="off" spellcheck="false" /></div>
               <div class="row" id="tagchips"></div>
@@ -662,6 +665,7 @@
         renderTable();
       };
       $('#lookup-all', el).onclick = () => lookupMany(missingTenantIds().map((t) => t.id));
+      drawWeekly();
       $('#twrap', el).addEventListener('click', onTableClick);
       $('#twrap', el).addEventListener('dblclick', (e) => {
         const tr = e.target.closest('.trow');
@@ -1092,7 +1096,8 @@
   }
 
   let psMenuCache = null;
-  async function powerShellMenu(id) {
+  // preset: { task, values } opens on that job with those values filled in (from the Overview's fix buttons).
+  async function powerShellMenu(id, preset = null) {
     const t = tenantById(id);
     if (!t) return;
     const accounts = accountsOf(t).filter((a) => a.email);
@@ -1107,7 +1112,12 @@
     const open = tabForTenant(t.id);
     const startAcc = (open && accounts.find((a) => a.id === open.accountId)) || accounts[0];
     const groups = [...new Set(m.tasks.map((x) => x.group))];
-    const first = prefs.task && (prefs.task === 'manual' || m.tasks.some((x) => x.id === prefs.task)) ? prefs.task : m.tasks[0].id;
+    const first =
+      preset && m.tasks.some((x) => x.id === preset.task)
+        ? preset.task
+        : prefs.task && (prefs.task === 'manual' || m.tasks.some((x) => x.id === prefs.task))
+          ? prefs.task
+          : m.tasks[0].id;
 
     const formHtml = (taskId) => {
       if (taskId === 'manual') {
@@ -1188,7 +1198,17 @@
         const pick = (taskId) => {
           current = taskId;
           $$('.ps-item', root).forEach((b) => b.classList.toggle('on', b.dataset.task === taskId));
+          const onItem = $('.ps-item.on', root);
+          if (onItem) onItem.scrollIntoView({ block: 'nearest' });
           $('[data-form]', root).innerHTML = formHtml(taskId);
+          if (preset && preset.task === taskId && preset.values) {
+            for (const [k, v] of Object.entries(preset.values)) {
+              const el = $(`[data-form] [name="${CSS.escape(k)}"]`, root);
+              if (!el) continue;
+              if (el.type === 'checkbox') el.checked = v === 'yes' || v === true;
+              else el.value = String(v);
+            }
+          }
           err.textContent = '';
           const firstInput = $('[data-form] input:not([type=checkbox]), [data-form] select', root);
           if (firstInput) firstInput.focus();
@@ -1707,7 +1727,7 @@
     return state.tabs.find((t) => t.id === state.activeTabId) || null;
   }
 
-  const PAGE_TITLES = { tenants: 'All tenants', reports: 'Reports', mail: 'Mail check', activity: 'Activity', settings: 'Settings', bin: 'Recycle bin' };
+  const PAGE_TITLES = { tenants: 'All tenants', overview: 'Overview', reports: 'Reports', mail: 'Mail check', activity: 'Activity', settings: 'Settings', bin: 'Recycle bin' };
 
   function renderTabs() {
     const strip = $('#tabstrip');
@@ -2106,6 +2126,7 @@
     if (state.page !== 'tenants') el.innerHTML = '';
     if (state.page === 'activity') return renderActivity(el);
     if (state.page === 'reports') return renderReports(el);
+    if (state.page === 'overview') return renderOverview(el);
     if (state.page === 'mail') return renderMailCheck(el);
     if (state.page === 'settings') return renderSettings(el);
     if (state.page === 'bin') return renderBin(el);
@@ -2321,6 +2342,243 @@
 
   // The Reports page: drawn once, then its parts (running, saved, people found) update on their own,
   // so typing in the search box is never interrupted.
+  // ---- overview: every tenant's newest report side by side
+
+  // Short column names for the baseline table (the full name is the column's tooltip).
+  const BASE_SHORT = { mfa: 'MFA', adminMfa: 'Admin MFA', admins: 'Global admins', legacy: 'Old sign-ins', smtpAuth: 'SMTP AUTH', audit: 'Auditing', mail: 'SPF / DKIM / DMARC', forwarding: 'Forwarding', licences: 'Blocked users', score: 'Secure Score' };
+  const BASE_WORD = { ok: 'Fine', warn: 'Could be better', bad: 'Needs fixing', unknown: 'Not known' };
+
+  // Each tenant (still saved) with its newest report that has the 1.8.0 summary.
+  function overviewRows() {
+    const seen = new Set();
+    const rows = [];
+    for (const r of state.reports) {
+      if (r.unreadable || seen.has(r.tenantId)) continue;
+      seen.add(r.tenantId);
+      const t = tenantById(r.tenantId);
+      if (t) rows.push({ t, r, s: r.summary || {} });
+    }
+    return rows.sort((a, b) => a.t.name.localeCompare(b.t.name));
+  }
+
+  function renderOverview(el) {
+    if (!el) return;
+    const rows = overviewRows();
+    const withBase = rows.filter((x) => Array.isArray(x.s.baseline));
+    const noBase = state.tenants.filter((t) => !withBase.some((x) => x.t.id === t.id));
+    const checks = withBase.length ? withBase[0].s.baseline.map((c) => ({ id: c.id, label: c.label })) : [];
+    const only = !!state.overviewProblems;
+    const shown = only ? withBase.filter((x) => x.s.baseline.some((c) => c.status === 'bad' || c.status === 'warn')) : withBase;
+    const bad = withBase.filter((x) => x.s.baseline.some((c) => c.status === 'bad')).length;
+
+    // Licences: only lines with something to act on.
+    const lic = [];
+    for (const x of rows) for (const l of x.s.licenceUse || []) if (l.spare > 0 || l.blocked > 0) lic.push({ ...l, t: x.t, r: x.r });
+    const spare = lic.reduce((n, l) => n + l.spare, 0);
+    const blocked = lic.reduce((n, l) => n + l.blocked, 0);
+
+    const changed = rows.filter((x) => Array.isArray(x.s.changeGroups) && x.s.changeGroups.length);
+
+    el.innerHTML = `
+      <div class="doc">
+        <div class="doc-head">
+          <div class="dt"><h2>Overview</h2><p class="muted">Every tenant from its newest report: the same security checks for each, licences that could be saved, and what changed. Click a result for the details${withBase.length ? ', and to fix it where TenantHop can' : ''}.</p></div>
+          <button class="btn" data-run-many>Run reports…</button>
+        </div>
+        <div id="weekly"></div>
+        <div class="ov-head"><h3>Security baseline</h3>${withBase.length ? `<span class="muted small">${withBase.length} tenant${withBase.length === 1 ? '' : 's'}${bad ? `, ${bad} with something to fix` : ''}</span><label class="check flat small"><input type="checkbox" data-only ${only ? 'checked' : ''} /><span>Only tenants with something to look at</span></label>` : ''}</div>
+        ${
+          withBase.length
+            ? shown.length
+              ? `<div class="base-wrap"><table class="base"><thead><tr><th class="bt">Tenant</th>${checks.map((c) => `<th title="${esc(c.label)}"><span>${esc(BASE_SHORT[c.id] || c.label)}</span></th>`).join('')}<th class="br">Report</th></tr></thead><tbody>${shown
+                  .map(
+                    (x) => `<tr><td class="bt"><button class="link-btn nm" data-ov-tenant="${esc(x.t.id)}">${markEl(x.t.name)}${esc(x.t.name)}</button></td>${checks
+                      .map((c) => {
+                        const v = x.s.baseline.find((b) => b.id === c.id) || { status: 'unknown', detail: '' };
+                        return `<td><button class="bdot ${esc(v.status)}${v.fix ? ' fixable' : ''}" data-ov-cell="${esc(x.r.id)}|${esc(c.id)}" title="${esc(`${c.label}: ${BASE_WORD[v.status] || ''}. ${v.detail || ''}`)}" aria-label="${esc(`${c.label}: ${BASE_WORD[v.status] || ''}`)}"></button></td>`;
+                      })
+                      .join('')}<td class="br"><button class="link-btn" data-ropen="${esc(x.r.id)}">${esc(fmtWhen(x.r.createdAt))}</button></td></tr>`
+                  )
+                  .join('')}</tbody></table></div>
+                <p class="legend"><span><i class="bdot ok"></i>Fine</span><span><i class="bdot warn"></i>Could be better</span><span><i class="bdot bad"></i>Needs fixing</span><span><i class="bdot unknown"></i>Not known</span><span><i class="bdot bad fixable"></i>Can be fixed from here</span></p>`
+              : '<p class="muted">Nothing to look at in any tenant.</p>'
+            : '<p class="empty">No reports with security checks yet. Reports made with TenantHop 1.8.0 or later include them.</p>'
+        }
+        ${
+          noBase.length && state.tenants.length
+            ? `<p class="muted small ov-missing">${noBase.length === state.tenants.length ? 'No tenant has a report with security checks yet' : `${noBase.length} tenant${noBase.length === 1 ? " doesn't" : "s don't"} have a report with security checks yet`}${noBase.length <= 6 ? `: ${noBase.map((t) => esc(t.name)).join(', ')}` : ''}. <button class="link-btn" data-run-missing>Run ${noBase.length === 1 ? 'it' : `${noBase.length} reports`}</button></p>`
+            : ''
+        }
+
+        <div class="ov-head"><h3>Licences</h3>${lic.length ? `<span class="muted small">${[spare && `${spare} paid licence${spare === 1 ? '' : 's'} not assigned`, blocked && `${blocked} on blocked users`].filter(Boolean).join(', ')}</span>` : ''}</div>
+        ${
+          lic.length
+            ? `<table class="list"><colgroup><col class="c-name" /><col /><col class="c-num" /><col class="c-num" /><col class="c-num" /><col class="c-num" /></colgroup>
+                <thead><tr><th>Tenant</th><th>Licence</th><th class="num">Owned</th><th class="num">In use</th><th class="num">Not assigned</th><th class="num">On blocked users</th></tr></thead><tbody>${lic
+                  .map(
+                    (l) => `<tr><td><span class="nm">${markEl(l.t.name)}${esc(l.t.name)}</span></td><td>${esc(l.name)}</td><td class="num">${l.total}</td><td class="num">${l.used}</td>
+                      <td class="num">${l.spare ? `<span class="warn-text">${l.spare}</span>` : ''}</td><td class="num">${l.blocked ? `<button class="link-btn warn-text" data-ropen="${esc(l.r.id)}" data-part="licences">${l.blocked}</button>` : ''}</td></tr>`
+                  )
+                  .join('')}</tbody></table>`
+            : `<p class="muted">${rows.some((x) => x.s.licenceUse) ? 'Every paid licence is assigned, and none are on blocked users.' : 'Licence details come with reports made with TenantHop 1.8.0 or later.'}</p>`
+        }
+
+        <div class="ov-head"><h3>What changed</h3>${changed.length ? `<span class="muted small">since each tenant's report before</span>` : ''}</div>
+        ${
+          changed.length
+            ? `<div class="ov-changes">${changed
+                .map(
+                  (x) => `<div class="ovc"><div class="ovc-h"><span class="nm">${markEl(x.t.name)}${esc(x.t.name)}</span><span class="muted small">${esc(shortDate(x.s.changesSince))} to ${esc(shortDate(x.r.createdAt))}</span><button class="link-btn" data-ropen="${esc(x.r.id)}" data-part="changes">Open</button></div>
+                    ${x.s.changeGroups
+                      .map((g) => `<details><summary><b>${esc(g.title)}</b> <span class="muted">${g.n}</span></summary><ul>${g.items.map((i) => `<li>${esc(i)}</li>`).join('')}${g.n > g.items.length ? `<li class="muted">and ${g.n - g.items.length} more in the report</li>` : ''}</ul></details>`)
+                      .join('')}</div>`
+                )
+                .join('')}</div>`
+            : '<p class="muted">Nothing changed, or there is only one report of each tenant so far.</p>'
+        }
+      </div>`;
+    paint(el);
+    wireReportButtons(el);
+    drawWeekly();
+    $('[data-run-many]', el).onclick = runManyDialog;
+    const onlyBox = $('[data-only]', el);
+    if (onlyBox) onlyBox.onchange = () => ((state.overviewProblems = onlyBox.checked), renderOverview(el));
+    const runMissing = $('[data-run-missing]', el);
+    if (runMissing) runMissing.onclick = () => runReportsFor(noBase.map((t) => t.id));
+    $$('[data-ov-tenant]', el).forEach((b) => (b.onclick = () => showTenant(b.dataset.ovTenant)));
+    $$('[data-ov-cell]', el).forEach(
+      (b) =>
+        (b.onclick = () => {
+          const [rid, cid] = b.dataset.ovCell.split('|');
+          const x = rows.find((y) => y.r.id === rid);
+          if (x) baselineDetail(x, cid);
+        })
+    );
+  }
+
+  // One result of the baseline: what it found, and the PowerShell job that fixes it.
+  async function baselineDetail(x, cid) {
+    const v = x.s.baseline.find((b) => b.id === cid);
+    if (!v) return;
+    if (v.fix && !psMenuCache) psMenuCache = await call('ps:menu').catch(() => null);
+    const fixTask = v.fix && psMenuTitle(v.fix.task);
+    const looks = v.fix && psMenuCache && psMenuCache.tasks.some((t) => t.id === v.fix.task && !t.change && !t.steps);
+    const verb = looks ? 'Look into it' : 'Fix';
+    const go = await modal(
+      `<form><h2>${esc(v.label)}</h2>
+        <p class="muted">${markEl(x.t.name)}${esc(x.t.name)}, report ${esc(fmtWhen(x.r.createdAt))}</p>
+        <p><span class="bres ${esc(v.status)}"><i class="bdot ${esc(v.status)}"></i>${esc(BASE_WORD[v.status] || '')}</span></p>
+        <p>${esc(v.detail || '')}</p>
+        ${v.fix ? `<p class="hint">${verb} with the PowerShell job “${esc(fixTask || v.fix.task)}”. ${looks ? 'It only looks; to remove a rule or the forwarding, use Exchange or the “Hacked account” job.' : 'It shows the commands and asks before changing anything. The next report shows the result.'}</p>` : v.status === 'ok' ? '' : '<p class="hint">TenantHop has no job for this one. The report says where to change it.</p>'}
+        <div class="modal-actions"><button type="button" class="btn" data-cancel>Close</button><button type="button" class="btn" data-report>Open report</button>${v.fix ? `<button class="btn primary">${verb} with PowerShell…</button>` : ''}</div></form>`,
+      (root, close) => {
+        $('[data-report]', root).onclick = () => close('report');
+        $('form', root).onsubmit = (e) => {
+          e.preventDefault();
+          close('fix');
+        };
+      }
+    );
+    if (go === 'report') openReport(x.r.id);
+    if (go === 'fix') powerShellMenu(x.t.id, v.fix);
+  }
+
+  function psMenuTitle(taskId) {
+    const task = psMenuCache && psMenuCache.tasks.find((t) => t.id === taskId);
+    return task ? task.title : '';
+  }
+
+  // Shows a tenant on the Tenants page, selected.
+  function showTenant(id) {
+    state.selectedId = id;
+    goPage('tenants');
+    requestAnimationFrame(() => {
+      const row = $(`.trow[data-id="${CSS.escape(id)}"]`);
+      if (row) row.scrollIntoView({ block: 'nearest' });
+    });
+  }
+
+  async function runReportsFor(ids) {
+    const list = ids.filter((id) => tenantById(id) && !state.reportJobs[id]);
+    if (!list.length) return;
+    try {
+      await call('reports:runMany', list);
+      toast(`${list.length} report${list.length === 1 ? '' : 's'} queued.`);
+    } catch (ex) {
+      showError(ex);
+    }
+  }
+
+  // ---- weekly reports
+
+  const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+
+  // Tenants whose newest report is older than this week's report day (null when none, or off).
+  function weeklyDue() {
+    const w = (state.app && state.app.weekly) || { day: -1 };
+    if (!(w.day >= 0)) return null;
+    const d = new Date();
+    d.setHours(0, 0, 0, 0);
+    d.setDate(d.getDate() - ((d.getDay() - w.day + 7) % 7));
+    const since = d.getTime();
+    const list = state.tenants.filter((t) => {
+      if (state.reportJobs[t.id] || !accountsOf(t).some((a) => a.email)) return false;
+      const r = latestReportFor(t.id);
+      return !r || r.createdAt < since;
+    });
+    return list.length ? { since, list, mode: w.mode } : null;
+  }
+
+  function weeklySnoozed() {
+    try {
+      return Number(localStorage.getItem('tenanthop.weeklySnooze') || 0) > Date.now();
+    } catch {
+      return false;
+    }
+  }
+
+  function drawWeekly() {
+    const box = $('#weekly');
+    if (!box) return;
+    const due = weeklyDue();
+    if (!due || weeklySnoozed()) {
+      box.innerHTML = '';
+      return;
+    }
+    box.innerHTML = `<div class="banner">${icon('list')}<span>Weekly reports: ${due.list.length} tenant${due.list.length === 1 ? ' is' : 's are'} due${due.list.length <= 4 ? ` (${due.list.map((t) => esc(t.name)).join(', ')})` : ''}.</span>
+      <button class="btn small primary" data-weekly-run>Run ${due.list.length === 1 ? 'it' : 'them'}</button><button class="btn small" data-weekly-later>Tomorrow</button></div>`;
+    $('[data-weekly-run]', box).onclick = () => runReportsFor(due.list.map((t) => t.id));
+    $('[data-weekly-later]', box).onclick = () => {
+      const d = new Date();
+      d.setHours(24, 0, 0, 0);
+      try {
+        localStorage.setItem('tenanthop.weeklySnooze', String(d.getTime()));
+      } catch {
+        /* ignore */
+      }
+      box.innerHTML = '';
+    };
+  }
+
+  // In "run them for me" mode, starts the due reports once a day while TenantHop is open.
+  function weeklyAuto() {
+    const due = weeklyDue();
+    if (!due || due.mode !== 'auto' || weeklySnoozed()) return drawWeekly();
+    const day = new Date().toDateString();
+    let last = '';
+    try {
+      last = localStorage.getItem('tenanthop.weeklyAuto') || '';
+      localStorage.setItem('tenanthop.weeklyAuto', day);
+    } catch {
+      /* ignore */
+    }
+    if (last === day) return drawWeekly();
+    runReportsFor(due.list.map((t) => t.id));
+  }
+  setInterval(() => {
+    if (state.tenants.length && !$('#screen-main').hidden) weeklyAuto();
+  }, 60 * 60 * 1000);
+
   function renderReports(el) {
     el.innerHTML = `
       <div class="doc">
@@ -2383,7 +2641,7 @@
                  <td>${changesCell(r)}</td>
                  <td>${s.issues ? `<span class="warn-text">${s.issues}</span>` : '<span class="muted">None</span>'}</td>
                  <td>${missingCell(r)}</td>
-                 <td class="actions"><button class="btn small" data-ropen="${esc(r.id)}">Open</button><button class="btn small" data-rsave="${esc(r.id)}">Save a copy…</button><button class="btn small" data-rpdf="${esc(r.id)}">PDF…</button><button class="btn small danger" data-rdel="${esc(r.id)}">Delete</button></td></tr>`;
+                 <td class="actions"><button class="btn small" data-ropen="${esc(r.id)}">Open</button><button class="btn small" data-rsave="${esc(r.id)}">Save a copy…</button><button class="btn small" data-rpdf="${esc(r.id)}">PDF…</button>${s.baseline ? `<button class="btn small" data-rclient="${esc(r.id)}" title="A short summary in plain words, to send to the client">Summary PDF…</button>` : ''}<button class="btn small danger" data-rdel="${esc(r.id)}">Delete</button></td></tr>`;
           })
           .join('')}</tbody></table>`
       : hasJobs
@@ -2735,6 +2993,22 @@
           }
         })
     );
+    $$('[data-rclient]', root).forEach(
+      (b) =>
+        (b.onclick = async () => {
+          const label = b.textContent;
+          b.disabled = true;
+          b.textContent = 'Saving…';
+          try {
+            if (await call('reports:clientPdf', b.dataset.rclient)) toast('Summary saved.');
+          } catch (ex) {
+            showError(ex);
+          } finally {
+            b.disabled = false;
+            b.textContent = label;
+          }
+        })
+    );
     $$('[data-cancel-report]', root).forEach((b) => (b.onclick = () => call('reports:cancel', b.dataset.cancelReport).catch(showError)));
     $$('[data-run-report]', root).forEach((b) => (b.onclick = () => runReport(b.dataset.runReport)));
   }
@@ -2772,7 +3046,11 @@
       drawReportJobs();
       drawReportTable();
     }
-    if (!state.activeTabId && state.page === 'tenants') renderTable(); // health badges come from reports
+    if (!state.activeTabId && state.page === 'tenants') {
+      renderTable(); // health badges come from reports
+      drawWeekly();
+    }
+    if (!state.activeTabId && state.page === 'overview') renderOverview($('#page'));
     renderStatus();
   }
 
@@ -2808,6 +3086,34 @@
     renderStatus();
   }
 
+  // Secure Score over time: the newest report's weekly points, plus the score of older reports.
+  function scoreSpark(tenantId) {
+    const pts = new Map();
+    for (const r of state.reports) {
+      if (r.unreadable || r.tenantId !== tenantId || !r.summary) continue;
+      if (r.summary.score) pts.set(Math.round(r.createdAt / 864e5), r.summary.score.pct);
+      for (const [at, pct] of r.summary.scoreHistory || []) {
+        const day = Math.round(at / 864e5);
+        if (!pts.has(day)) pts.set(day, pct);
+      }
+    }
+    const list = [...pts.entries()].sort((a, b) => a[0] - b[0]).slice(-60);
+    if (list.length < 2) return '';
+    const d0 = list[0][0];
+    const d1 = list[list.length - 1][0];
+    const lo = Math.max(0, Math.min(...list.map((p) => p[1])) - 5);
+    const hi = Math.min(100, Math.max(...list.map((p) => p[1])) + 5);
+    const x = (d) => ((d - d0) / Math.max(1, d1 - d0)) * 100;
+    const y = (v) => 40 - ((v - lo) / Math.max(1, hi - lo)) * 36;
+    const first = list[0][1];
+    const lastV = list[list.length - 1][1];
+    const diff = Math.round((lastV - first) * 10) / 10;
+    const day = (n) => shortDate(n * 864e5);
+    return `<div class="spark" title="Secure Score from ${esc(day(d0))} (${first}%) to ${esc(day(d1))} (${lastV}%)">
+      <svg viewBox="0 0 100 42" preserveAspectRatio="none" role="img" aria-label="Secure Score over time"><polyline points="${list.map((p) => `${x(p[0]).toFixed(2)},${y(p[1]).toFixed(2)}`).join(' ')}" /></svg>
+      <div class="sp-cap"><span>Secure Score since ${esc(day(d0))}</span><span>${diff > 0 ? `up ${diff} points` : diff < 0 ? `down ${-diff} points` : 'no change'}</span></div></div>`;
+  }
+
   function detailReportHtml(t) {
     if (!t) return '';
     const job = state.reportJobs[t.id];
@@ -2815,12 +3121,14 @@
     const mine = state.reports.filter((r) => r.tenantId === t.id && !r.unreadable).slice(0, 3);
     const last = mine[0];
     return `<p class="last-report">${last ? `Last report <b>${esc(fmtAgo(last.createdAt))}</b>` : 'No report yet'}</p>
-      <button class="btn small" data-run-report="${esc(t.id)}">Run report</button>
+      ${scoreSpark(t.id)}
+      <button class="btn small" data-run-report="${esc(t.id)}">Run report</button>${last && last.summary && last.summary.baseline ? `<button class="btn small" data-rclient="${esc(last.id)}" title="A short summary in plain words, to send to the client">Summary PDF…</button>` : ''}
       ${mine.length ? `<ul class="rlist">${mine.map((r) => `<li><button class="link-btn" data-ropen="${esc(r.id)}">${esc(reportWhen(r.createdAt))}</button>${r.summary && r.summary.issues ? `<span class="warn-text">${r.summary.issues} to check</span>` : ''}</li>`).join('')}</ul>` : ''}`;
   }
 
   function renderSettings(el) {
     const a = state.app;
+    const weekly = a.weekly || { day: -1, mode: 'remind' };
     const sec = (title, hint, body) => `<div class="section"><div class="sl"><h3>${title}</h3>${hint ? `<p class="hint">${hint}</p>` : ''}</div><div class="sr">${body}</div></div>`;
     el.innerHTML = `
       <div class="doc">
@@ -2863,7 +3171,11 @@
           `<div class="row"><label class="check flat">Keep
             <select data-report-keep class="autow">${[0, 5, 10, 20, 50]
               .map((n) => `<option value="${n}" ${Number(a.reportKeep || 0) === n ? 'selected' : ''}>${n ? `the newest ${n} reports of each tenant` : 'every report'}</option>`)
-              .join('')}</select></label></div>`
+              .join('')}</select></label></div>
+           <div class="row"><label class="check flat">Weekly reports
+            <select data-weekly-day class="autow"><option value="-1">Off</option>${WEEKDAYS.map((d, i) => `<option value="${i}" ${weekly.day === i ? 'selected' : ''}>Every ${d}</option>`).join('')}</select></label>
+            <select data-weekly-mode class="autow" ${weekly.day < 0 ? 'disabled' : ''}><option value="remind" ${weekly.mode === 'remind' ? 'selected' : ''}>Remind me</option><option value="auto" ${weekly.mode === 'auto' ? 'selected' : ''}>Run them when TenantHop is open</option></select></div>
+           <p class="hint">On that day, or the first time TenantHop is open after it, every tenant without a report that week is due. A reminder shows on the Tenants and Overview pages. Reports only run while TenantHop is open, and a tenant that needs you to sign in waits for you.</p>`
         )}
         ${sec(
           'Import and export',
@@ -2935,6 +3247,19 @@
           showError(ex);
         }
       };
+    const saveWeekly = async () => {
+      const day = Number($('[data-weekly-day]', el).value);
+      const mode = $('[data-weekly-mode]', el).value;
+      $('[data-weekly-mode]', el).disabled = day < 0;
+      try {
+        state.app.weekly = await call('settings:weekly', { day, mode });
+        if (state.app.weekly.day >= 0) weeklyAuto();
+      } catch (ex) {
+        showError(ex);
+      }
+    };
+    $('[data-weekly-day]', el).onchange = saveWeekly;
+    $('[data-weekly-mode]', el).onchange = saveWeekly;
     $('[data-report-keep]', el).onchange = async (e) => {
       const sel = e.target;
       const n = Number(sel.value);
@@ -3106,6 +3431,7 @@
     const list = [
       { label: 'Add tenant', keys: 'Ctrl+N', run: () => editTenant(null) },
       { label: 'All tenants', run: () => goPage('tenants') },
+      { label: 'Overview', run: () => goPage('overview') },
       { label: 'Reports', run: () => goPage('reports') },
       { label: 'Mail check', run: () => goPage('mail') },
       { label: 'Activity', run: () => goPage('activity') },

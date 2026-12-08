@@ -66,7 +66,7 @@ function baseline(d) {
 
   if (!ms || ms.auditOn == null) set('audit', 'unknown', "The report couldn't read Exchange settings.");
   else if (ms.auditOn) set('audit', 'ok', 'On.');
-  else set('audit', 'bad', 'Mailbox auditing is turned off for the organisation.');
+  else set('audit', 'bad', 'Mailbox auditing is turned off for the organisation.', { task: 'org-mbxaudit', values: {} });
 
   const checks = Array.isArray(d.mailChecks) ? d.mailChecks : [];
   if (!checks.length) set('mail', 'unknown', 'No mail domains were checked.');

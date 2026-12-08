@@ -861,4 +861,4 @@ function withChanges(sum, changes) {
   return changes ? { ...sum, changes: changes.count, changesSince: changes.since, changeGroups: changes.groups.map((g) => ({ title: g.title, n: g.items.length, items: g.items.slice(0, 5) })) } : sum;
 }
 
-module.exports = { render, summary, healthSummary, withChanges, esc, missingParts };
+module.exports = { render, summary, healthSummary, withChanges, esc, missingParts, scoreChart, date };

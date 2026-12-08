@@ -1,5 +1,17 @@
 [
   {
+    "version": "1.8.0",
+    "changes": [
+      "Overview page: every tenant side by side from its newest report. A security baseline of ten checks (MFA, admin MFA, number of Global Admins, old sign-in methods, SMTP AUTH, mailbox auditing, SPF/DKIM/DMARC, forwarding outside, licences on blocked users, Secure Score), with a Fix with PowerShell button where TenantHop has a job for it.",
+      "Licences across every tenant: paid licences nobody is using, and licences still on blocked users.",
+      "What changed in each tenant since its report before, on the Overview page.",
+      "Weekly reports (Settings → Reports): pick a day, and TenantHop reminds you, or runs them itself while it's open.",
+      "Secure Score over the last 90 days, as a chart in the report and a small one in the details panel.",
+      "Summary PDF: a short A4 summary in plain words to send to the client, from the Reports page or the details panel.",
+      "New PowerShell jobs: reset a password, hacked account, leaver, new starter, message trace, inbox rules and forwarding, litigation hold, export a group's members, what everyone sees in each other's calendars, and mailbox auditing. Jobs with several steps ask about each change on its own and copy a summary for the ticket."
+    ]
+  },
+  {
     "version": "1.7.1",
     "changes": [
       "PowerShell now opens in its own window on Windows. In 1.7.0 it started without a window, so nothing appeared."
@@ -207,7 +219,9 @@
   },
   {
     "version": "1.1.3",
-    "changes": ["Test release for the new in-app updater."]
+    "changes": [
+      "Test release for the new in-app updater."
+    ]
   },
   {
     "version": "1.1.2",
@@ -240,10 +254,15 @@
   },
   {
     "version": "1.0.1",
-    "changes": ["Show/Hide button for passwords.", "No scrollbar on the tab bar."]
+    "changes": [
+      "Show/Hide button for passwords.",
+      "No scrollbar on the tab bar."
+    ]
   },
   {
     "version": "1.0.0",
-    "changes": ["First release."]
+    "changes": [
+      "First release."
+    ]
   }
 ]

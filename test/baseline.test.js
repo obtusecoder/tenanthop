@@ -79,3 +79,41 @@ test('Secure Score history: a point a week, and the newest', () => {
   assert.equal(w[w.length - 1][1], 54.5);
   assert.deepEqual(weeklyScores([]), []);
 });
+
+test('client summary: plain words, escaped, works without changes or history', async () => {
+  const { renderClient } = require('../src/report/client');
+  const d = await collect(clients(), { now: NOW });
+  const meta = { tenantName: 'Contoso <Ltd>', createdAt: NOW, summary: summary(d) };
+  const html = renderClient(meta);
+  assert.match(html, /Contoso &lt;Ltd&gt;/);
+  assert.doesNotMatch(html, /<Ltd>/);
+  assert.match(html, /Security checks/);
+  assert.doesNotMatch(html, /<script/i);
+  for (const c of CHECKS) assert.ok(html.includes(c.label.replace(/&/g, '&amp;')), c.label);
+  // An old summary (no baseline) still renders, with a hint to run it again.
+  assert.match(renderClient({ tenantName: 'Old', createdAt: NOW, summary: { users: 3 } }), /made before security checks/);
+  // Changes and a score history show when present.
+  const more = renderClient({
+    tenantName: 'X',
+    createdAt: NOW,
+    summary: { ...meta.summary, scoreHistory: [[NOW - 30 * 864e5, 40], [NOW, 55]], changes: 1, changesSince: NOW - 7 * 864e5, changeGroups: [{ title: 'New users', n: 7, items: ['A', 'B', 'C', 'D', 'E'] }] },
+  });
+  assert.match(more, /<svg/);
+  assert.match(more, /and 2 more/);
+});
+
+test('report: Secure Score chart needs two points', () => {
+  const { scoreChart } = require('../src/report/render');
+  assert.equal(scoreChart([]), '');
+  assert.equal(scoreChart([{ at: NOW, pct: 50 }]), '');
+  const svg = scoreChart([{ at: NOW - 864e5 * 10, pct: 50 }, { at: NOW, pct: 61.5 }]);
+  assert.match(svg, /up 11.5 points/);
+});
+
+test('baseline: mailbox auditing off links to the job that turns it on', () => {
+  const { taskById } = require('../src/powershell');
+  const b = byId(baseline({ mailSettings: { auditOn: false, smtpAuthOff: false } }));
+  assert.equal(b.audit.fix.task, 'org-mbxaudit');
+  assert.ok(taskById('org-mbxaudit'));
+  assert.ok(taskById(b.smtpAuth.fix.task).inputs.some((i) => i.name === 'state' && i.options.some(([v]) => v === b.smtpAuth.fix.values.state)));
+});
