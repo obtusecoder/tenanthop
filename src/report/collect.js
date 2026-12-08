@@ -398,7 +398,8 @@ async function collect({ graph, exchange, dns = null }, { onProgress = () => {},
   step('secureScore', 'Secure Score', async () => {
     // Microsoft works the score out once a day and keeps the history. Take only this tenant's
     // (the one signed in to) and the newest of them, rather than trusting the order.
-    const page = await graph.get('security/secureScores?$top=7');
+    // Up to 90 days, for the history chart.
+    const page = await graph.get('security/secureScores?$top=90');
     const mine = (page.value || []).filter((x) => !tenantId || !x.azureTenantId || String(x.azureTenantId).toLowerCase() === String(tenantId).toLowerCase());
     const latest = mine.sort((a, b) => (toMs(b.createdDateTime) || 0) - (toMs(a.createdDateTime) || 0))[0];
     if (!latest) throw Object.assign(new Error('No Secure Score yet.'), { status: 404 });
@@ -438,6 +439,11 @@ async function collect({ graph, exchange, dns = null }, { onProgress = () => {},
       average: avg && Number(avg.averageScore) > 0 ? Number(avg.averageScore) : null,
       at: toMs(latest.createdDateTime),
       actions,
+      // One point a day, oldest first: { at, pct }
+      history: mine
+        .filter((x) => Number(x.maxScore) > 0 && toMs(x.createdDateTime))
+        .map((x) => ({ at: toMs(x.createdDateTime), pct: Math.round((Number(x.currentScore) / Number(x.maxScore)) * 1000) / 10 }))
+        .sort((a, b) => a.at - b.at),
     };
   });
 

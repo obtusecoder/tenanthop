@@ -1,4 +1,5 @@
 'use strict';
+const { baseline, licenceUse, weeklyScores } = require('./baseline');
 // Turns collected tenant data into one self-contained HTML page: no web fonts,
 // no outside files, so a saved copy opens the same anywhere, offline.
 
@@ -367,7 +368,7 @@ function secureScore(d) {
   const pts = (n) => num(Math.round(n * 100) / 100);
   return `<section><h2>Microsoft Secure Score</h2>
     <div class="score"><b>${pct}%</b><span>${pts(s.current)} of ${pts(s.max)} points${s.average != null ? `. Average for all organisations: ${pts(s.average)} points` : ''}${s.at ? `. Microsoft worked this out on ${esc(date(s.at))}; it updates once a day, so changes made today show tomorrow` : ''}.</span>
-    <span class="bar big"><i style="width:${pct}%"></i></span></div>
+    <span class="bar big"><i style="width:${pct}%"></i></span></div>${scoreChart(s.history)}
     ${
       s.actions.length
         ? `<h3>Biggest improvements available</h3>${table(
@@ -386,6 +387,33 @@ function secureScore(d) {
           )}<p class="lead small">Effect on users and the steps are Microsoft's own descriptions. Secure Score in the Microsoft Defender portal has the full details.</p>`
         : ''
     }</section>`;
+}
+
+// Secure Score over the last 90 days, as a small line chart (inline SVG, no scripts).
+function scoreChart(history = []) {
+  const pts = (history || []).filter((p) => Number.isFinite(p.pct) && p.at);
+  if (pts.length < 2) return '';
+  const W = 640;
+  const H = 120;
+  const pad = { l: 40, r: 10, t: 8, b: 22 };
+  const t0 = pts[0].at;
+  const t1 = pts[pts.length - 1].at;
+  const lo = Math.max(0, Math.floor(Math.min(...pts.map((p) => p.pct)) / 10) * 10 - 10);
+  const hi = Math.min(100, Math.ceil(Math.max(...pts.map((p) => p.pct)) / 10) * 10 + 10);
+  const x = (at) => pad.l + ((at - t0) / Math.max(1, t1 - t0)) * (W - pad.l - pad.r);
+  const y = (pct) => pad.t + (1 - (pct - lo) / Math.max(1, hi - lo)) * (H - pad.t - pad.b);
+  const line = pts.map((p) => `${x(p.at).toFixed(1)},${y(p.pct).toFixed(1)}`).join(' ');
+  const first = pts[0];
+  const last = pts[pts.length - 1];
+  const change = Math.round((last.pct - first.pct) * 10) / 10;
+  const days = Math.round((t1 - t0) / DAY);
+  return `<figure class="score-chart"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Secure Score from ${esc(date(t0))} to ${esc(date(t1))}: ${first.pct}% to ${last.pct}%">
+      <line x1="${pad.l}" x2="${W - pad.r}" y1="${y(hi)}" y2="${y(hi)}" class="grid" /><line x1="${pad.l}" x2="${W - pad.r}" y1="${y(lo)}" y2="${y(lo)}" class="grid" />
+      <text x="${pad.l - 6}" y="${y(hi) + 4}" text-anchor="end">${hi}%</text><text x="${pad.l - 6}" y="${y(lo) + 4}" text-anchor="end">${lo}%</text>
+      <polyline points="${line}" class="line" />
+      <circle cx="${x(last.at).toFixed(1)}" cy="${y(last.pct).toFixed(1)}" r="3" class="dot" />
+      <text x="${pad.l}" y="${H - 5}">${esc(date(t0))}</text><text x="${W - pad.r}" y="${H - 5}" text-anchor="end">${esc(date(t1))}</text>
+    </svg><figcaption>Over ${days} days: ${change > 0 ? `up ${change} points` : change < 0 ? `down ${-change} points` : 'no change'} (percentage of the maximum).</figcaption></figure>`;
 }
 
 function mailboxes(d) {
@@ -699,6 +727,10 @@ h3{font-size:13px;font-weight:500;margin:16px 0 8px;color:var(--mute)}
 .score b{font-size:28px;font-weight:500;line-height:1}
 .score span{color:var(--mute)}
 .bar.big{grid-column:1/-1;height:8px;margin-top:8px;position:relative;overflow:visible}
+.score-chart{margin:14px 0 4px;max-width:760px}.score-chart svg{width:100%;height:auto;display:block}
+.score-chart .grid{stroke:var(--line)}.score-chart .line{fill:none;stroke:var(--acc);stroke-width:2;stroke-linejoin:round}
+.score-chart .dot{fill:var(--acc)}.score-chart text{fill:var(--mute);font-size:11px}
+.score-chart figcaption{color:var(--mute);font-size:12px;margin-top:2px}
 .bar.big em{position:absolute;top:-3px;width:2px;height:14px;background:var(--text);opacity:.6}
 .note .fix,.missing .fix{display:block;margin-top:4px;color:var(--text)}
 .missing{list-style:none;margin:0;padding:0}
@@ -812,6 +844,10 @@ function summary(d) {
   const missing = missingParts(d);
   return {
     ...healthSummary(d),
+    // For the Overview pages: the baseline, licences and Secure Score over time.
+    baseline: baseline(d),
+    licenceUse: licenceUse(d),
+    scoreHistory: d.secureScore ? weeklyScores(d.secureScore.history) : [],
     users: d.users.filter((u) => !u.guest).length,
     mailboxes: d.notes.exchange || d.notes.mailboxes ? null : d.mailboxes.length,
     issues: d.checks.filter((c) => c.level !== 'info').length,
@@ -822,7 +858,7 @@ function summary(d) {
 
 // Adds what changed since the last report to a summary (kept with the report).
 function withChanges(sum, changes) {
-  return changes ? { ...sum, changes: changes.count, changesSince: changes.since } : sum;
+  return changes ? { ...sum, changes: changes.count, changesSince: changes.since, changeGroups: changes.groups.map((g) => ({ title: g.title, n: g.items.length, items: g.items.slice(0, 5) })) } : sum;
 }
 
 module.exports = { render, summary, healthSummary, withChanges, esc, missingParts };
