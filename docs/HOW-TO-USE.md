@@ -246,6 +246,8 @@ The **Overview** page puts every tenant side by side, from its newest report (ma
 
 Tenants without a report that has these checks are listed underneath, with a button to run them.
 
+**Save as PDF…** at the top saves the whole page as an A4 landscape PDF to share inside the business (with your boss, say): how many customers have something to fix, the most common problems, the table of every customer, then a list per customer of what needs changing (with the TenantHop job that does it, where there is one), unused licences, and which customers have no report or one older than 30 days.
+
 ### Weekly reports
 
 **Settings → Reports → Weekly reports** picks a day. From that day, every tenant without a report that week is due:

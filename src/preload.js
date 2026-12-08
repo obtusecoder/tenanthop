@@ -79,6 +79,7 @@ const channels = [
   'settings:passwordDays',
   'settings:weekly',
   'reports:clientPdf',
+  'reports:overviewPdf',
   'ps:menu',
   'ps:open',
   'ps:copyScript',

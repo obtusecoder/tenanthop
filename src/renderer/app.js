@@ -2383,7 +2383,7 @@
       <div class="doc">
         <div class="doc-head">
           <div class="dt"><h2>Overview</h2><p class="muted">Every tenant from its newest report: the same security checks for each, licences that could be saved, and what changed. Click a result for the details${withBase.length ? ', and to fix it where TenantHop can' : ''}.</p></div>
-          <button class="btn" data-run-many>Run reports…</button>
+          <div class="row"><button class="btn" data-ov-pdf ${withBase.length ? '' : 'disabled'} title="Everything on this page, with what needs changing for each customer, as a PDF to share">Save as PDF…</button><button class="btn" data-run-many>Run reports…</button></div>
         </div>
         <div id="weekly"></div>
         <div class="ov-head"><h3>Security baseline</h3>${withBase.length ? `<span class="muted small">${withBase.length} tenant${withBase.length === 1 ? '' : 's'}${bad ? `, ${bad} with something to fix` : ''}</span><label class="check flat small"><input type="checkbox" data-only ${only ? 'checked' : ''} /><span>Only tenants with something to look at</span></label>` : ''}</div>
@@ -2441,6 +2441,19 @@
     wireReportButtons(el);
     drawWeekly();
     $('[data-run-many]', el).onclick = runManyDialog;
+    $('[data-ov-pdf]', el).onclick = async (e) => {
+      const b = e.currentTarget;
+      b.disabled = true;
+      b.textContent = 'Saving…';
+      try {
+        if (await call('reports:overviewPdf')) toast('Overview saved.');
+      } catch (ex) {
+        showError(ex);
+      } finally {
+        b.disabled = false;
+        b.textContent = 'Save as PDF…';
+      }
+    };
     const onlyBox = $('[data-only]', el);
     if (onlyBox) onlyBox.onchange = () => ((state.overviewProblems = onlyBox.checked), renderOverview(el));
     const runMissing = $('[data-run-missing]', el);

@@ -117,3 +117,23 @@ test('baseline: mailbox auditing off links to the job that turns it on', () => {
   assert.ok(taskById('org-mbxaudit'));
   assert.ok(taskById(b.smtpAuth.fix.task).inputs.some((i) => i.name === 'state' && i.options.some(([v]) => v === b.smtpAuth.fix.values.state)));
 });
+
+test('overview PDF: lists what needs changing, escapes names, notes tenants without checks', async () => {
+  const { renderOverviewReport } = require('../src/report/overview');
+  const d = await collect(clients(), { now: NOW });
+  const s = summary(d);
+  const html = renderOverviewReport(
+    [
+      { name: 'Contoso <Ltd>', meta: { createdAt: NOW, summary: s } },
+      { name: 'Old One', meta: { createdAt: NOW - 40 * 864e5, summary: { users: 2 } } },
+      { name: 'Never', meta: null },
+    ],
+    { now: NOW, jobTitle: (id) => (id === 'mbx-rules' ? 'Show inbox rules and forwarding' : '') }
+  );
+  assert.match(html, /Contoso &lt;Ltd&gt;/);
+  assert.doesNotMatch(html, /<Ltd>/);
+  assert.match(html, /What needs changing, by customer/);
+  assert.match(html, /No report with security checks: Never, Old One/);
+  assert.doesNotMatch(html, /<script/i);
+  assert.match(renderOverviewReport([], { now: NOW }), /No customer has a report/);
+});

@@ -40,6 +40,7 @@ const { checkTenant, cannotIdentify } = require('./report/tenantcheck');
 const powershell = require('./powershell');
 const { snapshotOf, diff: reportDiff } = require('./report/changes');
 const { renderClient } = require('./report/client');
+const { renderOverviewReport } = require('./report/overview');
 const mailcheck = require('./mailcheck');
 const { makeDns } = require('./dnsquery');
 
@@ -1562,6 +1563,31 @@ async function saveClientPdf(id, parent = win) {
   }
 }
 
+// The Overview page as a PDF (A4 landscape), for inside the business.
+async function saveOverviewPdf(parent = win) {
+  const newest = new Map();
+  for (const m of reports.list()) if (!m.unreadable && !newest.has(m.tenantId)) newest.set(m.tenantId, m);
+  const tenants = vault.list().map((t) => ({ name: t.name, meta: newest.get(t.id) || null }));
+  const d = new Date();
+  const stamp = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const r = await dialog.showSaveDialog(parent, {
+    title: 'Save the overview as a PDF',
+    defaultPath: path.join(app.getPath('documents'), `Customer security overview ${stamp}.pdf`),
+    filters: [{ name: 'PDF', extensions: ['pdf'] }],
+  });
+  if (r.canceled || !r.filePath) return null;
+  const html = renderOverviewReport(tenants, { jobTitle: (id) => (powershell.taskById(id) || {}).title || '' });
+  const w = new BrowserWindow({ show: false, width: 1300, height: 900, webPreferences: { session: getReportSession(), sandbox: true, contextIsolation: true, nodeIntegration: false, javascript: false } });
+  try {
+    await w.loadURL(`data:text/html;charset=utf-8;base64,${Buffer.from(html, 'utf8').toString('base64')}`);
+    const pdf = await w.webContents.printToPDF({ printBackground: true, landscape: true, pageSize: 'A4', margins: { marginType: 'none' }, preferCSSPageSize: true });
+    fs.writeFileSync(r.filePath, pdf);
+    return r.filePath;
+  } finally {
+    if (!w.isDestroyed()) w.destroy();
+  }
+}
+
 function openReportWindow(id, part) {
   const hash = /^[a-z]+$/.test(part || '') ? `#${part}` : '';
   for (const w of reportWindows) {
@@ -1823,6 +1849,7 @@ function registerIpc() {
   handle('reports:runMany', (ids) => startReports(ids));
   handle('reports:pdf', (id) => saveReportPdf(id));
   handle('reports:clientPdf', (id) => saveClientPdf(id));
+  handle('reports:overviewPdf', () => saveOverviewPdf());
   handle('reports:search', (q) => reports.search(String(q || '').slice(0, 100)));
   handle('settings:reportKeep', (n) => {
     settings.reportKeep = REPORT_KEEP_CHOICES.includes(Number(n)) ? Number(n) : 0;
