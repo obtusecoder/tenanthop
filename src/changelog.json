@@ -1,5 +1,11 @@
 [
   {
+    "version": "1.8.1",
+    "changes": [
+      "Overview page: Save as PDF. A customer security overview to share inside the business: how many customers have something to fix, the most common problems, every customer's results, what needs changing for each one (with the TenantHop job that does it), unused licences, and customers with no report or an old one."
+    ]
+  },
+  {
     "version": "1.8.0",
     "changes": [
       "Overview page: every tenant side by side from its newest report. A security baseline of ten checks (MFA, admin MFA, number of Global Admins, old sign-in methods, SMTP AUTH, mailbox auditing, SPF/DKIM/DMARC, forwarding outside, licences on blocked users, Secure Score), with a Fix with PowerShell button where TenantHop has a job for it.",
