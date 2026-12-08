@@ -1,5 +1,19 @@
 [
   {
+    "version": "2.0.0",
+    "changes": [
+      "A page for each tenant: everything about it in one place. Security checks with why they matter and Fix buttons, what changed, licences, Secure Score, common jobs (reset a password, new starter, leaver, hacked account, find an email and more), renewals, nearly full mailboxes, accounts, reports and notes. Open it from the details panel, by clicking a tenant on the Overview, from its right-click menu or with \"contoso page\" in Ctrl+K.",
+      "TenantHop opens on the Overview once there's a report, with a Today summary: changes to check, tenants to fix, renewals this week, old reports and tenants with no report. Settings, Appearance changes where it opens.",
+      "Fix with PowerShell buttons inside the report itself, for problems TenantHop has a job for.",
+      "Why it matters: every security check explains itself, on hover in the Overview, in its details and on the tenant page.",
+      "Reports more than 30 days old are faded on the Overview and the tenant page, with a button to run them again.",
+      "Before running several reports, each tenant shows how it will sign in (signed in, MFA likely, passkey, no password, failed last time), so you know whether to stay nearby.",
+      "PowerShell: find a job by typing, see recently used jobs first, and list jobs by situation (someone is starting, leaving, hacked account, email didn't arrive and more) as well as by type.",
+      "Press ? for the keyboard shortcuts.",
+      "A getting started list for new installs: add a tenant, look up its ID, run the first report, see the Overview."
+    ]
+  },
+  {
     "version": "1.9.3",
     "changes": [
       "Licences no longer show seats as suspended when they were on an old subscription that ended and the licence has a subscription in use (after a renewal, say). They show as Active, with a note. Run reports again to correct older ones.",

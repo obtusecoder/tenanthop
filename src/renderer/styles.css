@@ -2664,3 +2664,363 @@ details.accept .btn {
   white-space: normal;
   overflow-wrap: anywhere;
 }
+
+/* PowerShell: search and the two ways of listing jobs */
+.ps-side {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  border-right: 1px solid var(--line);
+  padding-right: 10px;
+}
+.ps-side .ps-list {
+  border-right: 0;
+  padding-right: 0;
+  flex: 1;
+}
+.ps-find input {
+  width: 100%;
+}
+.seg.small {
+  display: flex;
+}
+.seg.small button {
+  flex: 1;
+  padding: 4px 8px;
+  font-size: 12px;
+}
+.ps-none {
+  margin: 10px 8px;
+}
+
+/* ---- tenant page */
+.tpage .tp-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--muted);
+  margin-bottom: 8px;
+}
+.tpage .tp-back svg {
+  width: 14px;
+  height: 14px;
+}
+.tp-head {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+.tp-title {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  flex: 1;
+}
+.tp-title h2 {
+  margin: 0;
+  font-size: 22px;
+}
+.tp-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.tp-actions .btn svg {
+  width: 15px;
+  height: 15px;
+}
+.tpage > .hbs {
+  margin: 0 0 12px;
+}
+.tp-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.7fr) minmax(280px, 1fr);
+  gap: 24px;
+  align-items: start;
+  margin-top: 8px;
+}
+@media (max-width: 980px) {
+  .tp-grid {
+    grid-template-columns: 1fr;
+  }
+}
+.tp-sec {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  padding: 12px 14px;
+  margin-bottom: 14px;
+}
+.tp-sh {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+.tp-sh h3 {
+  margin: 0;
+  font-size: 14px;
+}
+.tp-sh .link-btn,
+.tp-sh .hb {
+  margin-left: auto;
+}
+.tpc-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.tpc {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) auto;
+  gap: 10px;
+  padding: 9px 0;
+  border-top: 1px solid var(--line);
+  align-items: start;
+}
+.tpc-list .tpc:first-child {
+  border-top: 0;
+}
+.tpc i.bdot {
+  margin: 3px 0 0;
+}
+.tpc-h {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+  flex-wrap: wrap;
+}
+.tpc-h b {
+  font-weight: 500;
+}
+.tpc-s {
+  font-size: 12px;
+  color: var(--muted);
+}
+.tpc.bad .tpc-s {
+  color: var(--danger);
+}
+.tpc.warn .tpc-s {
+  color: var(--wait);
+}
+.tpc-d {
+  font-size: 13px;
+  margin-top: 2px;
+  overflow-wrap: anywhere;
+}
+.tpc-w {
+  font-size: 12px;
+  color: var(--muted);
+  margin-top: 3px;
+}
+.tpc-a {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.tp-fine summary {
+  cursor: pointer;
+  color: var(--muted);
+  padding: 6px 0 2px;
+}
+.tp-sec details summary {
+  cursor: pointer;
+  padding: 3px 0;
+}
+.tp-sec details ul {
+  margin: 2px 0 6px;
+  padding-left: 18px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.tp-score {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+.tp-score b {
+  font-size: 28px;
+  font-weight: 500;
+}
+.tp-jobs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.tp-mini {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  font-size: 13px;
+}
+.tp-mini li {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 5px 0;
+  border-top: 1px solid var(--line);
+}
+.tp-mini li:first-child {
+  border-top: 0;
+}
+.tp-dl {
+  margin: 10px 0 0;
+  font-size: 13px;
+}
+.tp-grid.stale .tp-main,
+.tp-grid.stale .tp-side .tp-sec:first-child {
+  opacity: 0.7;
+}
+.bad-t {
+  color: var(--danger);
+}
+.banner.stale-b {
+  border-left-color: var(--wait);
+}
+.banner.stale-b svg {
+  color: var(--wait);
+}
+.why-box {
+  background: var(--raised);
+  border-radius: 6px;
+  padding: 8px 10px;
+  font-size: 13px;
+}
+.why-box b {
+  font-weight: 500;
+}
+table.base tr.stale td {
+  opacity: 0.55;
+}
+table.base tr.stale td.br,
+table.base tr.stale td.bt {
+  opacity: 1;
+}
+
+/* Today, on the Overview */
+.today {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 12px;
+}
+.today .tt {
+  font: inherit;
+  text-align: left;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  cursor: pointer;
+}
+.today .tt:hover {
+  border-color: var(--muted);
+}
+.today .tt b {
+  font-size: 18px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.today .tt span {
+  font-size: 13px;
+  color: var(--muted);
+}
+.today .tt.bad b {
+  color: var(--danger);
+}
+.today .tt.warn b {
+  color: var(--wait);
+}
+.today.calm {
+  display: block;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+/* Getting started */
+.start-box {
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--acc);
+  border-radius: 6px;
+  background: var(--surface);
+  padding: 10px 14px;
+  margin: 0 0 12px;
+  font-size: 13px;
+}
+.start-box .sb-h {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+}
+.start-box .sb-h .link-btn {
+  margin-left: auto;
+}
+.start-box ol {
+  margin: 8px 0 0;
+  padding-left: 20px;
+}
+.start-box li {
+  padding: 4px 0;
+}
+.start-box li > * {
+  margin-right: 10px;
+}
+.start-box li.done .sb-t {
+  text-decoration: line-through;
+  color: var(--muted);
+}
+.start-box li.next .sb-t {
+  font-weight: 500;
+}
+
+/* Details panel: tenant page link */
+.dh .dh-name {
+  display: block;
+  font-size: inherit;
+  font-weight: 600;
+  color: var(--text);
+  text-align: left;
+  padding: 0;
+}
+.drow2 {
+  display: flex;
+  gap: 6px;
+}
+.drow2 .btn.primary {
+  flex: 1;
+}
+.picklist .hb.need {
+  margin-left: auto;
+}
+
+/* Keyboard shortcuts */
+table.keys {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 13px;
+  margin-bottom: 10px;
+}
+table.keys td {
+  padding: 5px 8px 5px 0;
+  border-bottom: 1px solid var(--line);
+}
+table.keys td:first-child {
+  white-space: nowrap;
+  width: 1%;
+}
+kbd {
+  font: 12px/1.6 ui-monospace, SFMono-Regular, Consolas, monospace;
+  padding: 1px 6px;
+  border: 1px solid var(--line);
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  background: var(--raised);
+}

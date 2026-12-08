@@ -397,10 +397,15 @@ function baselineSection(d) {
   const WORD = { ok: ['Fine', 'good'], warn: ['Could be better', 'warn'], bad: ['Needs fixing', 'bad'], unknown: ['Not known', ''] };
   const order = { bad: 0, warn: 1, unknown: 2, ok: 3 };
   const sorted = [...list].sort((a, b) => order[a.status] - order[b.status]);
+  // Fix buttons open the PowerShell job in TenantHop (hidden in a saved copy, where they can't work).
+  const fix = (b) =>
+    b.fix && (b.status === 'bad' || b.status === 'warn')
+      ? ` <a class="fixlink" href="fix?task=${encodeURIComponent(b.fix.task)}&amp;v=${encodeURIComponent(JSON.stringify(b.fix.values || {}))}">Fix with PowerShell…</a>`
+      : '';
   return `<section><h2>Security baseline</h2><p class="lead small">The same checks TenantHop compares across tenants on its Overview page.</p>${table(
     'base',
     [{ label: 'Check' }, { label: 'Result' }, { label: 'Details', wide: true }],
-    sorted.map((b) => [text(b.label), cell(tag(WORD[b.status][0], WORD[b.status][1]), order[b.status]), text(b.detail || '')]),
+    sorted.map((b) => [text(b.label), cell(tag(WORD[b.status][0], WORD[b.status][1]), order[b.status]), cell(`${esc(b.detail || '')}${fix(b)}`, b.detail || '')]),
     { filter: false }
   )}</section>`;
 }
@@ -674,6 +679,9 @@ h2 .dim{font-weight:400}
 .dim{color:var(--dim)}.mono{font-family:Consolas,"Roboto Mono",monospace;font-size:12px}
 .lead{color:var(--mute);margin:0 0 12px}
 .mute{color:var(--mute)}
+.fixlink{display:none;margin-left:8px;padding:1px 8px;border:1px solid var(--line);border-radius:4px;color:inherit;text-decoration:none;font-size:12px;white-space:nowrap}
+.fixlink:hover{border-color:var(--text)}
+@media print{.fixlink{display:none !important}}
 .note{margin:0 0 12px;padding:8px 12px;border-left:3px solid var(--warn);background:var(--panel);color:var(--mute)}
 .empty{color:var(--dim)}
 .figures{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:1px;background:var(--line);border:1px solid var(--line);margin:0 0 28px}

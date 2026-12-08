@@ -499,11 +499,25 @@
     maybeShowWhatsNew();
     Promise.all([loadTenants(), loadReports(), call('portals:list', null).then((p) => (state.portals = p))])
       .then(() => {
+        // Open on the Overview (once there's a report to show), unless set to the tenant list.
+        if (!state.started) {
+          state.started = true;
+          if (startPage() === 'overview' && state.reports.some((r) => !r.unreadable) && state.page === 'tenants') state.page = 'overview';
+        }
         renderAll();
         sendBounds();
         weeklyAuto();
       })
       .catch(showError);
+  }
+
+  function startPage(next) {
+    try {
+      if (next) localStorage.setItem('tenanthop.start', next);
+      return localStorage.getItem('tenanthop.start') === 'tenants' ? 'tenants' : 'overview';
+    } catch {
+      return 'overview';
+    }
   }
 
   // ---- setup
@@ -638,6 +652,7 @@
       el.innerHTML = `
         <div class="tenants">
           <div class="tlist">
+            <div id="start-box"></div>
             <div id="weekly"></div>
             <div class="tools">
               <div class="q">${icon('search')}<input type="search" id="tsearch" placeholder="Search name, domain, email, notes" autocomplete="off" spellcheck="false" /></div>
@@ -668,6 +683,7 @@
       };
       $('#lookup-all', el).onclick = () => lookupMany(missingTenantIds().map((t) => t.id));
       drawWeekly();
+      drawStart();
       $('#twrap', el).addEventListener('click', onTableClick);
       $('#twrap', el).addEventListener('dblclick', (e) => {
         const tr = e.target.closest('.trow');
@@ -919,8 +935,8 @@
     const health = healthOf(t);
     const latest = latestReportFor(t.id);
     box.innerHTML = `
-      <div class="dh">${markEl(t.name, true)}<div><b>${esc(t.name)}</b><span>${esc(t.domain || t.email || '')}</span></div></div>
-      <button class="btn primary wide" data-open>${open ? 'Switch to tab' : many ? 'Sign in…' : 'Sign in'}</button>
+      <div class="dh">${markEl(t.name, true)}<div><button class="link-btn dh-name" data-page title="Everything about ${esc(t.name)} on one page">${esc(t.name)}</button><span>${esc(t.domain || t.email || '')}</span></div></div>
+      <div class="drow2"><button class="btn primary" data-open>${open ? 'Switch to tab' : many ? 'Sign in…' : 'Sign in'}</button><button class="btn" data-page-btn>Tenant page</button></div>
       ${health.length ? `<div class="hbs">${badgesHtml(health, { reportId: latest ? latest.id : '' })}</div>` : ''}
       <div class="dsec">${many ? `Accounts <span class="muted small">(the first is the main one, used for reports)</span>` : 'Admin account'}</div>
       ${accounts.length ? `<ul class="accts">${accounts.map((a) => accountRowHtml(t, a, many)).join('')}</ul>` : '<p class="muted">No account saved. Use Edit to add one.</p>'}
@@ -942,6 +958,8 @@
       <div class="dfoot"><button class="btn small" data-edit>Edit</button><button class="btn small danger" data-delete title="To delete several, Ctrl+click or Shift+click them in the list">Delete</button></div>`;
     paint(box);
     $('[data-open]', box).onclick = () => openTenant(t.id);
+    $('[data-page]', box).onclick = () => openTenantPage(t.id);
+    $('[data-page-btn]', box).onclick = () => openTenantPage(t.id);
     $('[data-ps]', box).onclick = () => powerShellMenu(t.id);
     $$('[data-copy]', box).forEach((b) => (b.onclick = () => copyField(t.id, b.dataset.copy, b.dataset.acc)));
     $$('[data-acc-open]', box).forEach((b) => (b.onclick = () => openTenant(t.id, b.dataset.accOpen)));
@@ -1089,6 +1107,19 @@
     }
   }
 
+  // Jobs by the situation they're for, as requests usually arrive. A job can be in several.
+  const PS_SITUATIONS = [
+    ['Someone is starting', ['user-starter', 'user-pwreset', 'mbx-perms', 'cal-grant']],
+    ['Someone is leaving', ['user-leaver', 'mbx-hold', 'mbx-perms', 'mbx-noautomap', 'cal-remove', 'dl-members']],
+    ['An account was hacked', ['user-hacked', 'mbx-rules', 'user-pwreset', 'mail-trace']],
+    ["Email didn't arrive or went wrong", ['mail-trace', 'mbx-rules', 'org-settings', 'org-directsend', 'mbx-smtpauth']],
+    ['Calendars and meeting rooms', ['cal-show', 'cal-grant', 'cal-remove', 'org-calsharing', 'room-subject', 'room-external']],
+    ['Mailbox access and storage', ['mbx-perms', 'mbx-noautomap', 'mbx-sentitems', 'mbx-archive', 'mbx-hold']],
+    ['Tighten security', ['org-secdefaults', 'org-calegacy', 'org-smtpauth', 'org-appconsent', 'org-guestinvites', 'org-audit', 'org-mbxaudit', 'org-spsharing']],
+    ['Tidy up accounts', ['user-stale', 'user-staleguests', 'user-pwexpiry-list', 'user-pwexpiry']],
+    ['Organisation settings', ['org-settings', 'org-customise', 'org-focused', 'org-directsend']],
+  ];
+
   // Signing in with an account from another organisation (an MSP's own): Exchange needs
   // to be told which customer. Ticked when the account's domain isn't one of the tenant's.
   function looksLikePartner(t, a) {
@@ -1176,17 +1207,11 @@
     await modal(
       `<form autocomplete="off" novalidate><h2>PowerShell for ${esc(t.name)}</h2>
         <div class="ps-wrap">
-          <nav class="ps-list" aria-label="Jobs">
-            <button type="button" class="ps-item" data-task="manual">${icon('terminal')}Type commands yourself</button>
-            ${groups
-              .map(
-                (g) => `<div class="ps-group">${esc(g)}</div>${m.tasks
-                  .filter((x) => x.group === g)
-                  .map((x) => `<button type="button" class="ps-item" data-task="${esc(x.id)}">${esc(x.title)}</button>`)
-                  .join('')}`
-              )
-              .join('')}
-          </nav>
+          <div class="ps-side">
+            <div class="ps-find"><input type="search" data-ps-search placeholder="Find a job" aria-label="Find a job" /></div>
+            <div class="seg small ps-by"><button type="button" data-ps-by="situation">By situation</button><button type="button" data-ps-by="type">By type</button></div>
+            <nav class="ps-list" aria-label="Jobs" data-ps-nav></nav>
+          </div>
           <div class="ps-form" data-form></div>
         </div>
         <div class="ps-common">
@@ -1207,6 +1232,55 @@
         const form = $('form', root);
         const err = $('[data-err]', root);
         let current = first;
+        // The job list: recently used first, then by situation or by type, filtered by the search.
+        let by = prefs.by === 'type' ? 'type' : 'situation';
+        const known = new Map(m.tasks.map((x) => [x.id, x]));
+        const item = (x) => `<button type="button" class="ps-item${x.id === current ? ' on' : ''}" data-task="${esc(x.id)}">${esc(x.title)}</button>`;
+        const drawNav = () => {
+          const q = $('[data-ps-search]', root).value.trim().toLowerCase();
+          const words = q.split(/\s+/).filter(Boolean);
+          const hit = (x, extra = '') => !words.length || words.every((w) => `${x.title} ${x.help} ${x.group} ${extra}`.toLowerCase().includes(w));
+          $$('[data-ps-by]', root).forEach((b) => b.classList.toggle('on', b.dataset.psBy === by));
+          let html = '';
+          if (!words.length || 'type commands yourself manual'.includes(q)) html += `<button type="button" class="ps-item${current === 'manual' ? ' on' : ''}" data-task="manual">${icon('terminal')}Type commands yourself</button>`;
+          const recent = (psPrefs().recent || []).map((rid) => known.get(rid)).filter(Boolean).slice(0, 4);
+          if (!words.length && recent.length) html += `<div class="ps-group">Recently used</div>${recent.map(item).join('')}`;
+          const sections =
+            by === 'situation'
+              ? [...PS_SITUATIONS.map(([g, ids]) => [g, ids.map((i) => known.get(i)).filter(Boolean)]), ['Everything else', m.tasks.filter((x) => !PS_SITUATIONS.some(([, ids]) => ids.includes(x.id)))]]
+              : groups.map((g) => [g, m.tasks.filter((x) => x.group === g)]);
+          let shown = 0;
+          const seen = new Set();
+          for (const [g, list] of sections) {
+            // While searching, each job shows once.
+            const found = list.filter((x) => hit(x, g) && !(words.length && seen.has(x.id)));
+            if (!found.length) continue;
+            found.forEach((x) => seen.add(x.id));
+            shown += found.length;
+            html += `<div class="ps-group">${esc(g)}</div>${found.map(item).join('')}`;
+          }
+          if (words.length && !shown) html += '<p class="muted small ps-none">No job matches. Try other words, or type commands yourself.</p>';
+          const nav = $('[data-ps-nav]', root);
+          nav.innerHTML = html;
+          paint(nav);
+          $$('.ps-item', nav).forEach((b) => (b.onclick = () => pick(b.dataset.task)));
+        };
+        $('[data-ps-search]', root).oninput = drawNav;
+        $('[data-ps-search]', root).onkeydown = (e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            const firstHit = $('[data-ps-nav] .ps-item', root);
+            if (firstHit) pick(firstHit.dataset.task);
+          }
+        };
+        $$('[data-ps-by]', root).forEach(
+          (b) =>
+            (b.onclick = () => {
+              by = b.dataset.psBy;
+              psPrefs({ ...psPrefs(), by });
+              drawNav();
+            })
+        );
         const acc = () => accounts.find((a) => a.id === (form.elements.account ? form.elements.account.value : accounts[0].id)) || accounts[0];
         const syncAccount = () => {
           const a = acc();
@@ -1272,8 +1346,12 @@
           }
           return out;
         };
-        const remember = (o) => psPrefs({ ...psPrefs(), task: current, ...(o.services ? { services: o.services, scopes: o.graphScopes } : {}) });
-        $$('.ps-item', root).forEach((b) => (b.onclick = () => pick(b.dataset.task)));
+        const remember = (o) => {
+          const p = psPrefs();
+          const recent = current === 'manual' ? p.recent || [] : [current, ...(p.recent || []).filter((x) => x !== current)].slice(0, 6);
+          psPrefs({ ...p, task: current, recent, ...(o.services ? { services: o.services, scopes: o.graphScopes } : {}) });
+        };
+        drawNav();
         if (form.elements.account) form.elements.account.onchange = syncAccount;
         $('[data-copy]', root).onclick = async () => {
           try {
@@ -1779,7 +1857,7 @@
   function renderTabs() {
     const strip = $('#tabstrip');
     strip.innerHTML =
-      `<div class="tab home${state.activeTabId ? '' : ' on'}" data-tab="" role="tab">${PAGE_TITLES[state.page]}</div>` +
+      `<div class="tab home${state.activeTabId ? '' : ' on'}" data-tab="" role="tab">${pageTitle()}</div>` +
       state.tabs
         .map(
           (t) => `<div class="tab${t.id === state.activeTabId ? ' on' : ''}" data-tab="${esc(t.id)}" role="tab" title="${esc(t.name)}${t.accountLabel ? ` (${esc(t.accountLabel)})` : ''}${t.pageTitle ? ': ' + esc(t.pageTitle) : ''}">
@@ -2174,6 +2252,7 @@
     if (state.page === 'activity') return renderActivity(el);
     if (state.page === 'reports') return renderReports(el);
     if (state.page === 'overview') return renderOverview(el);
+    if (state.page === 'tenant') return renderTenantPage(el);
     if (state.page === 'mail') return renderMailCheck(el);
     if (state.page === 'settings') return renderSettings(el);
     if (state.page === 'bin') return renderBin(el);
@@ -2387,6 +2466,353 @@
     $$('.meter i, .fill i', root).forEach((i) => i.style.setProperty('width', `${i.dataset.pct}%`));
   }
 
+  // ---- one tenant's page: everything about it in one place
+
+  // Why each check matters, in plain words (the same text as the customer summary).
+  const whyOf = (id) => ((state.app && state.app.checkWhy) || {})[id] || '';
+
+  // Reports that are this old are shown faded, with their age.
+  const isStale = (r) => !!r && daysSince(r.createdAt) > REPORT_OLD_DAYS;
+
+  // How a tenant's report will sign in, so a batch of reports doesn't stall unexpectedly.
+  // { level: 'ok'|'info'|'warn'|'bad', text, title }
+  function signInNeed(t) {
+    const a = accountsOf(t)[0];
+    if (!a || !a.email) return { level: 'bad', text: 'No admin account', title: 'Add an admin account with Edit: reports sign in with the first account.' };
+    if (tabForTenant(t.id, a.id)) return { level: 'ok', text: 'Signed in', title: 'A tab is open and signed in, so the report starts straight away.' };
+    const fail = lastFails()[t.id];
+    if (fail) return { level: 'warn', text: 'Failed last time', title: `The last report stopped: ${friendly({ message: fail.error })}${fail.detail ? ` ${fail.detail}` : ''}` };
+    if (a.method === 'passkey') return { level: 'warn', text: 'Passkey: needs you', title: 'Signs in with a passkey, so you approve it (Windows Hello, phone or key).' };
+    if (!a.hasPassword) return { level: 'warn', text: 'No password: needs you', title: 'No password is saved, so you type it when Microsoft asks.' };
+    return { level: 'info', text: 'Password saved, MFA likely', title: 'TenantHop types the email and password. Approve MFA if Microsoft asks.' };
+  }
+
+  function lastFails() {
+    try {
+      return JSON.parse(localStorage.getItem('tenanthop.reportFails') || '{}') || {};
+    } catch {
+      return {};
+    }
+  }
+  function setLastFail(id, fail) {
+    const all = lastFails();
+    if (fail) all[id] = fail;
+    else delete all[id];
+    try {
+      localStorage.setItem('tenanthop.reportFails', JSON.stringify(all));
+    } catch {
+      /* ignore */
+    }
+  }
+
+  // Jobs a check links to that only look (they change nothing), so the button says so.
+  const LOOK_ONLY = new Set(['mbx-rules', 'user-stale']);
+
+  // Jobs offered on a tenant's page, for the requests that come up most.
+  const COMMON_JOBS = [
+    ['user-pwreset', 'Reset a password'],
+    ['user-starter', 'New starter'],
+    ['user-leaver', 'Leaver'],
+    ['user-hacked', 'Hacked account'],
+    ['mail-trace', "Find an email (message trace)"],
+    ['mbx-rules', 'Inbox rules and forwarding'],
+    ['mbx-perms', 'Mailbox access'],
+    ['cal-grant', 'Calendar access'],
+  ];
+
+  function openTenantPage(id) {
+    if (!tenantById(id)) return;
+    if (state.page !== 'tenant') state.pageBack = state.page;
+    state.tenantPageId = id;
+    state.selectedId = id;
+    goPage('tenant');
+  }
+
+  function pageTitle() {
+    if (state.page === 'tenant') {
+      const t = tenantById(state.tenantPageId);
+      return t ? esc(t.name) : 'Tenant';
+    }
+    return PAGE_TITLES[state.page] || '';
+  }
+
+  function renderTenantPage(el) {
+    const t = tenantById(state.tenantPageId);
+    if (!t) {
+      state.page = state.pageBack && state.pageBack !== 'tenant' ? state.pageBack : 'tenants';
+      return renderPage();
+    }
+    const back = state.pageBack && state.pageBack !== 'tenant' ? state.pageBack : 'tenants';
+    const mine = state.reports.filter((r) => r.tenantId === t.id && !r.unreadable);
+    const r = mine[0] || null;
+    const s = (r && r.summary) || {};
+    const base = Array.isArray(s.baseline) ? baseOf(t, s) : null;
+    const health = healthOf(t);
+    const accounts = accountsOf(t);
+    const many = accounts.length > 1;
+    const open = !!tabForTenant(t.id);
+    const job = state.reportJobs[t.id];
+    const need = signInNeed(t);
+    const prices = monthlyPrices();
+    const order = { bad: 0, warn: 1, accepted: 2, unknown: 3, ok: 4 };
+    const WORD = { ok: 'Fine', warn: 'Could be better', bad: 'Needs fixing', unknown: 'Not known', accepted: 'Accepted' };
+
+    const checkRow = (b) => {
+      const st = b.status;
+      const fixable = b.fix && (st === 'bad' || st === 'warn');
+      return `<li class="tpc ${esc(st)}"><i class="bdot ${esc(st)}"></i><div class="tpc-b"><div class="tpc-h"><b>${esc(b.label)}</b><span class="tpc-s">${esc(WORD[st] || '')}</span></div>
+          <div class="tpc-d">${esc(st === 'accepted' ? `Accepted: ${b.note || 'no reason given'}. ${b.detail || ''}` : b.detail || '')}</div>
+          ${whyOf(b.id) && st !== 'ok' ? `<div class="tpc-w">${esc(whyOf(b.id))}</div>` : ''}</div>
+          <div class="tpc-a">${fixable ? `<button class="btn small" data-tp-fix="${esc(b.id)}">${LOOK_ONLY.has(b.fix.task) ? 'Look into it…' : 'Fix…'}</button>` : ''}<button class="link-btn" data-tp-check="${esc(b.id)}">Details</button></div></li>`;
+    };
+    const problems = base ? base.filter((b) => b.status !== 'ok').sort((a, b) => order[a.status] - order[b.status]) : [];
+    const fine = base ? base.filter((b) => b.status === 'ok') : [];
+    const lic = (s.licenceUse || []).map((l) => ({ ...l, counted: !licenceLeftOut(l) }));
+    const renew = (s.renewals || []).filter((x) => x.at <= Date.now() + 180 * 864e5);
+    const gb = (b) => `${(b / 1024 ** 3).toFixed(1)} GB`;
+
+    el.innerHTML = `
+      <div class="doc tpage">
+        <button class="link-btn tp-back" data-tp-back>${icon('back')}${esc(PAGE_TITLES[back] || 'Back')}</button>
+        <div class="tp-head">
+          <div class="tp-title">${markEl(t.name, true)}<div><h2>${esc(t.name)}</h2><span class="muted">${esc([t.domain, ...(t.otherDomains || [])].filter(Boolean).join(', ') || t.email || '')}</span></div></div>
+          <div class="tp-actions">
+            <button class="btn primary" data-tp-open>${icon('signin')}${open ? 'Switch to tab' : many ? 'Sign in…' : 'Sign in'}</button>
+            <button class="btn" data-tp-ps>${icon('terminal')}PowerShell…</button>
+            <button class="btn" data-run-report="${esc(t.id)}" ${job ? 'disabled' : ''}>${job ? 'Report running…' : 'Run report'}</button>
+            ${r ? `<button class="btn" data-ropen="${esc(r.id)}">Open report</button>` : ''}
+            ${r && base ? `<button class="btn" data-rclient="${esc(r.id)}" title="A short summary in plain words, to send to the customer">Summary PDF…</button>` : ''}
+            <button class="btn" data-tp-edit>Edit</button>
+          </div>
+        </div>
+        ${health.length ? `<div class="hbs">${badgesHtml(health, { reportId: r ? r.id : '' })}</div>` : ''}
+        ${
+          (s.urgent || []).length
+            ? `<div class="urgent-box"><div class="ub-h">${icon('alert')}<b>Look at ${s.urgent.length === 1 ? 'this' : 'these'} today</b><span class="muted small">Often a sign that someone else got into an account. Check ${s.urgent.length === 1 ? 'it was' : 'they were'} meant.</span></div><ul>${s.urgent.map((u) => `<li><span>${esc(u)}</span><button class="link-btn" data-ropen="${esc(r.id)}" data-part="changes">Open report</button></li>`).join('')}</ul></div>`
+            : ''
+        }
+        ${
+          job
+            ? `<div class="banner">${icon('list')}<span>${esc(reportJobLine(job, { compact: true }))}</span></div>`
+            : !r
+              ? `<div class="banner">${icon('list')}<span>No report yet. A report fills this page in: security checks, licences, renewals and more. <span class="muted">${esc(need.text)}.</span></span><button class="btn small primary" data-run-report="${esc(t.id)}">Run report</button></div>`
+              : isStale(r)
+                ? `<div class="banner stale-b">${icon('alert')}<span>The newest report is ${daysSince(r.createdAt)} days old, so this page may be out of date.</span><button class="btn small" data-run-report="${esc(t.id)}">Run it again</button></div>`
+                : ''
+        }
+        <div class="tp-grid${isStale(r) ? ' stale' : ''}">
+          <div class="tp-main">
+            <section class="tp-sec"><div class="tp-sh"><h3>Security checks</h3>${base ? `<span class="muted small">${problems.filter((b) => b.status === 'bad').length} to fix, ${problems.filter((b) => b.status === 'warn').length} could be better, ${fine.length} fine</span>` : ''}</div>
+              ${
+                base
+                  ? `${problems.length ? `<ul class="tpc-list">${problems.map(checkRow).join('')}</ul>` : '<p class="muted">Every check that could be read is fine.</p>'}
+                    ${fine.length ? `<details class="tp-fine"><summary>${fine.length} fine</summary><ul class="tpc-list">${fine.map(checkRow).join('')}</ul></details>` : ''}`
+                  : `<p class="muted">${r ? 'This report was made before security checks were added. Run it again.' : 'Run a report to see them.'}</p>`
+              }
+            </section>
+            ${
+              Array.isArray(s.changeGroups)
+                ? `<section class="tp-sec"><div class="tp-sh"><h3>What changed</h3><span class="muted small">since ${esc(shortDate(s.changesSince))}</span></div>${
+                    s.changeGroups.length
+                      ? s.changeGroups.map((g) => `<details><summary><b>${esc(g.title)}</b> <span class="muted">${g.n}</span></summary><ul>${g.items.map((i) => `<li>${esc(i)}</li>`).join('')}${g.n > g.items.length ? `<li class="muted">and ${g.n - g.items.length} more in the report</li>` : ''}</ul></details>`).join('')
+                      : '<p class="muted">Nothing changed.</p>'
+                  }</section>`
+                : ''
+            }
+            ${
+              lic.length
+                ? `<section class="tp-sec"><div class="tp-sh"><h3>Licences</h3><button class="link-btn" data-prices>Prices…</button></div><table class="list"><colgroup><col /><col class="c-num" /><col class="c-num" /><col class="c-num" /><col class="c-num" /></colgroup>
+                    <thead><tr><th>Licence</th><th class="num">Owned</th><th class="num">In use</th><th class="num">Spare</th><th class="num">A month</th></tr></thead><tbody>${lic
+                      .map((l) => {
+                        const cost = l.counted ? (l.spare + l.blocked) * (prices[l.name] || 0) : 0;
+                        return `<tr class="${l.counted ? '' : 'uncounted'}"><td>${esc(l.name)}${l.counted ? '' : ` <span class="hb">${esc(licenceKind(l))}</span>`}${l.blocked ? ` <span class="muted small">${l.blocked} on blocked users</span>` : ''}</td><td class="num">${l.total}</td><td class="num">${l.used}</td><td class="num">${l.spare ? (l.counted ? `<span class="warn-text">${l.spare}</span>` : l.spare) : ''}</td><td class="num">${cost ? esc(money(cost)) : '<span class="muted">—</span>'}</td></tr>`;
+                      })
+                      .join('')}</tbody></table></section>`
+                : ''
+            }
+          </div>
+          <div class="tp-side">
+            ${
+              s.score
+                ? `<section class="tp-sec"><div class="tp-sh"><h3>Secure Score</h3></div><div class="tp-score"><b class="${s.score.pct < 40 ? 'bad-t' : s.score.pct < 60 ? 'warn-text' : ''}">${s.score.pct}%</b><span class="muted small">${s.score.current} of ${s.score.max}</span></div>${scoreSpark(t.id)}</section>`
+                : ''
+            }
+            <section class="tp-sec"><div class="tp-sh"><h3>Common jobs</h3></div><div class="tp-jobs">${COMMON_JOBS.map(([id, label]) => `<button class="btn small" data-tp-job="${esc(id)}">${esc(label)}</button>`).join('')}<button class="btn small" data-tp-ps>All jobs…</button></div></section>
+            ${
+              renew.length
+                ? `<section class="tp-sec"><div class="tp-sh"><h3>Renewals</h3></div><ul class="tp-mini">${renew
+                    .map((x) => `<li><span>${esc(x.name)}</span><span class="${x.state ? 'bad-t' : x.at - Date.now() <= 30 * 864e5 ? 'warn-text' : 'muted'}">${x.state === 'expired' ? 'Expired' : x.state === 'lapsing' ? 'Not renewed' : x.trial ? `Trial ends ${esc(shortDate(x.at))}` : `Renews ${esc(shortDate(x.at))}`}</span></li>`)
+                    .join('')}</ul></section>`
+                : ''
+            }
+            ${
+              (s.mailboxFull || []).length
+                ? `<section class="tp-sec"><div class="tp-sh"><h3>Mailboxes nearly full</h3></div><ul class="tp-mini">${s.mailboxFull
+                    .map((m) => `<li><span title="${esc(m.address)}">${esc(m.name)}</span><span><span class="fill ${m.pct >= 95 ? 'bad' : 'warn'}"><i data-pct="${Math.min(100, Number(m.pct) || 0)}"></i></span> ${m.pct}% <span class="muted small">of ${esc(gb(m.quota))}</span></span></li>`)
+                    .join('')}</ul></section>`
+                : ''
+            }
+            <section class="tp-sec"><div class="tp-sh"><h3>${many ? 'Accounts' : 'Admin account'}</h3><span class="hb ${esc(need.level)}" title="${esc(need.title)}">${esc(need.text)}</span></div>
+              ${accounts.length ? `<ul class="accts">${accounts.map((a) => accountRowHtml(t, a, many)).join('')}</ul>` : '<p class="muted">No account saved. Use Edit to add one.</p>'}
+              <div class="dsec">Open in</div>
+              <div class="centres">${state.portals.filter((p) => p.key !== 'm365').map((p) => `<button data-portal="${esc(p.key)}" title="${esc(p.label)}">${esc(p.short)}</button>`).join('')}</div>
+              <dl class="tp-dl"><dt>Tenant ID</dt><dd>${t.tenantId ? esc(t.tenantId) : t.domain || t.email ? '<button class="link-btn" data-lookup>Look up</button>' : '<span class="muted">Add a domain to look it up</span>'}</dd>${t.tags.length ? `<dt>Tags</dt><dd>${t.tags.map(esc).join(', ')}</dd>` : ''}</dl>
+            </section>
+            ${mine.length ? `<section class="tp-sec"><div class="tp-sh"><h3>Reports</h3></div><ul class="tp-mini">${mine.slice(0, 5).map((x) => `<li><button class="link-btn" data-ropen="${esc(x.id)}">${esc(fmtWhen(x.createdAt))}</button><span class="muted small">${x.summary && x.summary.issues != null ? `${x.summary.issues} to check` : ''}</span></li>`).join('')}</ul></section>` : ''}
+            ${t.notes ? `<section class="tp-sec"><div class="tp-sh"><h3>Notes</h3></div><div class="dnotes">${esc(t.notes)}</div></section>` : ''}
+          </div>
+        </div>
+      </div>`;
+    paint(el);
+    paintMeters(el);
+    wireReportButtons(el);
+    $('[data-tp-back]', el).onclick = () => goPage(back);
+    $('[data-tp-open]', el).onclick = () => openTenant(t.id);
+    $$('[data-tp-ps]', el).forEach((b) => (b.onclick = () => powerShellMenu(t.id)));
+    $$('[data-tp-job]', el).forEach((b) => (b.onclick = () => powerShellMenu(t.id, { task: b.dataset.tpJob, values: {} })));
+    $('[data-tp-edit]', el).onclick = () => editTenant(t.id);
+    $$('[data-copy]', el).forEach((b) => (b.onclick = () => copyField(t.id, b.dataset.copy, b.dataset.acc)));
+    $$('[data-acc-open]', el).forEach((b) => (b.onclick = () => openTenant(t.id, b.dataset.accOpen)));
+    $$('[data-portal]', el).forEach((b) => (b.onclick = () => openTenantAt(t.id, b.dataset.portal)));
+    const lk = $('[data-lookup]', el);
+    if (lk) lk.onclick = () => lookupAndSave(t);
+    const rows = overviewRows().filter((x) => Array.isArray(x.s.baseline));
+    for (const x of rows) x.base = baseOf(x.t, x.s);
+    const me = rows.find((x) => x.t.id === t.id);
+    $$('[data-tp-check]', el).forEach((b) => (b.onclick = () => me && baselineDetail(me, b.dataset.tpCheck, rows)));
+    $$('[data-tp-fix]', el).forEach(
+      (b) =>
+        (b.onclick = () => {
+          const v = me && me.base.find((x) => x.id === b.dataset.tpFix);
+          if (v && v.fix) powerShellMenu(t.id, v.fix);
+        })
+    );
+    $$('[data-prices]', el).forEach((b) => (b.onclick = () => licencePrices(overviewRows())));
+  }
+
+  // ---- Today, at the top of the Overview: what needs doing now, across every tenant
+  function todayHtml(rows) {
+    const now = Date.now();
+    const urgent = rows.reduce((n, x) => n + ((x.s.urgent || []).length), 0);
+    const renewSoon = rows.flatMap((x) => x.s.renewals || []).filter((l) => l.state || (l.at >= now - 864e5 && l.at <= now + 7 * 864e5)).length;
+    const stale = rows.filter((x) => isStale(x.r));
+    const never = state.tenants.filter((t) => !rows.some((x) => x.t.id === t.id));
+    const toFix = rows.filter((x) => Array.isArray(x.s.baseline) && baseOf(x.t, x.s).some((b) => b.status === 'bad')).length;
+    const tiles = [
+      urgent && { n: urgent, text: `change${urgent === 1 ? '' : 's'} to check today`, cls: 'bad', act: 'urgent' },
+      toFix && { n: toFix, text: `tenant${toFix === 1 ? '' : 's'} with something to fix`, cls: 'bad', act: 'security' },
+      renewSoon && { n: renewSoon, text: `renewal${renewSoon === 1 ? '' : 's'} or trial${renewSoon === 1 ? '' : 's'} this week`, cls: 'warn', act: 'renewals' },
+      stale.length && { n: stale.length, text: `report${stale.length === 1 ? '' : 's'} over ${REPORT_OLD_DAYS} days old`, cls: '', act: 'stale', ids: stale.map((x) => x.t.id) },
+      never.length && { n: never.length, text: `tenant${never.length === 1 ? '' : 's'} with no report`, cls: '', act: 'never', ids: never.map((t) => t.id) },
+    ].filter(Boolean);
+    if (!tiles.length) return state.tenants.length ? '<div class="today calm">Nothing needs doing today.</div>' : '';
+    return `<div class="today">${tiles.map((x) => `<button class="tt ${x.cls}" data-today="${x.act}" ${x.ids ? `data-ids="${esc(x.ids.join(','))}"` : ''}><b>${x.n}</b><span>${esc(x.text)}</span></button>`).join('')}</div>`;
+  }
+
+  // ---- getting started, while TenantHop is new
+  function startSteps() {
+    const withId = state.tenants.some((t) => t.tenantId);
+    const reported = state.reports.some((r) => !r.unreadable);
+    return [
+      { done: state.tenants.length > 0, text: 'Add a tenant', hint: 'Or import them from Bitwarden or a CSV file.', act: 'add', btn: 'Add tenant' },
+      { done: withId, text: 'Look up its tenant ID', hint: 'So reports are sure they read the right organisation.', act: 'lookup', btn: 'Look up IDs' },
+      { done: reported, text: 'Run the first report', hint: 'Security checks, licences, renewals and more.', act: 'report', btn: 'Run a report' },
+      { done: reported && seenOverview(), text: 'See every tenant on the Overview', hint: 'What to fix, across all of them.', act: 'overview', btn: 'Open Overview' },
+    ];
+  }
+
+  function seenOverview() {
+    try {
+      return localStorage.getItem('tenanthop.seenOverview') === '1';
+    } catch {
+      return true;
+    }
+  }
+
+  function startHidden() {
+    try {
+      return localStorage.getItem('tenanthop.startDone') === '1';
+    } catch {
+      return false;
+    }
+  }
+
+  function drawStart() {
+    const box = $('#start-box');
+    if (!box) return;
+    box.innerHTML = startChecklistHtml();
+    wireStartChecklist(box);
+  }
+
+  function startChecklistHtml() {
+    if (startHidden()) return '';
+    const steps = startSteps();
+    if (steps.every((x) => x.done)) return '';
+    const next = steps.find((x) => !x.done);
+    return `<div class="start-box"><div class="sb-h"><b>Getting started</b><span class="muted small">${steps.filter((x) => x.done).length} of ${steps.length} done</span><button class="link-btn" data-start-hide>Hide</button></div>
+      <ol>${steps.map((x) => `<li class="${x.done ? 'done' : x === next ? 'next' : ''}"><span class="sb-t">${esc(x.text)}</span><span class="muted small">${esc(x.hint)}</span>${x === next ? `<button class="btn small primary" data-start="${x.act}">${esc(x.btn)}</button>` : ''}</li>`).join('')}</ol></div>`;
+  }
+
+  function wireStartChecklist(root) {
+    const hide = $('[data-start-hide]', root);
+    if (hide)
+      hide.onclick = () => {
+        try {
+          localStorage.setItem('tenanthop.startDone', '1');
+        } catch {
+          /* ignore */
+        }
+        renderPage();
+      };
+    const b = $('[data-start]', root);
+    if (!b) return;
+    b.onclick = () => {
+      const a = b.dataset.start;
+      if (a === 'add') editTenant(null);
+      else if (a === 'lookup') lookupMany(missingTenantIds().map((t) => t.id));
+      else if (a === 'report') {
+        const t = state.tenants.find((x) => accountsOf(x).some((y) => y.email));
+        if (t) runReport(t.id);
+        else toast('Add an admin account to a tenant first, with Edit.');
+      } else if (a === 'overview') goPage('overview');
+    };
+  }
+
+  // ---- keyboard shortcuts sheet (press ?)
+  function showShortcuts() {
+    const rows = [
+      ['Ctrl+K', 'Search tenants, people and commands'],
+      ['Ctrl+N', 'Add a tenant'],
+      ['Ctrl+F', 'Find on the page, or search the tenant list'],
+      ['Ctrl+1 to 9', 'Go to a tab'],
+      ['Ctrl+Tab', 'Next tab (Shift for the one before)'],
+      ['Ctrl+W', 'Close the tab'],
+      ['Ctrl+R or F5', 'Reload the tab'],
+      ['Ctrl+ +, −, 0', 'Zoom in, out, back to 100%'],
+      ['Alt+←', 'Back, in a tenant tab'],
+      ['F11', 'Full screen'],
+      ['↑ ↓, Enter', 'Move through the tenant list; Enter signs in'],
+      ['Ctrl+click, Shift+click', 'Select several tenants'],
+      ['?', 'This list'],
+    ];
+    const palette = [
+      ['contoso', 'Find a tenant, then Enter to sign in'],
+      ['contoso page', "The tenant's page"],
+      ['contoso report', 'Run its report'],
+      ['contoso ps', 'Its PowerShell jobs'],
+      ['contoso exchange', 'Open it in an admin centre (entra, intune, teams, sharepoint…)'],
+      ['jane smith', 'Find a person in the newest reports'],
+    ];
+    modal(
+      `<div><h2>Keyboard shortcuts</h2>
+        <table class="keys">${rows.map(([k, d]) => `<tr><td><kbd>${esc(k)}</kbd></td><td>${esc(d)}</td></tr>`).join('')}</table>
+        <h3>In the search box (Ctrl+K)</h3>
+        <table class="keys">${palette.map(([k, d]) => `<tr><td><kbd>${esc(k)}</kbd></td><td>${esc(d)}</td></tr>`).join('')}</table>
+        <div class="modal-actions"><button type="button" class="btn primary" data-cancel>Close</button></div></div>`,
+      () => {}
+    );
+  }
+
   // ---- overview: every tenant's newest report side by side
 
   // Column names and groups for the baseline table (the full name is the column's tooltip).
@@ -2509,6 +2935,13 @@
     const toFix = withBase.reduce((n, x) => n + x.base.filter((b) => b.status === 'bad').length, 0);
     const counts = { security: toFix, licences: paidCount ? (waste ? money(waste) : paidCount) : 0, changes: changed.length, renewals: renew.filter((l) => l.at <= now + 30 * 864e5).length, mailboxes: full.length };
     const tab = ovTab();
+    if (rows.length && !seenOverview()) {
+      try {
+        localStorage.setItem('tenanthop.seenOverview', '1');
+      } catch {
+        /* ignore */
+      }
+    }
 
     el.innerHTML = `
       <div class="doc">
@@ -2516,11 +2949,13 @@
           <div class="dt"><h2>Overview</h2><p class="muted">Every tenant side by side, from its newest report.</p></div>
           <div class="row"><button class="btn" data-ov-pdf ${withBase.length ? '' : 'disabled'} title="Everything here, with what needs changing for each customer, as a PDF to share inside the business">Save as PDF…</button><button class="btn" data-run-many>Run reports…</button></div>
         </div>
+        ${startChecklistHtml()}
+        ${todayHtml(rows)}
         <div id="weekly"></div>
         ${
           urgent.length
-            ? `<div class="urgent-box"><div class="ub-h">${icon('alert')}<b>Look at ${urgent.length === 1 ? 'this' : 'these'} today</b><span class="muted small">Often a sign that someone else got into an account. Check ${urgent.length === 1 ? 'it was' : 'they were'} meant.</span></div>
-                <ul>${urgent.map((u) => `<li><span class="nm">${markEl(u.t.name)}${esc(u.t.name)}</span><span>${esc(u.text)}</span><button class="link-btn" data-ropen="${esc(u.r.id)}" data-part="changes">Open report</button></li>`).join('')}</ul></div>`
+            ? `<div class="urgent-box" id="ov-urgent"><div class="ub-h">${icon('alert')}<b>Look at ${urgent.length === 1 ? 'this' : 'these'} today</b><span class="muted small">Often a sign that someone else got into an account. Check ${urgent.length === 1 ? 'it was' : 'they were'} meant.</span></div>
+                <ul>${urgent.map((u) => `<li><button class="link-btn nm" data-ov-page="${esc(u.t.id)}">${markEl(u.t.name)}${esc(u.t.name)}</button><span>${esc(u.text)}</span><button class="link-btn" data-ropen="${esc(u.r.id)}" data-part="changes">Open report</button></li>`).join('')}</ul></div>`
             : ''
         }
         <div class="ov-tabs" role="tablist">${OV_TABS.map(([k, label]) => `<button role="tab" data-ov-tab="${k}" class="${tab === k ? 'on' : ''}" aria-selected="${tab === k}">${label}${counts[k] ? `<span class="ct${k === 'security' ? ' bad' : ''}">${esc(String(counts[k]))}</span>` : ''}</button>`).join('')}</div>
@@ -2532,6 +2967,19 @@
     paintMeters(el);
     wireReportButtons(el);
     drawWeekly();
+    wireStartChecklist(el);
+    $$('[data-today]', el).forEach(
+      (b) =>
+        (b.onclick = () => {
+          const a = b.dataset.today;
+          if (a === 'urgent') return $('#ov-urgent', el) && $('#ov-urgent', el).scrollIntoView({ behavior: 'smooth', block: 'center' });
+          if (a === 'stale' || a === 'never') return runReportsFor(b.dataset.ids.split(','));
+          state.overviewTab = a;
+          if (a === 'security') state.overviewProblems = true;
+          renderOverview(el);
+        })
+    );
+    $$('[data-ov-page]', el).forEach((b) => (b.onclick = () => openTenantPage(b.dataset.ovPage)));
     $('[data-run-many]', el).onclick = runManyDialog;
     $$('[data-ov-tab]', el).forEach(
       (b) =>
@@ -2563,7 +3011,7 @@
     const runMissing = $('[data-run-missing]', el);
     if (runMissing) runMissing.onclick = () => runReportsFor(runMissing.dataset.runMissing.split(','));
     $$('[data-prices]', el).forEach((b) => (b.onclick = () => licencePrices(rows)));
-    $$('[data-ov-tenant]', el).forEach((b) => (b.onclick = () => showTenant(b.dataset.ovTenant)));
+    $$('[data-ov-tenant]', el).forEach((b) => (b.onclick = () => openTenantPage(b.dataset.ovTenant)));
     $$('[data-ov-cell]', el).forEach(
       (b) =>
         (b.onclick = () => {
@@ -2614,15 +3062,15 @@
         shown.length
           ? `<div class="base-wrap"><table class="base"><thead>
               <tr class="bg"><th class="bt"></th>${groups.map(([g, n]) => `<th colspan="${n}" class="gs">${esc(g)}</th>`).join('')}<th class="br"></th></tr>
-              <tr><th class="bt">Tenant</th>${ids.map((id) => `<th title="${esc(label(id))}" class="${firstOf.has(id) ? 'gs' : ''}"><span>${esc(BASE_SHORT[id])}</span></th>`).join('')}<th class="br">Report</th></tr></thead><tbody>${shown
+              <tr><th class="bt">Tenant</th>${ids.map((id) => `<th title="${esc(label(id))}${whyOf(id) ? `: ${esc(whyOf(id))}` : ''}" class="${firstOf.has(id) ? 'gs' : ''}"><span>${esc(BASE_SHORT[id])}</span></th>`).join('')}<th class="br">Report</th></tr></thead><tbody>${shown
                 .map(
-                  (x) => `<tr><td class="bt"><button class="link-btn nm" data-ov-tenant="${esc(x.t.id)}">${markEl(x.t.name)}${esc(x.t.name)}</button></td>${ids
+                  (x) => `<tr class="${isStale(x.r) ? 'stale' : ''}"><td class="bt"><button class="link-btn nm" data-ov-tenant="${esc(x.t.id)}" title="Open ${esc(x.t.name)}'s page">${markEl(x.t.name)}${esc(x.t.name)}</button></td>${ids
                     .map((id) => {
                       const v = x.base.find((b) => b.id === id) || { status: 'unknown', detail: '', label: label(id) };
-                      const tip = v.status === 'accepted' ? `${v.label}: accepted. ${v.note || ''}` : `${v.label}: ${BASE_WORD[v.status] || ''}. ${v.detail || ''}`;
+                      const tip = `${v.status === 'accepted' ? `${v.label}: accepted. ${v.note || ''}` : `${v.label}: ${BASE_WORD[v.status] || ''}. ${v.detail || ''}`}${whyOf(id) ? `\n\nWhy it matters: ${whyOf(id)}` : ''}`;
                       return `<td class="${firstOf.has(id) ? 'gs' : ''}"><button class="bdot ${esc(v.status)}${v.fix && v.status !== 'accepted' && v.status !== 'ok' ? ' fixable' : ''}" data-ov-cell="${esc(x.r.id)}|${esc(id)}" title="${esc(tip)}" aria-label="${esc(`${v.label}: ${BASE_WORD[v.status] || ''}`)}"></button></td>`;
                     })
-                    .join('')}<td class="br"><button class="link-btn" data-ropen="${esc(x.r.id)}">${esc(fmtWhen(x.r.createdAt))}</button></td></tr>`
+                    .join('')}<td class="br">${isStale(x.r) ? `<button class="link-btn warn-text" data-run-report="${esc(x.t.id)}" title="The report is ${daysSince(x.r.createdAt)} days old. Click to run it again.">${daysSince(x.r.createdAt)} days old</button>` : `<button class="link-btn" data-ropen="${esc(x.r.id)}">${esc(fmtWhen(x.r.createdAt))}</button>`}</td></tr>`
                 )
                 .join('')}</tbody></table></div>
             <p class="legend"><span><i class="bdot ok"></i>Fine</span><span><i class="bdot warn"></i>Could be better</span><span><i class="bdot bad"></i>Needs fixing</span><span><i class="bdot accepted"></i>Accepted</span><span><i class="bdot unknown"></i>Not known</span><span><i class="bdot bad fixable"></i>Can be fixed from here</span><span>Click a result for the details.</span></p>`
@@ -2776,6 +3224,8 @@
         <p class="muted">${markEl(x.t.name)}${esc(x.t.name)}, report ${esc(fmtWhen(x.r.createdAt))}</p>
         <p><span class="bres ${esc(shown)}"><i class="bdot ${esc(shown)}"></i>${esc(BASE_WORD[shown] || '')}</span>${accepted ? ' <span class="muted">(accepted)</span>' : ''}</p>
         <p>${esc(v.detail || '')}</p>
+        ${whyOf(cid) ? `<p class="why-box"><b>Why it matters.</b> ${esc(whyOf(cid))}</p>` : ''}
+        ${isStale(x.r) ? `<p class="hint warn-text">This is from a report ${daysSince(x.r.createdAt)} days old. Run it again for the current state.</p>` : ''}
         ${accepted ? `<p class="hint">Accepted ${v.note ? `because: ${esc(v.note)}` : 'with no reason given'}. It shows as accepted on the Overview and in both PDFs.</p>` : ''}
         ${
           v.fix && !accepted && shown !== 'ok'
@@ -2885,7 +3335,8 @@
       box.innerHTML = '';
       return;
     }
-    box.innerHTML = `<div class="banner">${icon('list')}<span>Weekly reports: ${due.list.length} tenant${due.list.length === 1 ? ' is' : 's are'} due${due.list.length <= 4 ? ` (${due.list.map((t) => esc(t.name)).join(', ')})` : ''}.</span>
+    const you = due.list.filter((t) => signInNeed(t).level === 'warn').length;
+    box.innerHTML = `<div class="banner">${icon('list')}<span>Weekly reports: ${due.list.length} tenant${due.list.length === 1 ? ' is' : 's are'} due${due.list.length <= 4 ? ` (${due.list.map((t) => esc(t.name)).join(', ')})` : ''}.${you ? ` <span class="muted">${you} will need you to sign in.</span>` : ''}</span>
       <button class="btn small primary" data-weekly-run>Run ${due.list.length === 1 ? 'it' : 'them'}</button><button class="btn small" data-weekly-later>Tomorrow</button></div>`;
     $('[data-weekly-run]', box).onclick = () => runReportsFor(due.list.map((t) => t.id), { weekly: true });
     $('[data-weekly-later]', box).onclick = () => {
@@ -3039,16 +3490,28 @@
         <p class="muted">Up to 3 reports run at the same time. Sign-ins happen one tenant at a time: if one needs you to sign in or do MFA, TenantHop opens it and waits for you, then signs in the next while the others carry on.</p>
         ${tags.length ? `<div class="row chips">${tags.map((t) => `<button type="button" class="chip" data-pick-tag="${esc(t)}">${esc(t)}</button>`).join('')}<button type="button" class="chip" data-pick-all>All</button><button type="button" class="chip" data-pick-none>None</button></div>` : ''}
         <div class="picklist">${tenants
-          .map((t) => `<label class="check"><input type="checkbox" name="t" value="${esc(t.id)}" ${state.reportJobs[t.id] ? 'disabled' : ''} /><span class="nm">${markEl(t.name)}${esc(t.name)}</span>${t.tags.length ? `<span class="muted small">${esc(t.tags.join(', '))}</span>` : ''}${state.reportJobs[t.id] ? '<span class="muted small">already running</span>' : ''}</label>`)
+          .map((t) => {
+            const need = signInNeed(t);
+            return `<label class="check"><input type="checkbox" name="t" value="${esc(t.id)}" ${state.reportJobs[t.id] || need.level === 'bad' ? 'disabled' : ''} /><span class="nm">${markEl(t.name)}${esc(t.name)}</span>${t.tags.length ? `<span class="muted small">${esc(t.tags.join(', '))}</span>` : ''}${state.reportJobs[t.id] ? '<span class="muted small">already running</span>' : `<span class="hb ${esc(need.level)} need" title="${esc(need.title)}">${esc(need.text)}</span>`}</label>`;
+          })
           .join('')}</div>
+        <p class="hint" data-need></p>
         <p class="error" data-err></p>
         <div class="modal-actions"><button type="button" class="btn" data-cancel>Cancel</button><button class="btn primary" data-run-go>Run reports</button></div></form>`,
       (root, close) => {
         const boxes = $$('input[name=t]', root).filter((b) => !b.disabled);
         const goBtn = $("[data-run-go]", root);
         const count = () => {
-          const n = boxes.filter((b) => b.checked).length;
+          const picked = boxes.filter((b) => b.checked);
+          const n = picked.length;
           goBtn.textContent = n ? `Run ${n} report${n === 1 ? '' : 's'}` : 'Run reports';
+          // Which of the ticked ones will need you, so you know whether to stay nearby.
+          const needs = picked.map((b) => signInNeed(tenantById(b.value)));
+          const you = needs.filter((x) => x.level === 'warn').length;
+          const mfa = needs.filter((x) => x.level === 'info').length;
+          $('[data-need]', root).textContent = n
+            ? [you && `${you} need${you === 1 ? 's' : ''} you to sign in (passkey, no password saved, or failed last time)`, mfa && `${mfa} will type the saved password; approve MFA if Microsoft asks`, n - you - mfa > 0 && `${n - you - mfa} already signed in`].filter(Boolean).join('. ') + '.'
+            : '';
         };
         boxes.forEach((b) => (b.onchange = count));
         $$('[data-pick-tag]', root).forEach(
@@ -3391,14 +3854,17 @@
     if (!state.activeTabId && state.page === 'tenants') {
       renderTable(); // health badges come from reports
       drawWeekly();
+      drawStart();
     }
     if (!state.activeTabId && state.page === 'overview') renderOverview($('#page'));
+    if (!state.activeTabId && state.page === 'tenant') renderTenantPage($('#page'));
     renderStatus();
   }
 
   async function onReportProgress(j) {
     if (['done', 'failed', 'cancelled'].includes(j.state)) {
       delete state.reportJobs[j.tenantId];
+      setLastFail(j.tenantId, j.state === 'failed' ? { error: j.error, detail: j.detail || '', at: Date.now() } : null);
       if (j.state === 'done') {
         await loadReports();
         await loadTenants().catch(() => {}); // a report can save the tenant ID it found
@@ -3415,6 +3881,11 @@
     if (!state.activeTabId && state.page === 'reports') {
       drawReportJobs();
       if (isNew) drawReportTable();
+    }
+    if (!state.activeTabId && state.page === 'tenant' && state.tenantPageId === j.tenantId) {
+      const line = $('.tpage .banner span');
+      if (isNew || !line) renderTenantPage($('#page'));
+      else line.textContent = reportJobLine(j, { compact: true });
     }
     if (!state.activeTabId && state.page === 'tenants' && state.selectedId === j.tenantId) {
       const box = $('#detail-report');
@@ -3475,7 +3946,13 @@
     el.innerHTML = `
       <div class="doc">
         <div class="doc-head"><div class="dt"><h2>Settings</h2></div></div>
-        ${sec('Appearance', '', `<div class="seg">${['system', 'light', 'dark'].map((t) => `<button data-theme="${t}" class="${a.theme === t ? 'on' : ''}">${t === 'system' ? 'Match system' : t[0].toUpperCase() + t.slice(1)}</button>`).join('')}</div>`)}
+        ${sec(
+          'Appearance',
+          '',
+          `<div class="seg">${['system', 'light', 'dark'].map((t) => `<button data-theme="${t}" class="${a.theme === t ? 'on' : ''}">${t === 'system' ? 'Match system' : t[0].toUpperCase() + t.slice(1)}</button>`).join('')}</div>
+           <div class="row"><label class="check flat">Open on <select data-start-page class="autow"><option value="overview" ${startPage() === 'overview' ? 'selected' : ''}>the Overview (once there's a report)</option><option value="tenants" ${startPage() === 'tenants' ? 'selected' : ''}>the tenant list</option></select></label></div>
+           ${startHidden() ? '<div class="row"><button class="btn" data-start-show>Show the getting started list again</button></div>' : ''}`
+        )}
         ${sec(
           'Security',
           a.needsPassword
@@ -3611,6 +4088,18 @@
       }
     };
     $('[data-weekly-day]', el).onchange = saveWeekly;
+    $('[data-start-page]', el).onchange = (e) => (startPage(e.target.value), toast('Saved.'));
+    const ss = $('[data-start-show]', el);
+    if (ss)
+      ss.onclick = () => {
+        try {
+          localStorage.removeItem('tenanthop.startDone');
+        } catch {
+          /* ignore */
+        }
+        toast('It shows on the Tenants page until every step is done.');
+        renderPage();
+      };
     const wf = async (clear) => {
       try {
         state.app.weekly = await call('settings:weeklyFolder', clear);
@@ -3828,6 +4317,7 @@
       { label: 'Theme: match system', run: () => setTheme('system') },
       { label: 'Check for updates', run: checkUpdatesNow },
       { label: "What's new", run: showChangelog },
+      { label: 'Keyboard shortcuts', keys: '?', run: showShortcuts },
     ];
     if (state.tabs.length) list.push({ label: 'Close all tenant tabs', run: () => call('tabs:closeAll').catch(showError) });
     if (a.needsPassword) list.push({ label: 'Lock TenantHop', run: lockNow });
@@ -3840,8 +4330,9 @@
     const last = words[words.length - 1] || '';
     const wantsReport = words.length >= 2 && last.length >= 3 && 'report'.startsWith(last);
     const wantsPs = words.length >= 2 && !wantsReport && (['ps', 'cli', 'pwsh', 'shell'].includes(last) || (last.length >= 3 && 'powershell'.startsWith(last)));
-    const portal = words.length >= 2 && !wantsReport && !wantsPs ? portalFor(last) : null;
-    const tWords = portal || wantsReport || wantsPs ? words.slice(0, -1) : words;
+    const wantsPage = words.length >= 2 && !wantsReport && !wantsPs && ['page', 'details', 'info'].includes(last);
+    const portal = words.length >= 2 && !wantsReport && !wantsPs && !wantsPage ? portalFor(last) : null;
+    const tWords = portal || wantsReport || wantsPs || wantsPage ? words.slice(0, -1) : words;
     const matches = state.tenants.filter((t) => {
       const hay = `${t.name} ${domainsOf(t).join(' ')} ${t.email} ${t.tags.join(' ')}`.toLowerCase();
       return tWords.every((w) => hay.includes(w));
@@ -3862,6 +4353,12 @@
       groups.push({
         title: 'Run report',
         items: matches.slice(0, 6).map((t) => ({ mark: t.name, label: `${esc(t.name)} <em>report</em>`, sub: state.reportJobs[t.id] ? 'Running' : '', run: () => runReport(t.id) })),
+      });
+    }
+    if (wantsPage) {
+      groups.push({
+        title: 'Tenant page',
+        items: matches.slice(0, 6).map((t) => ({ mark: t.name, label: `${esc(t.name)} <em>page</em>`, sub: 'Everything about it on one page', run: () => openTenantPage(t.id) })),
       });
     }
     if (wantsPs) {
@@ -4026,6 +4523,9 @@
     } else if (e.ctrlKey && state.activeTabId && (k === '=' || k === '+' || k === '-' || k === '0')) {
       e.preventDefault();
       call('tabs:zoom', { id: state.activeTabId, action: k === '0' ? 'reset' : k === '-' ? 'out' : 'in' }).catch(showError);
+    } else if (e.key === '?' && !/^(INPUT|TEXTAREA|SELECT)$/.test((e.target && e.target.tagName) || '') && !(e.target && e.target.isContentEditable)) {
+      e.preventDefault();
+      showShortcuts();
     } else if (e.key === 'F11') {
       e.preventDefault();
       call('win:fullscreen').catch(showError);
@@ -4092,10 +4592,12 @@
     refreshState().catch(showError);
   });
   api.on('ui:toast', ({ kind, text }) => toast(text, { kind }));
-  api.on('ui:tenant-action', ({ id, action }) => {
+  api.on('ui:tenant-action', ({ id, action, preset }) => {
     if (action === 'favourite') toggleFavourite(id);
     if (action === 'edit') editTenant(id);
     if (action === 'powershell') powerShellMenu(id);
+    if (action === 'fix' && preset) powerShellMenu(id, preset);
+    if (action === 'page') openTenantPage(id);
     if (action === 'delete') {
       if (state.picked.size > 1 && state.picked.has(id)) deleteTenants([...state.picked]);
       else deleteTenant(id);

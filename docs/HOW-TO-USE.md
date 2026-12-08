@@ -28,6 +28,10 @@ The first time you open TenantHop it asks one question: **should it also ask for
 
 You can switch between these at any time in **Settings → Security**.
 
+**Getting started.** Until you've done them, a short list on the Tenants page walks you through the first steps: add a tenant, look up its tenant ID, run the first report and see the Overview. Each step has a button for it. **Hide** puts it away (Settings → Appearance brings it back).
+
+**Where TenantHop opens.** Once there's a report, TenantHop opens on the **Overview**. To open on the tenant list instead, change **Settings → Appearance → Open on**.
+
 > Your computer locks? TenantHop locks too (when an app password is set).
 
 ---
@@ -39,8 +43,20 @@ You can switch between these at any time in **Settings → Security**.
 | **Top bar** | **Tenants**, **Overview**, **Reports**, **Mail check**, **Activity** and **Settings** pages, the **Search or jump to** box (`Ctrl+K`), the theme button, and the lock button if you use an app password. Drag it to move the window. |
 | **Tab row** | The first tab shows the page you picked in the top bar (usually **All tenants**). Each tenant you open gets its own tab after it, with that tenant's colour. |
 | **Tenant table** | Every saved tenant: domain, admin account, tags, health badges, when you last opened it, and whether it's open now. |
-| **Details panel** (right) | Everything about the selected tenant: its health badges and accounts, with buttons to sign in, open a specific admin centre, copy an email or password, edit or delete. |
+| **Details panel** (right) | The selected tenant at a glance: its health badges and accounts, with buttons to sign in, open a specific admin centre, copy an email or password, edit or delete. **Tenant page** (or click its name) opens everything about it on one page. |
 | **Status bar** (bottom) | Messages (with **Undo** after a delete), who you're signed in as, the tenant ID, and **Update now** when a new version is out. |
+
+### A tenant's page
+
+Everything about one tenant is on its page: open it with **Tenant page** in the details panel, by clicking a tenant's name on the Overview, from its right-click menu, or by typing *contoso page* in `Ctrl+K`. It shows:
+
+- Buttons to sign in, open PowerShell, run the report, open the newest report, save the customer Summary PDF and edit the tenant.
+- Its health badges, and anything to **look at today** (a new Global Admin, forwarding outside).
+- **Security checks**: problems first, each with what was found, why it matters, and **Fix…** where TenantHop has a PowerShell job for it. **Details** shows more, and lets you accept a known exception. The ones that are fine are folded away underneath.
+- **What changed** since the report before, and its **licences** (with costs, if you added prices).
+- **Secure Score** and its chart, **common jobs** (reset a password, new starter, leaver, hacked account, find an email, inbox rules, mailbox and calendar access), **renewals**, **mailboxes nearly full**, its **accounts** and admin centres, its last few **reports** and its **notes**.
+
+If the newest report is more than 30 days old, the page says so and fades the figures, with a button to run it again. The link at the top goes back to the page you came from.
 
 **Tenant colours.** Each tenant gets a colour and two-letter initials, picked automatically from its name. They appear in the table, on its tabs, beside the address and as a thin line across the top of its page, so you can always see which customer you're working in.
 
@@ -78,7 +94,11 @@ In Cards and Icons, the box next to the buttons chooses the order. Everything el
 
 ### PowerShell
 
-Some Microsoft 365 settings can only be changed with PowerShell. **PowerShell…** in a tenant's details panel (also in its right-click menu, or type *contoso powershell* in `Ctrl+K`) lists them as jobs:
+Some Microsoft 365 settings can only be changed with PowerShell. **PowerShell…** in a tenant's details panel or page (also in its right-click menu, or type *contoso powershell* in `Ctrl+K`) lists them as jobs.
+
+**Finding a job.** Type in **Find a job** (for example *forward*, *leaver*, *calendar*) and press `Enter` to pick the first match. **By situation** lists jobs the way requests arrive: someone is starting, someone is leaving, an account was hacked, an email didn't arrive, calendars, mailbox access, tightening security and tidying up accounts. **By type** lists them by the part of Microsoft 365 they change. Your most recently used jobs are always at the top.
+
+The jobs, by type:
 
 | Group | Jobs |
 |---|---|
@@ -242,6 +262,8 @@ All but the password badge come from the tenant's newest report, so run a report
 
 The **Overview** page puts every tenant side by side, from its newest report (made with 1.8.0 or later; run reports again with 1.9.0 for the newer checks, mailbox sizes and renewals).
 
+**Today**, at the top, counts what needs doing now across every tenant: changes to check, tenants with something to fix, renewals or trials this week, reports more than 30 days old and tenants with no report. Click one to go to it (or, for old and missing reports, to run them).
+
 **Look at these today** appears at the top when a newest report found a change that is often a sign of a broken-into account: a new Global, Exchange, Security, User or Privileged Role Administrator, or a mailbox that started forwarding mail outside the organisation. The tenant also gets a red badge in the tenant list. Check the change was meant.
 
 The rest is in tabs:
@@ -260,7 +282,7 @@ In the **Security** tab, green is fine, amber could be better, red needs fixing,
 - **Fix for all N…** appears when other tenants have the same problem and the job can run for several tenants. One PowerShell window goes through them in turn (see *Running a job for several tenants*).
 - **Accept this…** marks a known exception, with the reason (a scanner that needs SMTP AUTH, say). It then shows as accepted instead of a problem, here and in both PDFs, until you click **Take back acceptance**.
 
-Tenants without a report that has these checks are listed underneath, with a button to run them.
+Tenants without a report that has these checks are listed underneath, with a button to run them. A tenant whose newest report is more than 30 days old is faded, and its **Report** column says how old it is: click it to run the report again. Hover over a column heading or a result to see why that check matters; the details window says so too.
 
 **Save as PDF…** at the top saves an A4 landscape PDF to share inside the business (with your boss, say): the headline numbers (including what unused licences cost, if you added prices), anything to look at today, the most common problems, every customer's results, what was fixed or is new since earlier reports, a list per customer of what needs changing (with the TenantHop job that does it), licences, renewals in the next 60 days, nearly full mailboxes, accepted exceptions, and which customers have no report or one older than 30 days.
 
@@ -311,6 +333,10 @@ With no tenant ID and no domain saved, and an admin email domain that other save
 **Secure Score** in the report is that tenant's own, the newest Microsoft has worked out. Microsoft updates it once a day, so something you fixed today shows in tomorrow's score. The report shows the date it's from, and the points to two decimals as the Defender portal does.
 
 ### Several tenants at once
+
+**Run reports…** shows, for each tenant, how its report will sign in, so you know whether to stay nearby: *Signed in* (a tab is open, it starts straight away), *Password saved, MFA likely* (TenantHop types the password; approve MFA if asked), *Passkey: needs you*, *No password: needs you*, *Failed last time* (hover for why) or *No admin account* (can't run). Underneath it adds up how many will need you. The weekly reports reminder says the same.
+
+**Fix buttons in the report.** In a report opened from TenantHop, problems in the **Security baseline** section have **Fix with PowerShell…**, which opens the job in TenantHop with the boxes filled in. They don't appear in a saved or printed copy.
 
 On the **Reports** page, click **Run for several tenants**, tick the tenants (or click a tag to tick all of its tenants) and click **Run reports**. Up to 3 run at the same time; the rest wait their turn. Sign-ins still happen one tenant at a time, so you're never asked for two MFA codes at once: if one needs you, TenantHop opens it and waits, while reports already signed in keep going. The last one opens when they're all done; the rest are on the Reports page. Reports started from the right-click menu join the same queue.
 
@@ -456,6 +482,9 @@ Click the theme button in the top bar to switch between **Match system**, **Ligh
 | `Alt+←` | Back |
 | `F11` | Full screen on / off |
 | `Esc` | Close a dialog / clear the search |
+| `?` | This list of shortcuts, in the app |
+
+In `Ctrl+K`, add a word after a tenant's name to go straight somewhere: *contoso page* (its page), *contoso report* (run its report), *contoso ps* (PowerShell), *contoso exchange* (or entra, intune, teams, sharepoint and the other admin centres).
 
 ---
 

@@ -257,3 +257,14 @@ test('licences: seats on an old subscription that ended are not counted as suspe
   assert.equal(spb.suspended, 0);
   assert.equal(spb.oldSeats, 3);
 });
+
+test('report: problems the app can fix have a Fix link, hidden outside the app', async () => {
+  const { render } = require('../src/report/render');
+  const d = await collect(clients(), { now: NOW });
+  const html = render(d, { tenantName: 'X', adminUpn: 'a@x.com' });
+  const m = /<a class="fixlink" href="fix\?task=([a-z-]+)&amp;v=([^"]+)">/.exec(html);
+  assert.ok(m, 'a fix link');
+  assert.ok(require('../src/powershell').taskById(m[1]));
+  assert.doesNotThrow(() => JSON.parse(decodeURIComponent(m[2])));
+  assert.match(html, /\.fixlink\{display:none/);
+});

@@ -39,7 +39,7 @@ const { authority: reportAuthority } = require('./report/oauth');
 const { checkTenant, cannotIdentify } = require('./report/tenantcheck');
 const powershell = require('./powershell');
 const { snapshotOf, diff: reportDiff } = require('./report/changes');
-const { renderClient } = require('./report/client');
+const { renderClient, WHY } = require('./report/client');
 const { renderOverviewReport } = require('./report/overview');
 const mailcheck = require('./mailcheck');
 const { makeDns } = require('./dnsquery');
@@ -851,6 +851,7 @@ function showTenantMenu(id, x, y, count = 1) {
         ]
       : [copyItem('email', accounts[0] || { email: t.email, password: t.password }), copyItem('password', accounts[0] || { email: t.email, password: t.password })]),
     { type: 'separator' },
+    { label: 'Tenant page', click: act('page') },
     { label: t.favourite ? 'Remove from favourites' : 'Add to favourites', click: act('favourite') },
     { label: 'PowerShell…', click: act('powershell') },
     { label: 'Edit…', click: act('edit') },
@@ -1724,8 +1725,29 @@ function openReportWindow(id, part) {
   wc.setWindowOpenHandler(() => ({ action: 'deny' }));
   wc.on('will-navigate', (e, legacy) => {
     const url = e && typeof e.url === 'string' ? e.url : legacy;
+    // "Fix with PowerShell…" in the report: open the job, filled in, in the main window.
+    if (String(url).startsWith(`tenanthop-report://${id}/fix?`)) {
+      e.preventDefault();
+      try {
+        const q = new URL(url).searchParams;
+        const task = q.get('task') || '';
+        const values = JSON.parse(q.get('v') || '{}');
+        if (!powershell.taskById(task) || !values || typeof values !== 'object' || Array.isArray(values)) return;
+        const clean = {};
+        for (const [k, v] of Object.entries(values).slice(0, 20)) if (/^[a-z]{1,30}$/i.test(k) && typeof v === 'string' && v.length <= 300) clean[k] = v;
+        if (win.isMinimized()) win.restore();
+        win.show();
+        win.focus();
+        send('ui:tenant-action', { id: meta.tenantId, action: 'fix', preset: { task, values: clean } });
+      } catch {
+        /* a broken link: ignore */
+      }
+      return;
+    }
     if (!String(url).startsWith(`tenanthop-report://${id}`)) e.preventDefault();
   });
+  // Fix buttons only work inside TenantHop, so they're hidden in saved copies of the report.
+  wc.on('dom-ready', () => wc.insertCSS('.fixlink{display:inline-block !important}').catch(() => {}));
   const save = () => saveReportCopy(id, w).catch(() => {});
   const savePdf = () => saveReportPdf(id, w).catch(() => {});
   wc.on('before-input-event', (e, input) => {
@@ -1830,6 +1852,7 @@ function handle(channel, fn) {
 function appState() {
   const exists = vault.exists();
   return {
+    checkWhy: WHY,
     stage: !exists ? 'setup' : vault.isUnlocked ? 'ready' : 'locked',
     needsPassword: exists ? vault.needsPassword() : false,
     osProtection: osProtection.available(),
