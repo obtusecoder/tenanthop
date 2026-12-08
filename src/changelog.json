@@ -1,5 +1,11 @@
 [
   {
+    "version": "1.9.2",
+    "changes": [
+      "Licences no longer show as expired because of an old subscription that ended (a previous term, a trial, or one moved from another supplier) when the licence has a subscription in use. The renewal date is now the one in use, as in the admin portal. Run reports again to correct older ones."
+    ]
+  },
+  {
     "version": "1.9.1",
     "changes": [
       "Licences: free licences and nonprofit grants are still listed, greyed out, but no longer count towards unused licences or their cost. A Count tick in Licence prices changes this for any licence.",
