@@ -17,9 +17,17 @@ const WHY = {
   forwarding: 'No mailbox quietly sends copies of your email to an outside address.',
   licences: 'You’re not paying for licences on accounts that are switched off.',
   score: 'Microsoft’s own measure of how well the account is protected.',
+  adminsSeparate: 'Admins use a separate account for admin work, not the one they read email with, so a phishing email can’t reach admin rights.',
+  staleUsers: 'Accounts nobody uses are switched off, so they can’t be broken into unnoticed.',
+  staleGuests: 'Outside people who no longer need access have been removed.',
+  appConsent: 'Staff can’t give outside apps access to company mail and files without an admin checking first.',
+  guestInvites: 'Only staff can invite outside people in, not other guests.',
+  dmarc: 'Email pretending to be from you is rejected or sent to junk, not just reported.',
+  unifiedAudit: 'Activity across Microsoft 365 is recorded, so a problem can be traced afterwards.',
 };
 
 const STATUS = {
+  accepted: ['Agreed exception', 'accepted'],
   ok: ['In place', 'ok'],
   warn: ['Worth improving', 'warn'],
   bad: ['Needs attention', 'bad'],
@@ -27,10 +35,11 @@ const STATUS = {
 };
 
 /** @param {{tenantName, createdAt, summary}} meta  @param {{by?: string}} opts */
-function renderClient(meta, { by = '' } = {}) {
+function renderClient(meta, { by = '', logo = '', accepted = {} } = {}) {
   const s = meta.summary || {};
-  const checks = Array.isArray(s.baseline) ? s.baseline : [];
-  const counts = { ok: 0, warn: 0, bad: 0 };
+  // A check agreed as an exception shows as that, with the reason, instead of a problem.
+  const checks = (Array.isArray(s.baseline) ? s.baseline : []).map((c) => (accepted[c.id] && c.status !== 'ok' ? { ...c, status: 'accepted', note: accepted[c.id].note } : c));
+  const counts = { ok: 0, warn: 0, bad: 0, accepted: 0 };
   for (const c of checks) if (counts[c.status] != null) counts[c.status]++;
   const history = (s.scoreHistory || []).map(([at, pct]) => ({ at, pct }));
   const lic = (s.licenceUse || []).filter((l) => l.total > 0);
@@ -46,6 +55,8 @@ function renderClient(meta, { by = '' } = {}) {
       counts.bad || counts.warn
         ? `${counts.ok} of ${checks.length} security checks are in place; ${[counts.bad && `${counts.bad} need${counts.bad === 1 ? 's' : ''} attention`, counts.warn && `${counts.warn} could be improved`].filter(Boolean).join(' and ')}.`
         : `All ${counts.ok} security checks that could be read are in place.`
+    );
+    if (counts.accepted) intro.push(`${counts.accepted} ${counts.accepted === 1 ? 'is an agreed exception' : 'are agreed exceptions'}.`
     );
   }
   if (s.users != null) intro.push(`${s.users} user${s.users === 1 ? '' : 's'}${s.mailboxes != null ? ` and ${s.mailboxes} mailbox${s.mailboxes === 1 ? '' : 'es'}` : ''}.`);
@@ -72,6 +83,9 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
 .st.warn{color:var(--warn)}.st.warn i{background:var(--warn)}
 .st.bad{color:var(--bad)}.st.bad i{background:var(--bad)}
 .st.unknown{color:var(--mute)}
+.st.accepted{color:var(--mute)}.st.accepted i{background:transparent;box-shadow:inset 0 0 0 1.5px var(--mute)}
+header{display:flex;justify-content:space-between;align-items:flex-end;gap:16px}
+header img{max-height:48px;max-width:180px;object-fit:contain}
 .why{color:var(--mute);font-size:9.5pt}
 .d{font-size:9.5pt;margin-top:2px}
 .score-chart{margin:8px 0 0}.score-chart svg{width:100%;height:auto;display:block}
@@ -83,7 +97,7 @@ ul{margin:4px 0 0;padding-left:18px}
 .chg b{font-weight:600}
 footer{margin-top:24px;padding-top:6px;border-top:1px solid var(--line);color:var(--mute);font-size:8.5pt}
 </style></head><body>
-<header><h1>${esc(meta.tenantName)}</h1><p>Microsoft 365 summary, ${esc(date(meta.createdAt))}${by ? `. Prepared by ${esc(by)}` : ''}</p></header>
+<header><div><h1>${esc(meta.tenantName)}</h1><p>Microsoft 365 summary, ${esc(date(meta.createdAt))}${by ? `. Prepared by ${esc(by)}` : ''}</p></div>${/^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(logo) ? `<img src="${logo}" alt="${esc(by)}" />` : ''}</header>
 ${intro.length ? `<p class="lead">${intro.join(' ')}</p>` : ''}
 ${
   history.length >= 2
@@ -95,7 +109,7 @@ ${
     ? `<h2>Security checks</h2><table><thead><tr><th style="width:34%">Check</th><th style="width:18%">Result</th><th>What it means</th></tr></thead><tbody>${checks
         .map((c) => {
           const [label, cls] = STATUS[c.status] || STATUS.unknown;
-          const detail = c.status === 'bad' || c.status === 'warn' ? `<div class="d">${esc(c.detail || '')}</div>` : '';
+          const detail = c.status === 'bad' || c.status === 'warn' ? `<div class="d">${esc(c.detail || '')}</div>` : c.status === 'accepted' && c.note ? `<div class="d">Agreed: ${esc(c.note)}</div>` : '';
           return `<tr><td>${esc(c.label)}</td><td><span class="st ${cls}"><i></i>${label}</span></td><td><span class="why">${esc(WHY[c.id] || '')}</span>${detail}</td></tr>`;
         })
         .join('')}</tbody></table>`

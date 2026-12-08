@@ -697,7 +697,8 @@ function psConnection(tenant, account, partner) {
   };
 }
 
-function psScript({ tenantId, accountId, taskId, values, services, graphScopes, partner }) {
+function psScript({ tenantId, accountId, taskId, values, services, graphScopes, partner, others }) {
+  if (Array.isArray(others) && others.length) return psBulkScript([{ tenantId, accountId, partner }, ...others], taskId, values);
   const tenant = vault.get(tenantId);
   const unclear = cannotIdentify(tenant, vault.list());
   if (unclear) throw Object.assign(new Error('PS_UNCLEAR'), { detail: unclear.replace('run the report again', 'try again') });
@@ -714,9 +715,27 @@ function psScript({ tenantId, accountId, taskId, values, services, graphScopes, 
   return { script, tenant, account };
 }
 
+// One window running a job for several tenants in turn (each with its own sign-in).
+function psBulkScript(list, taskId, values) {
+  const seen = new Set();
+  const targets = [];
+  for (const x of list.slice(0, 50)) {
+    if (!x || seen.has(x.tenantId)) continue;
+    seen.add(x.tenantId);
+    const tenant = vault.get(x.tenantId);
+    const unclear = cannotIdentify(tenant, vault.list());
+    if (unclear) throw Object.assign(new Error('PS_UNCLEAR'), { detail: `${tenant.name}: ${unclear.replace('run the report again', 'try again')}` });
+    const account = vault.account(x.tenantId, x.accountId || undefined);
+    if (!account || !account.email) throw Object.assign(new Error('PS_BAD_INPUT'), { detail: `${tenant.name} has no admin account saved. Add one with Edit.` });
+    targets.push({ tenant, tenantName: tenant.name, conn: psConnection(tenant, account, x.partner) });
+  }
+  const script = powershell.buildBulkScript({ targets, taskId, values });
+  return { script, tenant: targets[0].tenant, account: {}, many: targets.map((t) => t.tenant) };
+}
+
 // Opens a PowerShell window running the script. It stays open for more commands.
 function openPowerShell(opts) {
-  const { script, tenant, account } = psScript(opts);
+  const { script, tenant, account, many } = psScript(opts);
   const exe = findPowerShell();
   if (!exe) throw new Error('PS_NOT_FOUND');
   const args = ['-NoExit', '-NoLogo', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', powershell.encode(script)];
@@ -751,7 +770,7 @@ function openPowerShell(opts) {
   // In the activity log, as a moment rather than a session (TenantHop can't see when the window closes).
   try {
     const task = opts.taskId ? powershell.taskById(opts.taskId) : null;
-    vault.activityEnd(vault.activityStart(tenant.id, `${tenant.name} (PowerShell${task ? `: ${task.title}` : ''})`));
+    for (const t of many || [tenant]) vault.activityEnd(vault.activityStart(t.id, `${t.name} (PowerShell${task ? `: ${task.title}` : ''})`));
   } catch {
     /* best-effort */
   }
@@ -1272,8 +1291,14 @@ function inSignInTurn(job, fn) {
   return Promise.race([turn, cancelled]);
 }
 
-function startReport(tenantId) {
-  if (reportJobs.has(tenantId)) return reportJobs.get(tenantId).status;
+function startReport(tenantId, opts = {}) {
+  if (reportJobs.has(tenantId)) {
+    if (opts.weekly && !reportJobs.get(tenantId).weekly) {
+      reportJobs.get(tenantId).weekly = true;
+      weeklyPending++;
+    }
+    return reportJobs.get(tenantId).status;
+  }
   const tenant = vault.get(tenantId);
   const waiting = reportsRunning >= REPORT_PARALLEL || reportQueue.length > 0;
   const job = {
@@ -1282,6 +1307,10 @@ function startReport(tenantId) {
     abort: null,
     status: { tenantId, name: tenant.name, state: waiting ? 'queued' : 'signin', step: waiting ? 'Waiting for the reports before it' : 'Signing in', done: 0, total: 1, startedAt: Date.now() },
   };
+  if (opts.weekly) {
+    job.weekly = true;
+    weeklyPending++;
+  }
   reportJobs.set(tenantId, job);
   reportQueue.push(job);
   send('report:progress', { ...job.status });
@@ -1290,11 +1319,11 @@ function startReport(tenantId) {
 }
 
 // Several tenants at once (from the Reports page).
-function startReports(ids) {
+function startReports(ids, opts = {}) {
   const list = (Array.isArray(ids) ? ids : []).filter((id) => typeof id === 'string');
   return list.map((id) => {
     try {
-      return startReport(id);
+      return startReport(id, opts);
     } catch (e) {
       return { tenantId: id, state: 'failed', error: e.message };
     }
@@ -1312,6 +1341,10 @@ async function runJob(job) {
     reportProgress(job, { state: 'signin', startedAt: Date.now() });
     const meta = await runReport(job, vault.get(job.tenantId));
     reportProgress(job, { state: 'done', step: 'Ready', reportId: meta.id });
+    if (job.weekly) {
+      weeklyMade++;
+      await saveWeeklyClientPdf(meta);
+    }
     // With several at once, only the last to finish opens by itself; the rest are on the Reports page.
     if (reportsRunning === 1 && !reportQueue.length) {
       try {
@@ -1328,7 +1361,50 @@ async function runJob(job) {
     job.abort = null;
     reportJobs.delete(job.tenantId);
     reportsRunning--;
+    if (job.weekly) weeklyJobEnded();
     pumpReports();
+  }
+}
+
+// ---- weekly reports: saving the PDFs to a folder (Settings → Reports)
+let weeklyPending = 0; // weekly reports still queued or running
+let weeklyMade = 0; // weekly reports done in this batch
+
+// When the last weekly report of a batch ends (done, failed or cancelled), the overview is saved.
+function weeklyJobEnded() {
+  weeklyPending = Math.max(0, weeklyPending - 1);
+  if (weeklyPending) return;
+  if (weeklyMade) saveWeeklyOverviewPdf();
+  weeklyMade = 0;
+}
+
+function weeklyFolderToday() {
+  const dir = settings.weekly && settings.weekly.folder;
+  if (!dir) return null;
+  const d = new Date();
+  const out = path.join(dir, `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`);
+  fs.mkdirSync(out, { recursive: true });
+  return out;
+}
+
+async function saveWeeklyClientPdf(meta) {
+  try {
+    const dir = weeklyFolderToday();
+    if (!dir || !meta.summary || !Array.isArray(meta.summary.baseline)) return;
+    await htmlToPdf(renderClient(meta, clientOptions(meta)), path.join(dir, reportFileName(meta).replace(/\.html$/, ' - summary.pdf')));
+  } catch (e) {
+    send('ui:toast', { kind: 'error', text: `The weekly summary for ${meta.tenantName} couldn't be saved: ${e.message}` });
+  }
+}
+
+async function saveWeeklyOverviewPdf() {
+  try {
+    const dir = weeklyFolderToday();
+    if (!dir) return;
+    await htmlToPdf(overviewHtml(), path.join(dir, 'Customer security overview.pdf'), { landscape: true });
+    send('ui:toast', { kind: 'info', text: `Weekly reports done. The PDFs are in ${dir}.` });
+  } catch (e) {
+    send('ui:toast', { kind: 'error', text: `The weekly overview couldn't be saved: ${e.message}` });
   }
 }
 
@@ -1462,6 +1538,7 @@ function cancelReports(tenantId) {
       reportQueue.splice(i, 1);
       reportJobs.delete(job.tenantId);
       reportProgress(job, { state: 'cancelled', error: 'REPORT_CANCELLED' });
+      if (job.weekly) weeklyJobEnded();
     }
   }
 }
@@ -1551,23 +1628,58 @@ async function saveClientPdf(id, parent = win) {
     filters: [{ name: 'PDF', extensions: ['pdf'] }],
   });
   if (r.canceled || !r.filePath) return null;
-  const html = renderClient(meta);
-  const w = new BrowserWindow({ show: false, width: 900, height: 1200, webPreferences: { session: getReportSession(), sandbox: true, contextIsolation: true, nodeIntegration: false, javascript: false } });
+  await htmlToPdf(renderClient(meta, clientOptions(meta)), r.filePath);
+  return r.filePath;
+}
+
+// Your company's name and logo, for the client summary.
+function clientOptions(meta) {
+  const b = settings.brand || {};
+  let accepted = {};
+  try {
+    accepted = (vault.list().find((t) => t.id === meta.tenantId) || {}).accepted || {};
+  } catch {
+    /* locked */
+  }
+  return { by: b.name || '', logo: b.logo || '', accepted };
+}
+
+// Prints a page of our own HTML (no scripts, no network) to a PDF file.
+async function htmlToPdf(html, file, { landscape = false } = {}) {
+  const w = new BrowserWindow({ show: false, width: landscape ? 1300 : 900, height: landscape ? 900 : 1200, webPreferences: { session: getReportSession(), sandbox: true, contextIsolation: true, nodeIntegration: false, javascript: false } });
   try {
     await w.loadURL(`data:text/html;charset=utf-8;base64,${Buffer.from(html, 'utf8').toString('base64')}`);
-    const pdf = await w.webContents.printToPDF({ printBackground: true, pageSize: 'A4', margins: { marginType: 'none' }, preferCSSPageSize: true });
-    fs.writeFileSync(r.filePath, pdf);
-    return r.filePath;
+    const pdf = await w.webContents.printToPDF({ printBackground: true, landscape, pageSize: 'A4', margins: { marginType: 'none' }, preferCSSPageSize: true });
+    fs.writeFileSync(file, pdf);
+    return file;
   } finally {
     if (!w.isDestroyed()) w.destroy();
   }
 }
 
+// Each saved tenant with its newest report, the newest one from at least 3 weeks before it
+// (for progress), and the checks accepted for it.
+function overviewTenants() {
+  const all = reports.list().filter((m) => !m.unreadable);
+  return vault.list().map((t) => {
+    const mine = all.filter((m) => m.tenantId === t.id);
+    const meta = mine[0] || null;
+    const prev = meta ? mine.find((m) => m.createdAt <= meta.createdAt - 21 * 864e5 && m.summary && Array.isArray(m.summary.baseline)) || null : null;
+    return { name: t.name, meta, prev, accepted: t.accepted || {} };
+  });
+}
+
+function overviewHtml() {
+  return renderOverviewReport(overviewTenants(), {
+    jobTitle: (id) => (powershell.taskById(id) || {}).title || '',
+    prices: settings.licencePrices || {},
+    currency: settings.currency || '£',
+    by: (settings.brand && settings.brand.name) || '',
+  });
+}
+
 // The Overview page as a PDF (A4 landscape), for inside the business.
 async function saveOverviewPdf(parent = win) {
-  const newest = new Map();
-  for (const m of reports.list()) if (!m.unreadable && !newest.has(m.tenantId)) newest.set(m.tenantId, m);
-  const tenants = vault.list().map((t) => ({ name: t.name, meta: newest.get(t.id) || null }));
   const d = new Date();
   const stamp = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   const r = await dialog.showSaveDialog(parent, {
@@ -1576,16 +1688,7 @@ async function saveOverviewPdf(parent = win) {
     filters: [{ name: 'PDF', extensions: ['pdf'] }],
   });
   if (r.canceled || !r.filePath) return null;
-  const html = renderOverviewReport(tenants, { jobTitle: (id) => (powershell.taskById(id) || {}).title || '' });
-  const w = new BrowserWindow({ show: false, width: 1300, height: 900, webPreferences: { session: getReportSession(), sandbox: true, contextIsolation: true, nodeIntegration: false, javascript: false } });
-  try {
-    await w.loadURL(`data:text/html;charset=utf-8;base64,${Buffer.from(html, 'utf8').toString('base64')}`);
-    const pdf = await w.webContents.printToPDF({ printBackground: true, landscape: true, pageSize: 'A4', margins: { marginType: 'none' }, preferCSSPageSize: true });
-    fs.writeFileSync(r.filePath, pdf);
-    return r.filePath;
-  } finally {
-    if (!w.isDestroyed()) w.destroy();
-  }
+  return htmlToPdf(overviewHtml(), r.filePath, { landscape: true });
 }
 
 function openReportWindow(id, part) {
@@ -1737,6 +1840,9 @@ function appState() {
     checkUpdates: settings.checkUpdates,
     reportKeep: settings.reportKeep || 0,
     weekly: weeklySetting(settings.weekly),
+    licencePrices: cleanPrices(settings.licencePrices),
+    currency: CURRENCIES.includes(settings.currency) ? settings.currency : '£',
+    brand: { name: (settings.brand && settings.brand.name) || '', logo: (settings.brand && settings.brand.logo) || '' },
     passwordDays: PASSWORD_DAYS_CHOICES.includes(Number(settings.passwordDays)) ? Number(settings.passwordDays) : 90,
     update: latestUpdate,
     lastUpdateCheck,
@@ -1746,11 +1852,29 @@ function appState() {
   };
 }
 
-// Weekly reports: day 0-6 (Sunday-Saturday) or -1 for off; mode 'remind' or 'auto'.
+// Weekly reports: day 0-6 (Sunday-Saturday) or -1 for off; mode 'remind' or 'auto';
+// folder: where the PDFs are saved after a weekly run ('' for nowhere).
 function weeklySetting(w) {
   const day = Number(w && w.day);
-  return { day: Number.isInteger(day) && day >= 0 && day <= 6 ? day : -1, mode: w && w.mode === 'auto' ? 'auto' : 'remind' };
+  return {
+    day: Number.isInteger(day) && day >= 0 && day <= 6 ? day : -1,
+    mode: w && w.mode === 'auto' ? 'auto' : 'remind',
+    folder: w && typeof w.folder === 'string' && path.isAbsolute(w.folder) ? w.folder : '',
+  };
 }
+
+// Monthly price of each licence, by name, for the money wasted on unused licences.
+function cleanPrices(p) {
+  const out = {};
+  if (!p || typeof p !== 'object') return out;
+  for (const [k, v] of Object.entries(p).slice(0, 300)) {
+    const n = Math.round(Number(v) * 100) / 100;
+    if (k && k.length <= 120 && Number.isFinite(n) && n > 0 && n < 100000) out[k] = n;
+  }
+  return out;
+}
+
+const CURRENCIES = ['£', '€', '$'];
 
 function today() {
   return new Date().toISOString().slice(0, 10);
@@ -1833,10 +1957,62 @@ function registerIpc() {
     return settings.passwordDays;
   });
   handle('settings:weekly', (w) => {
-    settings.weekly = weeklySetting(w);
+    settings.weekly = weeklySetting({ ...weeklySetting(settings.weekly), ...(w || {}), folder: weeklySetting(settings.weekly).folder });
     saveSettings();
     return settings.weekly;
   });
+  handle('settings:weeklyFolder', async (clear) => {
+    let folder = '';
+    if (!clear) {
+      const r = await dialog.showOpenDialog(win, { title: 'Where should weekly PDFs be saved?', properties: ['openDirectory', 'createDirectory'], defaultPath: app.getPath('documents') });
+      if (r.canceled || !r.filePaths[0]) return weeklySetting(settings.weekly);
+      folder = r.filePaths[0];
+    }
+    settings.weekly = { ...weeklySetting(settings.weekly), folder };
+    saveSettings();
+    return settings.weekly;
+  });
+  handle('settings:licencePrice', ({ name, price } = {}) => {
+    const p = { ...cleanPrices(settings.licencePrices) };
+    const n = Number(price);
+    if (typeof name !== 'string' || !name) throw new Error('BAD_INPUT');
+    if (!price && price !== 0) delete p[name];
+    else if (Number.isFinite(n) && n >= 0) {
+      if (n === 0) delete p[name];
+      else p[name] = n;
+    } else throw new Error('BAD_INPUT');
+    settings.licencePrices = cleanPrices(p);
+    saveSettings();
+    return settings.licencePrices;
+  });
+  handle('settings:currency', (c) => {
+    settings.currency = CURRENCIES.includes(c) ? c : '£';
+    saveSettings();
+    return settings.currency;
+  });
+  handle('settings:brandName', (name) => {
+    settings.brand = { ...(settings.brand || {}), name: String(name || '').trim().slice(0, 80) };
+    saveSettings();
+    return settings.brand;
+  });
+  handle('settings:brandLogo', async (clear) => {
+    let logo = '';
+    if (!clear) {
+      const r = await dialog.showOpenDialog(win, { title: 'Choose your logo', properties: ['openFile'], filters: [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg'] }] });
+      if (r.canceled || !r.filePaths[0]) return settings.brand || {};
+      const file = r.filePaths[0];
+      const buf = fs.readFileSync(file);
+      if (buf.length > 300 * 1024) throw Object.assign(new Error('BAD_INPUT'), { detail: 'That image is over 300 KB. Use a smaller one (a few hundred pixels wide is plenty).' });
+      const png = buf.slice(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+      const jpg = buf[0] === 0xff && buf[1] === 0xd8;
+      if (!png && !jpg) throw Object.assign(new Error('BAD_INPUT'), { detail: 'Use a PNG or JPEG image.' });
+      logo = `data:image/${png ? 'png' : 'jpeg'};base64,${buf.toString('base64')}`;
+    }
+    settings.brand = { ...(settings.brand || {}), logo };
+    saveSettings();
+    return settings.brand;
+  });
+  handle('tenants:accept', ({ tenantId, checkId, note } = {}) => vault.setAccepted(tenantId, checkId, note == null ? null : String(note)));
   handle('reports:run', (tenantId) => startReport(tenantId));
   handle('mail:check', (arg) => runMailCheck(arg || {}));
   handle('mail:tenantDomains', (tenantId) => {
@@ -1846,7 +2022,7 @@ function registerIpc() {
   handle('clip:text', (text) => {
     clipboard.writeText(String(text || '').slice(0, 50000));
   });
-  handle('reports:runMany', (ids) => startReports(ids));
+  handle('reports:runMany', (arg) => (Array.isArray(arg) ? startReports(arg) : startReports(arg && arg.ids, { weekly: !!(arg && arg.weekly) })));
   handle('reports:pdf', (id) => saveReportPdf(id));
   handle('reports:clientPdf', (id) => saveClientPdf(id));
   handle('reports:overviewPdf', () => saveOverviewPdf());

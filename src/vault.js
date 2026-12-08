@@ -47,6 +47,17 @@ function cleanTags(v) {
   return out;
 }
 
+// Security checks accepted for a tenant (a known exception, with why): { checkId: { note, at } }
+function cleanAccepted(v) {
+  const out = {};
+  if (!v || typeof v !== 'object') return out;
+  for (const [k, x] of Object.entries(v).slice(0, 50)) {
+    if (!/^[a-zA-Z]{1,30}$/.test(k) || !x || typeof x !== 'object') continue;
+    out[k] = { note: cleanText(x.note, 300), at: Number.isFinite(Number(x.at)) ? Number(x.at) : Date.now() };
+  }
+  return out;
+}
+
 function cleanDomainName(v) {
   let d = String(v ?? '').trim().toLowerCase();
   if (d.includes('@')) d = d.split('@').pop();
@@ -290,6 +301,7 @@ class Vault {
       favourite: input.favourite !== undefined ? yes(input.favourite) : !!existing.favourite,
       allowPasskeys: main ? main.allowPasskeys : input.allowPasskeys !== undefined ? yes(input.allowPasskeys) : !!existing.allowPasskeys,
       pinNotes: input.pinNotes !== undefined ? yes(input.pinNotes) : !!existing.pinNotes,
+      accepted: cleanAccepted(input.accepted !== undefined ? input.accepted : existing.accepted),
     };
   }
 
@@ -392,6 +404,19 @@ class Vault {
   update(id, input) {
     const t = this.find(id);
     Object.assign(t, this.sanitise(input, t), { updatedAt: Date.now() });
+    this.save();
+    return publicView(t);
+  }
+
+  // Accepts a security check for a tenant (note given) or takes the acceptance back (note null).
+  setAccepted(id, checkId, note) {
+    const t = this.find(id);
+    if (!/^[a-zA-Z]{1,30}$/.test(String(checkId))) throw new Error('BAD_INPUT');
+    const accepted = { ...(t.accepted || {}) };
+    if (note == null) delete accepted[checkId];
+    else accepted[checkId] = { note: cleanText(note, 300), at: Date.now() };
+    t.accepted = cleanAccepted(accepted);
+    t.updatedAt = Date.now();
     this.save();
     return publicView(t);
   }

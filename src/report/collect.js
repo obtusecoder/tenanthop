@@ -393,6 +393,17 @@ async function collect({ graph, exchange, dns = null }, { onProgress = () => {},
       data.security.caPolicies = null;
       note('ca', friendlyError(e), errorKind(e, 'ca'));
     }
+    // Who can approve apps and invite guests (Policy.Read.All, already asked for).
+    try {
+      const ap = await graph.get('policies/authorizationPolicy');
+      const pol = Array.isArray(ap.value) ? ap.value[0] || {} : ap;
+      const grants = (pol.defaultUserRolePermissions && pol.defaultUserRolePermissions.permissionGrantPoliciesAssigned) || [];
+      data.security.appConsent = grants.some((g) => /user-default-legacy/i.test(g)) ? 'all' : grants.some((g) => /ManagePermissionGrantsForSelf/i.test(g)) ? 'low' : 'none';
+      data.security.guestInvites = pol.allowInvitesFrom || null;
+    } catch {
+      data.security.appConsent = null;
+      data.security.guestInvites = null;
+    }
   });
 
   step('secureScore', 'Secure Score', async () => {
@@ -582,7 +593,15 @@ async function collect({ graph, exchange, dns = null }, { onProgress = () => {},
     step('mailSettings', 'Exchange settings', async () => {
       const [org] = await exchange.run('Get-OrganizationConfig', {}, 'AuditDisabled,OAuth2ClientProfileEnabled,IsDehydrated');
       const [transport] = await exchange.run('Get-TransportConfig', {}, 'SmtpClientAuthenticationDisabled');
+      let unifiedAudit = null;
+      try {
+        const [a] = await exchange.run('Get-AdminAuditLogConfig', {}, 'UnifiedAuditLogIngestionEnabled');
+        if (a && a.UnifiedAuditLogIngestionEnabled != null) unifiedAudit = !!a.UnifiedAuditLogIngestionEnabled;
+      } catch {
+        /* not every admin role can read it */
+      }
       data.mailSettings = {
+        unifiedAudit,
         auditOn: org ? !org.AuditDisabled : null,
         modernAuth: org && org.OAuth2ClientProfileEnabled != null ? !!org.OAuth2ClientProfileEnabled : null,
         smtpAuthOff: transport && transport.SmtpClientAuthenticationDisabled != null ? !!transport.SmtpClientAuthenticationDisabled : null,

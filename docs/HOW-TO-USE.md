@@ -84,8 +84,8 @@ Some Microsoft 365 settings can only be changed with PowerShell. **PowerShell…
 |---|---|
 | Calendars | Show who can see a calendar; give someone access; remove someone's access; meeting rooms: show meeting subjects, and bookings from outside the organisation; what everyone sees in each other's calendars |
 | Mailboxes | Show who has access; Full Access without adding it to Outlook; shared mailbox: keep sent items in it; auto-expanding archive; SMTP AUTH for one mailbox |
-| Organisation | Show the mail settings; organisation customisation; SMTP AUTH for everyone; Focused Inbox for everyone; Reject Direct Send; the audit log; mailbox auditing |
-| Users | Reset a password; hacked account; leaver; new starter; password never expires for a user; show users whose password never expires |
+| Organisation | Show the mail settings; organisation customisation; SMTP AUTH for everyone; Focused Inbox for everyone; Reject Direct Send; the audit log; mailbox auditing; security defaults; block old sign-in methods with Conditional Access (report only first); stop users approving apps; who can invite guests; SharePoint and OneDrive sharing |
+| Users | Reset a password; hacked account; leaver; new starter; show users who haven't signed in; remove guests who haven't signed in; password never expires for a user; show users whose password never expires |
 | Mail | Message trace (did an email arrive?); show inbox rules and forwarding; litigation hold; export a group's members to a spreadsheet |
 
 Pick a job, fill in its boxes and click **Open PowerShell**. A PowerShell window opens and:
@@ -102,6 +102,8 @@ Pick a job, fill in its boxes and click **Open PowerShell**. A PowerShell window
 - **New starter** creates the account with a temporary password, offers the licences the tenant has spare, adds them to groups and gives them shared mailboxes. Distribution lists and shared mailboxes wait until the new mailbox exists. A summary with their sign-in name and temporary password is copied, to send on.
 - **Message trace** shows the last few days of mail from and/or to an address, and whether each message was delivered, junked, quarantined or failed.
 - **Export a group's members** saves a spreadsheet (CSV) in your Downloads folder.
+
+**Running a job for several tenants.** Jobs that need nothing typed in (most Organisation jobs, the unused accounts and guests jobs, calendar sharing for everyone) have **Also run it for other tenants** under their boxes. Tick tenants, or click a tag to tick all its tenants, and click **Open PowerShell for N tenants**. One window goes through them in turn: for each it asks whether to go ahead (so you can skip one), signs in with that tenant's main admin account (sign in and do MFA as usual), does the job, asking before any change, and signs out. At the end it lists what it went through and copies the list for the ticket.
 
 **Type commands yourself** opens a window connected to the services you tick: Exchange Online, Microsoft Graph, Teams, Security & Compliance and SharePoint Online. For Graph, list the permissions you need (read ones to look, e.g. *User.Read.All*; write ones to change, e.g. *User.ReadWrite.All*).
 
@@ -238,15 +240,29 @@ All but the password badge come from the tenant's newest report, so run a report
 
 ## 7. Overview
 
-The **Overview** page puts every tenant side by side, from its newest report (made with 1.8.0 or later):
+The **Overview** page puts every tenant side by side, from its newest report (made with 1.8.0 or later; run reports again with 1.9.0 for the newer checks, mailbox sizes and renewals).
 
-- **Security baseline:** the same ten checks for each tenant: MFA required, admins have MFA, 2 to 4 Global Administrators, old sign-in methods blocked, SMTP AUTH off, mailbox auditing on, SPF/DKIM/DMARC, no mail forwarded outside, no licences on blocked users and Secure Score 60% or more. Green is fine, amber could be better, red needs fixing, and a hollow circle means the report couldn't tell (no permission, or the tenant doesn't have that part). Click a result for the details. A ringed result can be dealt with from TenantHop: **Fix with PowerShell…** opens the PowerShell job with the boxes filled in. Tick **Only tenants with something to look at** to hide the rest.
-- **Licences:** paid licences that aren't assigned to anyone, and licences on blocked users, across every tenant. These are the ones costing money for nothing.
-- **What changed:** each tenant's changes since its report before (new users, blocked users, new admins, forwarding and so on).
+**Look at these today** appears at the top when a newest report found a change that is often a sign of a broken-into account: a new Global, Exchange, Security, User or Privileged Role Administrator, or a mailbox that started forwarding mail outside the organisation. The tenant also gets a red badge in the tenant list. Check the change was meant.
+
+The rest is in tabs:
+
+| Tab | What it shows |
+|---|---|
+| **Security** | 17 checks for each tenant, grouped: *Sign-in* (MFA required, admins have MFA, old sign-in methods blocked), *Accounts* (2 to 4 Global Administrators, admin accounts not used for email, unused accounts, unused guests, who can approve apps, who can invite guests), *Mail* (SMTP AUTH off, SPF/DKIM/DMARC, DMARC enforced, no forwarding outside), *Logging* (mailbox auditing, the audit log) and *Other* (licences on blocked users, Secure Score 60% or more). Above the table: how many tenants have something to fix, how many problems can be fixed from TenantHop, and how many were fixed since reports 3 or more weeks before. |
+| **Licences** | Paid licences nobody is assigned to, and licences on blocked users, for every tenant. Click **Add licence prices…** to type what each costs you a month, and it adds up the money spent on them each month and year. |
+| **Changes** | Each tenant's changes since its report before. |
+| **Renewals** | Paid licences and trials that renew or end in the next 4 months, and licences that have expired or not been renewed, across every tenant, soonest first. |
+| **Mailboxes** | Mailboxes 80% full or more, across every tenant. |
+
+In the **Security** tab, green is fine, amber could be better, red needs fixing, a hollow circle means the report couldn't tell (no permission, or the tenant doesn't have that part) and a circle with a line is an accepted exception. Tick **Only tenants with something to look at** to hide the rest. Click any result for the details:
+
+- **Fix with PowerShell…** (on ringed results) opens the PowerShell job that fixes it, with the boxes filled in.
+- **Fix for all N…** appears when other tenants have the same problem and the job can run for several tenants. One PowerShell window goes through them in turn (see *Running a job for several tenants*).
+- **Accept this…** marks a known exception, with the reason (a scanner that needs SMTP AUTH, say). It then shows as accepted instead of a problem, here and in both PDFs, until you click **Take back acceptance**.
 
 Tenants without a report that has these checks are listed underneath, with a button to run them.
 
-**Save as PDF…** at the top saves the whole page as an A4 landscape PDF to share inside the business (with your boss, say): how many customers have something to fix, the most common problems, the table of every customer, then a list per customer of what needs changing (with the TenantHop job that does it, where there is one), unused licences, and which customers have no report or one older than 30 days.
+**Save as PDF…** at the top saves an A4 landscape PDF to share inside the business (with your boss, say): the headline numbers (including what unused licences cost, if you added prices), anything to look at today, the most common problems, every customer's results, what was fixed or is new since earlier reports, a list per customer of what needs changing (with the TenantHop job that does it), licences, renewals in the next 60 days, nearly full mailboxes, accepted exceptions, and which customers have no report or one older than 30 days.
 
 ### Weekly reports
 
@@ -257,13 +273,17 @@ Tenants without a report that has these checks are listed underneath, with a but
 
 Each report compares itself with the one before, so the Overview's **What changed** becomes a weekly summary.
 
+**Save PDFs after weekly reports…** picks a folder. After each weekly run, a dated folder there gets the customer security overview and every customer's summary PDF, ready to send.
+
 ### Secure Score over time
 
 The report's Secure Score section has a chart of the last 90 days (Microsoft keeps the daily history). The details panel shows a small version, built from the tenant's reports.
 
 ### A summary for the client
 
-**Summary PDF…** (on the Reports page and in the details panel) saves a short A4 PDF in plain words: the Secure Score and its chart, each security check with what it means, licences that could be saved and what changed. It leaves out admin detail, so it can go straight to the client. It needs a report made with 1.8.0 or later.
+**Summary PDF…** (on the Reports page and in the details panel) saves a short A4 PDF in plain words: the Secure Score and its chart, each security check with what it means, licences that could be saved and what changed. It leaves out admin detail, so it can go straight to the client. It needs a report made with 1.8.0 or later. Accepted exceptions show as *Agreed exception*, with the reason.
+
+**Settings → Your company** adds your company name ("Prepared by…") and logo (PNG or JPEG, up to 300 KB) to the customer summary, and your name to the overview PDF.
 
 ## 8. Reports
 

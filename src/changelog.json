@@ -1,5 +1,22 @@
 [
   {
+    "version": "1.9.0",
+    "changes": [
+      "Overview in tabs: Security, Licences, Changes, Renewals and Mailboxes, with counts on each tab.",
+      "Look at these today: a new Global (or other powerful) admin, or a mailbox that started forwarding mail outside, shows at the top of the Overview and as a red badge on the tenant.",
+      "Seven more security checks: admin accounts used for email, unused accounts, unused guests, users approving apps, guests inviting guests, DMARC enforced and the audit log. Columns are grouped (Sign-in, Accounts, Mail, Logging). Run reports again to fill them in.",
+      "Accept a check for a tenant as a known exception, with the reason. It shows as accepted instead of a problem, on the Overview and in both PDFs.",
+      "Fix for all: when several tenants have the same problem, one PowerShell window can go through them in turn. Any job that needs nothing typed in can run for several tenants (Also run it for other tenants).",
+      "New PowerShell jobs: security defaults, block old sign-in methods with Conditional Access (report only first), stop users approving apps, who can invite guests, SharePoint and OneDrive sharing, users who haven't signed in, and remove unused guests.",
+      "Licence prices: type what each licence costs a month and see what unused licences cost, on the Overview and in the overview PDF.",
+      "Renewals and trials across every tenant, and mailboxes 80% full or more.",
+      "Overview PDF: what's been fixed (and what's new) since reports 3 or more weeks before, today's urgent changes, renewals, full mailboxes and accepted exceptions.",
+      "Your company name and logo on the customer summary PDF (Settings, Your company).",
+      "Weekly reports can save the overview and every customer summary PDF to a folder after each run.",
+      "The report itself now has a Security baseline section with the same checks."
+    ]
+  },
+  {
     "version": "1.8.1",
     "changes": [
       "Overview page: Save as PDF. A customer security overview to share inside the business: how many customers have something to fix, the most common problems, every customer's results, what needs changing for each one (with the TenantHop job that does it), unused licences, and customers with no report or an old one."

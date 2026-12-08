@@ -1,5 +1,5 @@
 'use strict';
-const { baseline, licenceUse, weeklyScores } = require('./baseline');
+const { baseline, licenceUse, weeklyScores, mailboxUse, renewals } = require('./baseline');
 // Turns collected tenant data into one self-contained HTML page: no web fonts,
 // no outside files, so a saved copy opens the same anywhere, offline.
 
@@ -196,6 +196,7 @@ function overview(d, meta) {
       ])}</section>
     </div>
     ${secureScore(d)}
+    ${baselineSection(d)}
     ${lic.length ? `<section><h2>Paid licences</h2>${licenceTable(lic, 'ov-lic', false, d.generatedAt)}</section>` : ''}
     ${
       d.security.caPolicies && d.security.caPolicies.length
@@ -387,6 +388,20 @@ function secureScore(d) {
           )}<p class="lead small">Effect on users and the steps are Microsoft's own descriptions. Secure Score in the Microsoft Defender portal has the full details.</p>`
         : ''
     }</section>`;
+}
+
+// The same checks as the Overview page in TenantHop, so the report shows them too.
+function baselineSection(d) {
+  const list = baseline(d);
+  const WORD = { ok: ['Fine', 'good'], warn: ['Could be better', 'warn'], bad: ['Needs fixing', 'bad'], unknown: ['Not known', ''] };
+  const order = { bad: 0, warn: 1, unknown: 2, ok: 3 };
+  const sorted = [...list].sort((a, b) => order[a.status] - order[b.status]);
+  return `<section><h2>Security baseline</h2><p class="lead small">The same checks TenantHop compares across tenants on its Overview page.</p>${table(
+    'base',
+    [{ label: 'Check' }, { label: 'Result' }, { label: 'Details', wide: true }],
+    sorted.map((b) => [text(b.label), cell(tag(WORD[b.status][0], WORD[b.status][1]), order[b.status]), text(b.detail || '')]),
+    { filter: false }
+  )}</section>`;
 }
 
 // Secure Score over the last 90 days, as a small line chart (inline SVG, no scripts).
@@ -848,6 +863,8 @@ function summary(d) {
     baseline: baseline(d),
     licenceUse: licenceUse(d),
     scoreHistory: d.secureScore ? weeklyScores(d.secureScore.history) : [],
+    mailboxFull: mailboxUse(d),
+    renewals: renewals(d),
     users: d.users.filter((u) => !u.guest).length,
     mailboxes: d.notes.exchange || d.notes.mailboxes ? null : d.mailboxes.length,
     issues: d.checks.filter((c) => c.level !== 'info').length,
@@ -858,7 +875,7 @@ function summary(d) {
 
 // Adds what changed since the last report to a summary (kept with the report).
 function withChanges(sum, changes) {
-  return changes ? { ...sum, changes: changes.count, changesSince: changes.since, changeGroups: changes.groups.map((g) => ({ title: g.title, n: g.items.length, items: g.items.slice(0, 5) })) } : sum;
+  return changes ? { ...sum, changes: changes.count, changesSince: changes.since, changeGroups: changes.groups.map((g) => ({ title: g.title, n: g.items.length, items: g.items.slice(0, 5) })), urgent: (changes.urgent || []).slice(0, 20) } : sum;
 }
 
 module.exports = { render, summary, healthSummary, withChanges, esc, missingParts, scoreChart, date };

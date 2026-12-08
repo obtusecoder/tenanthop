@@ -254,6 +254,105 @@ Get-AdminAuditLogConfig | Format-List UnifiedAuditLogIngestionEnabled`,
     run: () => `Set-OrganizationConfig -AuditDisabled $false
 Get-OrganizationConfig | Format-List AuditDisabled`,
   },
+  {
+    id: 'org-secdefaults',
+    group: 'Organisation',
+    service: 'graph',
+    scopes: ['Policy.ReadWrite.SecurityDefaults', 'Policy.Read.All'],
+    change: true,
+    title: 'Security defaults (MFA for everyone)',
+    help: "Microsoft's free baseline: everyone registers MFA, admins always use it, and old sign-in methods are blocked. Turn it on for tenants without Conditional Access policies. It can't be on at the same time as Conditional Access.",
+    inputs: [onoff('Security defaults')],
+    run: () => `$ca = @(Get-MgIdentityConditionalAccessPolicy -All | Where-Object { $_.State -eq 'enabled' })
+if ($State -eq 'on' -and $ca.Count) { Write-Host ("This tenant has " + $ca.Count + " Conditional Access polic(ies) on, so security defaults can't be turned on. MFA is already up to those policies.") -ForegroundColor Yellow; return }
+Update-MgPolicyIdentitySecurityDefaultEnforcementPolicy -IsEnabled:($State -eq 'on')
+Get-MgPolicyIdentitySecurityDefaultEnforcementPolicy | Format-List DisplayName, IsEnabled`,
+  },
+  {
+    id: 'org-calegacy',
+    group: 'Organisation',
+    service: 'graph',
+    scopes: ['Policy.ReadWrite.ConditionalAccess', 'Policy.Read.All', 'Application.Read.All', 'User.Read.All'],
+    change: true,
+    title: 'Block old sign-in methods (Conditional Access)',
+    help: 'Creates a Conditional Access policy that blocks old apps that only send a password (IMAP, POP, old Outlook, SMTP AUTH and similar). Start with report only: it logs what it would block without blocking it, so you can check sign-in logs first. Needs Entra ID P1 (Business Premium has it).',
+    inputs: [
+      { name: 'state', kind: 'choice', label: 'Create it', options: [['report', 'Report only (logs, blocks nothing)'], ['on', 'On (blocks)']] },
+      check('exclude', "Leave out the account you're signing in with, so you can't lock yourself out"),
+    ],
+    run: () => `$name = 'Block legacy authentication (TenantHop)'
+if (Get-MgIdentityConditionalAccessPolicy -All | Where-Object { $_.DisplayName -eq $name }) { Write-Host "There is already a policy called $name. Change it in Entra, Protection, Conditional Access." -ForegroundColor Yellow; return }
+$users = @{ IncludeUsers = @('All') }
+if ($Exclude -eq 'yes') { $me = Get-MgUser -UserId (Get-MgContext).Account; $users.ExcludeUsers = @($me.Id); Write-Host ("  Leaving out " + $me.UserPrincipalName) }
+New-MgIdentityConditionalAccessPolicy -BodyParameter @{
+  DisplayName = $name
+  State = $(if ($State -eq 'on') { 'enabled' } else { 'enabledForReportingButNotEnforced' })
+  Conditions = @{ Users = $users; Applications = @{ IncludeApplications = @('All') }; ClientAppTypes = @('exchangeActiveSync', 'other') }
+  GrantControls = @{ Operator = 'OR'; BuiltInControls = @('block') }
+} | Format-List DisplayName, State`,
+  },
+  {
+    id: 'org-appconsent',
+    group: 'Organisation',
+    service: 'graph',
+    scopes: ['Policy.ReadWrite.Authorization'],
+    change: true,
+    title: 'Stop users approving apps',
+    help: 'Stops users giving outside apps access to their mail and files (a common way in after a phishing email). Admins approve apps instead, or allow low-risk apps from verified publishers only.',
+    inputs: [{ name: 'state', kind: 'choice', label: 'Users can approve', options: [['none', 'No apps (an admin approves)'], ['low', 'Only low-risk apps from verified publishers'], ['all', 'Any app (Microsoft\'s old default, not recommended)']] }],
+    run: () => `$p = switch ($State) { 'none' { @() } 'low' { @('ManagePermissionGrantsForSelf.microsoft-user-default-low') } default { @('ManagePermissionGrantsForSelf.microsoft-user-default-legacy') } }
+Update-MgPolicyAuthorizationPolicy -BodyParameter @{ DefaultUserRolePermissions = @{ PermissionGrantPoliciesAssigned = $p } }
+(Get-MgPolicyAuthorizationPolicy).DefaultUserRolePermissions | Format-List PermissionGrantPoliciesAssigned`,
+  },
+  {
+    id: 'org-guestinvites',
+    group: 'Organisation',
+    service: 'graph',
+    scopes: ['Policy.ReadWrite.Authorization'],
+    change: true,
+    title: 'Who can invite guests',
+    help: 'Who can add people from outside the organisation as guests (to Teams, SharePoint and so on).',
+    inputs: [
+      {
+        name: 'state',
+        kind: 'choice',
+        label: 'Can invite guests',
+        options: [
+          ['adminsAndGuestInviters', 'Admins and the Guest Inviter role only'],
+          ['adminsGuestInvitersAndAllMembers', 'Admins and all members'],
+          ['everyone', 'Everyone, guests too'],
+          ['none', 'Nobody'],
+        ],
+      },
+    ],
+    run: () => `Update-MgPolicyAuthorizationPolicy -BodyParameter @{ AllowInvitesFrom = $State }
+Get-MgPolicyAuthorizationPolicy | Format-List AllowInvitesFrom`,
+  },
+  {
+    id: 'org-spsharing',
+    group: 'Organisation',
+    service: 'sharepoint',
+    change: true,
+    title: 'SharePoint and OneDrive sharing',
+    help: "Who files can be shared with outside the organisation. “Anyone” links work without signing in, so anyone with the link can open the file.",
+    inputs: [
+      {
+        name: 'state',
+        kind: 'choice',
+        label: 'Sharing',
+        options: [
+          ['ExternalUserSharingOnly', 'New and existing guests (sign in needed)'],
+          ['ExistingExternalUserSharingOnly', 'Existing guests only'],
+          ['Disabled', 'Only people in the organisation'],
+          ['ExternalUserAndGuestSharing', 'Anyone, with links that need no sign-in'],
+        ],
+      },
+    ],
+    run: () => `Write-Host 'Now:'
+Get-SPOTenant | Format-List SharingCapability, OneDriveSharingCapability | Out-Host
+Set-SPOTenant -SharingCapability $State
+Get-SPOTenant | Format-List SharingCapability, OneDriveSharingCapability`,
+  },
 
   // ---- users (Microsoft Graph)
   {
@@ -267,6 +366,44 @@ Get-OrganizationConfig | Format-List AuditDisabled`,
     inputs: [mailbox('User', 'Their sign-in name, e.g. scanner@contoso.com'), onoff('Never expires')],
     run: () => `Update-MgUser -UserId $Mailbox -PasswordPolicies $(if ($State -eq 'on') { 'DisablePasswordExpiration' } else { 'None' })
 Get-MgUser -UserId $Mailbox -Property UserPrincipalName, PasswordPolicies | Format-List UserPrincipalName, PasswordPolicies`,
+  },
+  {
+    id: 'user-stale',
+    group: 'Users',
+    service: 'graph',
+    scopes: ['User.Read.All', 'AuditLog.Read.All'],
+    title: "Show users who haven't signed in",
+    help: 'Enabled accounts that have not signed in for a while, with their licences: leavers nobody closed down, and licences that could be freed. Needs Entra ID P1 for sign-in times.',
+    inputs: [{ name: 'days', kind: 'choice', label: 'Not signed in for', options: [['90', '90 days'], ['60', '60 days'], ['180', '180 days'], ['365', 'A year']] }],
+    run: () => `$since = (Get-Date).AddDays(-[int]$Days)
+# Filtered here: Graph can't combine sign-in activity with most filters.
+Get-MgUser -All -Property DisplayName, UserPrincipalName, SignInActivity, AssignedLicenses, CreatedDateTime, AccountEnabled, UserType |
+  Where-Object { $_.AccountEnabled -and $_.UserType -eq 'Member' -and $_.CreatedDateTime -lt $since -and (-not $_.SignInActivity.LastSignInDateTime -or $_.SignInActivity.LastSignInDateTime -lt $since) } |
+  Sort-Object { $_.SignInActivity.LastSignInDateTime } |
+  Format-Table DisplayName, UserPrincipalName, @{ n = 'Last sign-in'; e = { if ($_.SignInActivity.LastSignInDateTime) { $_.SignInActivity.LastSignInDateTime } else { 'Never' } } }, @{ n = 'Licences'; e = { $_.AssignedLicenses.Count } } -AutoSize`,
+  },
+  {
+    id: 'user-staleguests',
+    group: 'Users',
+    service: 'graph',
+    scopes: ['User.ReadWrite.All', 'AuditLog.Read.All'],
+    steps: true,
+    change: true,
+    title: "Remove guests who haven't signed in",
+    help: 'Lists guests who have not signed in for a while, then asks before removing each one. Removed guests can be restored for 30 days (Entra, Deleted users). Needs Entra ID P1 for sign-in times.',
+    inputs: [{ name: 'days', kind: 'choice', label: 'Not signed in for', options: [['90', '90 days'], ['180', '180 days'], ['365', 'A year']] }],
+    run: () => `$since = (Get-Date).AddDays(-[int]$Days)
+$global:THStale = @(Get-MgUser -All -Property Id, DisplayName, Mail, UserPrincipalName, SignInActivity, CreatedDateTime, UserType |
+  Where-Object { $_.UserType -eq 'Guest' -and $_.CreatedDateTime -lt $since -and (-not $_.SignInActivity.LastSignInDateTime -or $_.SignInActivity.LastSignInDateTime -lt $since) })
+Write-Host ("  " + $global:THStale.Count + " guest(s) not signed in for " + $Days + " days.")
+$global:THStale | Format-Table DisplayName, Mail, @{ n = 'Last sign-in'; e = { if ($_.SignInActivity.LastSignInDateTime) { $_.SignInActivity.LastSignInDateTime } else { 'Never' } } } -AutoSize | Out-Host
+if ($global:THStale.Count -and (Read-Host 'Remove them, asking about each one? (Y/N)') -match '^[Yy]') {
+  foreach ($g in $global:THStale) {
+    $global:THGuest = $g
+    Invoke-THStep ("Remove " + $g.DisplayName + " (" + $g.Mail + ")") { Remove-MgUser -UserId $global:THGuest.Id } -Change
+  }
+}
+Show-THSummary ("Stale guests, " + $TenantName + ", " + (Get-Date -Format 'd MMM yyyy'))`,
   },
   {
     id: 'user-pwexpiry-list',
@@ -769,44 +906,7 @@ ${indent(connectLines(s, conn, scopes), 4)}
   } catch { Write-Host "${svc.name}: $($_.Exception.Message)" -ForegroundColor Red }
 }`);
   }
-  if (task) {
-    // The inputs become variables, so a value is always data, never code.
-    for (const [k, val] of Object.entries(v)) L.push(`$${varName(k)} = ${q(val)}`);
-    L.push(`$TenantName = ${q(tenantName)}`);
-    if (task.steps) {
-      L.push(STEP_HELPER);
-      // Licence names, the same as in reports.
-      if (task.id === 'user-starter') L.push(`$global:THSkuNames = @{\n${Object.entries(NAMES).map(([k, n]) => `  ${q(k)} = ${q(n)}`).join('\n')}\n}`);
-      else L.push('$global:THSkuNames = @{}');
-    }
-    const body = task.run(v);
-    L.push(`$THTask = {
-$ErrorActionPreference = 'Stop'
-${body}
-}`);
-    const needs = task.needs || list;
-    const missing = needs.map((x) => `-not $THConnected[${q(x)}]`).join(' -or ');
-    L.push(`Write-Host ''
-if (${missing}) { Write-Host ${q(`Not connected to ${needs.map((x) => SERVICES[x].name).join(' and ')}, so "${task.title}" didn't run. Close this window and try again.`)} -ForegroundColor Red }
-else {
-  Write-Host ${q(task.title)} -ForegroundColor Cyan
-${task.inputs
-  .filter((i) => i.kind !== 'check' && i.kind !== 'textarea' && v[i.name])
-  .map((i) => `  Write-Host (${q(`  ${i.label}: `)} + $${varName(i.name)})`)
-  .join('\n')}
-${
-  task.steps
-    ? `  try { & $THTask } catch { Write-Host "It stopped: $($_.Exception.Message)" -ForegroundColor Red }`
-    : task.change
-    ? `  Write-Host 'It will run:' -ForegroundColor DarkGray
-  Write-Host $THTask.ToString().Trim() -ForegroundColor DarkGray
-  if ((Read-Host 'Make this change? (Y/N)') -match '^[Yy]') {
-    try { & $THTask; Write-Host 'Done.' -ForegroundColor Green } catch { Write-Host "It didn't work: $($_.Exception.Message)" -ForegroundColor Red }
-  } else { Write-Host 'Nothing was changed.' -ForegroundColor Yellow }`
-    : `  try { & $THTask } catch { Write-Host "It didn't work: $($_.Exception.Message)" -ForegroundColor Red }`
-}
-}`);
-  }
+  if (task) L.push(...taskLines(task, v, list, tenantName));
   L.push(`Write-Host ''
 Write-Host 'Still connected: type more commands here, or close the window when you are done.' -ForegroundColor DarkGray`);
   return L.join('\n');
@@ -814,6 +914,104 @@ Write-Host 'Still connected: type more commands here, or close the window when y
   function c2(c) {
     return c.partner && c.org ? ` (through your partner account, as ${c.org})` : c.tenant ? ` (${c.tenant})` : '';
   }
+}
+
+// A job can run for several tenants in one window when it needs no names typed in (only
+// choices and ticks): settings for the whole organisation, mostly.
+const canRunForMany = (task) => !!task && task.inputs.every((i) => i.kind === 'choice' || i.kind === 'check') && !task.servicesFor;
+
+const DISCONNECT = {
+  exchange: 'Disconnect-ExchangeOnline -Confirm:$false -ErrorAction SilentlyContinue',
+  compliance: 'Disconnect-ExchangeOnline -Confirm:$false -ErrorAction SilentlyContinue',
+  graph: 'Disconnect-MgGraph -ErrorAction SilentlyContinue | Out-Null',
+  teams: 'Disconnect-MicrosoftTeams -ErrorAction SilentlyContinue',
+  sharepoint: 'Disconnect-SPOService -ErrorAction SilentlyContinue',
+};
+
+/**
+ * One window that runs a job for several tenants, one after another: sign in to the first,
+ * run it (asking before changes, as always), sign out, then the next. You can skip a tenant.
+ * @param {{targets: {tenantName, conn}[], taskId, values}} o
+ */
+function buildBulkScript({ targets, taskId, values = {} }) {
+  const task = taskById(taskId);
+  if (!canRunForMany(task) || !Array.isArray(targets) || targets.length < 1 || targets.length > 50) throw new Error('PS_BAD_INPUT');
+  const v = cleanValues(task, values);
+  const list = servicesOf(task, v);
+  const scopes = task.scopes || DEFAULT_GRAPH_SCOPES;
+  const L = [];
+  L.push(`$Host.UI.RawUI.WindowTitle = ${q(`TenantHop PowerShell: ${task.title} for ${targets.length} tenants`)}`);
+  L.push(`Write-Host ${q(`${task.title}, for ${targets.length} tenants: ${targets.map((t) => t.tenantName).join(', ')}`)} -ForegroundColor Cyan`);
+  L.push(`Write-Host 'Each tenant is signed in to, done and signed out of in turn. Sign in with the account shown for each. TenantHop never gives PowerShell the password.' -ForegroundColor DarkGray`);
+  L.push(MODULE_HELPER);
+  L.push(`$THReady = $true\n${list.map((x) => `if (-not (Use-THModule ${q(SERVICES[x].module)} ${q(SERVICES[x].install || SERVICES[x].module)})) { $THReady = $false }`).join('\n')}`);
+  L.push('$THDone = @()');
+  L.push('if ($THReady) {');
+  targets.forEach((t, n) => {
+    L.push(`Write-Host ''
+Write-Host ${q(`==== ${n + 1} of ${targets.length}: ${t.tenantName} (sign in as ${t.conn.upn})`)} -ForegroundColor Cyan
+if ((Read-Host 'Go ahead with this tenant? (Y = yes, N = skip it)') -notmatch '^[Yy]') { $THDone += ${q(`Skipped: ${t.tenantName}`)} } else {
+$THConnected = @{}`);
+    for (const x of list) {
+      L.push(`try {
+${indent(connectLines(x, t.conn, scopes), 2)}
+  $THConnected[${q(x)}] = $true
+} catch { Write-Host "${SERVICES[x].name}: $($_.Exception.Message)" -ForegroundColor Red }`);
+    }
+    L.push(...taskLines(task, v, list, t.tenantName, true));
+    L.push(`$THDone += ${q(`Went through: ${t.tenantName}`)}`);
+    L.push(list.map((x) => DISCONNECT[x]).join('\n'));
+    L.push('}');
+  });
+  L.push('}');
+  L.push(`Write-Host ''
+Write-Host 'Finished:' -ForegroundColor Cyan
+$THDone | ForEach-Object { Write-Host "  $_" }
+try { Set-Clipboard -Value (($THDone + '') -join "\`r\`n") } catch { }
+Write-Host 'The list above is copied, for the ticket. You can close the window.' -ForegroundColor DarkGray`);
+  return L.join('\n');
+}
+
+// The job itself: its values as variables, then the commands (asked about first if they change something).
+function taskLines(task, v, list, tenantName, many = false) {
+  const L = [];
+  // The inputs become variables, so a value is always data, never code.
+  for (const [k, val] of Object.entries(v)) L.push(`$${varName(k)} = ${q(val)}`);
+  L.push(`$TenantName = ${q(tenantName)}`);
+  if (task.steps) {
+    L.push(STEP_HELPER);
+    // Licence names, the same as in reports.
+    if (task.id === 'user-starter') L.push(`$global:THSkuNames = @{\n${Object.entries(NAMES).map(([k, n]) => `  ${q(k)} = ${q(n)}`).join('\n')}\n}`);
+    else L.push('$global:THSkuNames = @{}');
+  }
+  const body = task.run(v);
+  L.push(`$THTask = {
+$ErrorActionPreference = 'Stop'
+${body}
+}`);
+  const needs = task.needs || list;
+  const missing = needs.map((x) => `-not $THConnected[${q(x)}]`).join(' -or ');
+  L.push(`Write-Host ''
+if (${missing}) { Write-Host ${q(`Not connected to ${needs.map((x) => SERVICES[x].name).join(' and ')}, so "${task.title}" didn't run.${many ? '' : ' Close this window and try again.'}`)} -ForegroundColor Red }
+else {
+Write-Host ${q(task.title)} -ForegroundColor Cyan
+${task.inputs
+.filter((i) => i.kind !== 'check' && i.kind !== 'textarea' && v[i.name])
+.map((i) => `  Write-Host (${q(`  ${i.label}: `)} + $${varName(i.name)})`)
+.join('\n')}
+${
+task.steps
+  ? `  try { & $THTask } catch { Write-Host "It stopped: $($_.Exception.Message)" -ForegroundColor Red }`
+  : task.change
+  ? `  Write-Host 'It will run:' -ForegroundColor DarkGray
+Write-Host $THTask.ToString().Trim() -ForegroundColor DarkGray
+if ((Read-Host 'Make this change? (Y/N)') -match '^[Yy]') {
+  try { & $THTask; Write-Host 'Done.' -ForegroundColor Green } catch { Write-Host "It didn't work: $($_.Exception.Message)" -ForegroundColor Red }
+} else { Write-Host 'Nothing was changed.' -ForegroundColor Yellow }`
+  : `  try { & $THTask } catch { Write-Host "It didn't work: $($_.Exception.Message)" -ForegroundColor Red }`
+}
+}`);
+  return L;
 }
 
 function indent(text, n) {
@@ -860,6 +1058,7 @@ function menu() {
       inputs: t.inputs,
       change: !!t.change,
       steps: !!t.steps,
+      many: canRunForMany(t),
       connects: t.servicesFor
         ? 'Microsoft Graph, and Exchange Online for distribution lists and shared mailboxes'
         : servicesOf(t)
@@ -869,4 +1068,4 @@ function menu() {
   };
 }
 
-module.exports = { q, buildScript, encode, scriptFile, windowsLaunch, menu, taskById, cleanValues, TASKS, SERVICES };
+module.exports = { q, buildScript, buildBulkScript, canRunForMany, encode, scriptFile, windowsLaunch, menu, taskById, cleanValues, TASKS, SERVICES };

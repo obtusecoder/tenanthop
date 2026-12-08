@@ -98,6 +98,7 @@ function clients({ noPremium = false, noIntune = false, noExchange = false, evil
       return [{ deviceName: 'CON-LT-01', userPrincipalName: 'amy@contoso.com', operatingSystem: 'Windows', osVersion: '10.0.26100', complianceState: 'compliant', lastSyncDateTime: iso(NOW - DAY), manufacturer: 'Dell', model: 'Latitude 5450', serialNumber: 'ABC123' }];
     }],
     ['policies/identitySecurityDefaultsEnforcementPolicy', () => ({ isEnabled: false })],
+    ['policies/authorizationPolicy', () => ({ allowInvitesFrom: 'everyone', defaultUserRolePermissions: { permissionGrantPoliciesAssigned: ['ManagePermissionGrantsForSelf.microsoft-user-default-legacy'] } })],
     ['identity/conditionalAccess/policies', () => {
       if (noPremium) throw premiumError();
       return [{ displayName: 'Require MFA for admins', state: 'enabled', modifiedDateTime: iso(NOW - 30 * DAY) }, { displayName: 'Block legacy sign-in', state: 'enabledForReportingButNotEnforced' }];
@@ -155,6 +156,7 @@ function clients({ noPremium = false, noIntune = false, noExchange = false, evil
     'Get-DkimSigningConfig': () => [{ Domain: 'contoso.com', Enabled: false, Status: 'CnameMissing' }, { Domain: 'contoso.onmicrosoft.com', Enabled: true, Status: 'Valid' }],
     'Get-OrganizationConfig': () => [{ AuditDisabled: false, OAuth2ClientProfileEnabled: true }],
     'Get-TransportConfig': () => [{ SmtpClientAuthenticationDisabled: false }],
+    'Get-AdminAuditLogConfig': () => [{ UnifiedAuditLogIngestionEnabled: true }],
     'Get-MessageTraceV2': () => [
       { Received: iso(NOW - 3600e3), SenderAddress: 'amy@contoso.com', RecipientAddress: 'client@example.com', Subject: 'Quote', Status: 'Delivered', Size: 51200 },
       { Received: iso(NOW - 7200e3), SenderAddress: 'noreply@spam.example', RecipientAddress: 'info@contoso.com', Subject: 'You won', Status: 'Quarantined', Size: 2048 },

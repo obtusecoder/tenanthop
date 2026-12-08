@@ -89,7 +89,8 @@ test('client summary: plain words, escaped, works without changes or history', a
   assert.doesNotMatch(html, /<Ltd>/);
   assert.match(html, /Security checks/);
   assert.doesNotMatch(html, /<script/i);
-  for (const c of CHECKS) assert.ok(html.includes(c.label.replace(/&/g, '&amp;')), c.label);
+  const { esc } = require('../src/report/render');
+  for (const c of CHECKS) assert.ok(html.includes(esc(c.label)), c.label);
   // An old summary (no baseline) still renders, with a hint to run it again.
   assert.match(renderClient({ tenantName: 'Old', createdAt: NOW, summary: { users: 3 } }), /made before security checks/);
   // Changes and a score history show when present.
@@ -136,4 +137,75 @@ test('overview PDF: lists what needs changing, escapes names, notes tenants with
   assert.match(html, /No report with security checks: Never, Old One/);
   assert.doesNotMatch(html, /<script/i);
   assert.match(renderOverviewReport([], { now: NOW }), /No customer has a report/);
+});
+
+test('baseline: unused accounts, app consent, guest invites, DMARC, audit log, admin accounts', () => {
+  const now = NOW;
+  const old = now - 200 * 864e5;
+  const d = {
+    generatedAt: now,
+    security: { securityDefaults: true, caPolicies: [], appConsent: 'all', guestInvites: 'everyone' },
+    users: [
+      { id: 'a', name: 'Admin', enabled: true, licences: ['Microsoft 365 Business Premium'], created: old, lastSignIn: now - 864e5, mfa: { registered: true } },
+      { id: 'b', name: 'Gone Quiet', enabled: true, licences: ['Microsoft 365 Business Basic'], created: old, lastSignIn: old },
+      { id: 'g', name: 'Old Guest', guest: true, enabled: true, licences: [], created: old, lastSignIn: null },
+      { id: 'n', name: 'New Starter', enabled: true, licences: [], created: now - 5 * 864e5, lastSignIn: null },
+    ],
+    roles: [{ name: 'Global Administrator', members: [{ kind: 'user', id: 'a' }] }],
+    mailSettings: { smtpAuthOff: true, auditOn: true, unifiedAudit: false },
+    mailChecks: [
+      { domain: 'contoso.com', status: 'WARN', dmarc: { record: 'v=DMARC1; p=none', policy: 'none' } },
+      { domain: 'contoso.co.uk', status: 'OK', dmarc: { record: 'v=DMARC1; p=reject', policy: 'reject' } },
+    ],
+  };
+  const b = byId(baseline(d));
+  assert.equal(b.staleUsers.status, 'warn');
+  assert.match(b.staleUsers.detail, /Gone Quiet/);
+  assert.doesNotMatch(b.staleUsers.detail, /New Starter/, 'new accounts are left out');
+  assert.equal(b.staleGuests.status, 'warn');
+  assert.equal(b.staleGuests.fix.task, 'user-staleguests');
+  assert.equal(b.appConsent.fix.task, 'org-appconsent');
+  assert.equal(b.guestInvites.status, 'warn');
+  assert.equal(b.dmarc.status, 'warn');
+  assert.match(b.dmarc.detail, /contoso\.com/);
+  assert.equal(b.unifiedAudit.status, 'bad');
+  assert.equal(b.unifiedAudit.fix.task, 'org-audit');
+  assert.equal(b.adminsSeparate.status, 'warn');
+  // Every fix names a job that exists, with values the job accepts.
+  const { taskById, cleanValues } = require('../src/powershell');
+  for (const x of Object.values(b)) if (x.fix) assert.doesNotThrow(() => cleanValues(taskById(x.fix.task), x.fix.values), x.id);
+  // Without sign-in times (no Entra ID P1) the unused-account checks say so.
+  const noP1 = byId(baseline({ ...d, users: d.users.map((u) => ({ ...u, lastSignIn: undefined })) }));
+  assert.equal(noP1.staleUsers.status, 'unknown');
+});
+
+test('summary: mailboxes nearly full and renewals', () => {
+  const { mailboxUse, renewals } = require('../src/report/baseline');
+  const m = mailboxUse({ mailboxes: [{ name: 'Big', address: 'b@x.com', type: 'User', size: 47 * 1024 ** 3, quota: '50 GB' }, { name: 'Small', address: 's@x.com', size: 1024 ** 3, quota: '50 GB' }, { name: 'Unknown', size: null, quota: '50 GB' }] });
+  assert.deepEqual(m.map((x) => [x.name, x.pct]), [['Big', 94]]);
+  const r = renewals({ generatedAt: NOW, licences: [{ name: 'A', nextDate: NOW + 864e5 * 10, total: 5 }, { name: 'Free', free: true, nextDate: NOW }, { name: 'T', trial: true, free: true, nextDate: NOW + 864e5 }] });
+  assert.deepEqual(r.map((x) => x.name), ['T', 'A']);
+});
+
+test('changes: new Global Admin and forwarding outside are urgent', () => {
+  const { diff, SNAP_VERSION } = require('../src/report/changes');
+  const base = { v: SNAP_VERSION, at: 1, users: [], admins: [], licences: [], mailboxes: [{ address: 'sam@contoso.com', name: 'Sam', type: 'User', forwardTo: '' }], contacts: [], groups: [], devices: [], mailDomains: ['contoso.com'], dkim: [] };
+  const next = { ...base, at: 2, admins: [{ role: 'Global Administrator', id: 'x', name: 'Eve' }], mailboxes: [{ address: 'sam@contoso.com', name: 'Sam', type: 'User', forwardTo: 'sam@gmail.com' }] };
+  const r = diff(base, next);
+  assert.equal(r.urgent.length, 2);
+  assert.match(r.urgent.join('|'), /Global Administrator: Eve/);
+  assert.match(r.urgent.join('|'), /outside, to sam@gmail.com/);
+  // Forwarding inside the organisation isn't urgent.
+  const inside = diff(base, { ...base, at: 2, mailboxes: [{ address: 'sam@contoso.com', name: 'Sam', type: 'User', forwardTo: 'amy@contoso.com' }] });
+  assert.equal(inside.urgent.length, 0);
+});
+
+test('PowerShell: a job for several tenants signs in to each in turn', () => {
+  const ps = require('../src/powershell');
+  const sc = ps.buildBulkScript({ targets: [{ tenantName: 'A Ltd', conn: { upn: 'a@a.com', tenant: 'a.com' } }, { tenantName: "B's", conn: { upn: 'me@msp.com', tenant: 'b.com', partner: true, org: 'b.onmicrosoft.com' } }], taskId: 'org-smtpauth', values: { state: 'off' } });
+  assert.equal((sc.match(/Connect-ExchangeOnline/g) || []).length, 2);
+  assert.equal((sc.match(/Disconnect-ExchangeOnline/g) || []).length, 2);
+  assert.match(sc, /-DelegatedOrganization 'b\.onmicrosoft\.com'/);
+  assert.match(sc, /B''s/);
+  assert.throws(() => ps.buildBulkScript({ targets: [{ tenantName: 'A', conn: { upn: 'a@a.com' } }], taskId: 'cal-grant', values: {} }), /PS_BAD_INPUT/, 'jobs with names typed in run for one tenant');
 });

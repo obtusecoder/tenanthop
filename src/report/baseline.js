@@ -5,22 +5,33 @@
 //
 // fix: a PowerShell job (and its values) that sorts it, where TenantHop has one.
 
+// group: how the Overview groups the columns.
 const CHECKS = [
-  { id: 'mfa', label: 'MFA required' },
-  { id: 'adminMfa', label: 'Admins have MFA' },
-  { id: 'admins', label: 'Global admins (2 to 4)' },
-  { id: 'legacy', label: 'Old sign-in methods blocked' },
-  { id: 'smtpAuth', label: 'SMTP AUTH off' },
-  { id: 'audit', label: 'Mailbox auditing on' },
-  { id: 'mail', label: 'SPF, DKIM and DMARC' },
-  { id: 'forwarding', label: 'No forwarding outside' },
-  { id: 'licences', label: 'No licences on blocked users' },
-  { id: 'score', label: 'Secure Score 60% or more' },
+  { id: 'mfa', label: 'MFA required', group: 'Sign-in' },
+  { id: 'adminMfa', label: 'Admins have MFA', group: 'Sign-in' },
+  { id: 'legacy', label: 'Old sign-in methods blocked', group: 'Sign-in' },
+  { id: 'admins', label: 'Global admins (2 to 4)', group: 'Accounts' },
+  { id: 'adminsSeparate', label: 'Admin accounts not used for email', group: 'Accounts' },
+  { id: 'staleUsers', label: 'No unused accounts', group: 'Accounts' },
+  { id: 'staleGuests', label: 'No unused guests', group: 'Accounts' },
+  { id: 'appConsent', label: "Users can't approve risky apps", group: 'Accounts' },
+  { id: 'guestInvites', label: "Guests can't invite guests", group: 'Accounts' },
+  { id: 'smtpAuth', label: 'SMTP AUTH off', group: 'Mail' },
+  { id: 'mail', label: 'SPF, DKIM and DMARC', group: 'Mail' },
+  { id: 'dmarc', label: 'DMARC enforced', group: 'Mail' },
+  { id: 'forwarding', label: 'No forwarding outside', group: 'Mail' },
+  { id: 'audit', label: 'Mailbox auditing on', group: 'Logging' },
+  { id: 'unifiedAudit', label: 'Audit log on', group: 'Logging' },
+  { id: 'licences', label: 'No licences on blocked users', group: 'Licences' },
+  { id: 'score', label: 'Secure Score 60% or more', group: 'Licences' },
 ];
+const STALE_DAYS = 90;
 
+const DAY = 864e5;
 const domainOf = (a) => String(a || '').split('@')[1]?.toLowerCase() || '';
 
 function baseline(d) {
+  const now = d.generatedAt || Date.now();
   const out = {};
   const set = (id, status, detail, fix) => (out[id] = { status, detail, ...(fix ? { fix } : {}) });
   const sec = d.security || {};
@@ -30,7 +41,8 @@ function baseline(d) {
   // known, so any policy that's on counts; check them in Entra).
   if (sec.securityDefaults === true) set('mfa', 'ok', 'Security defaults are on.');
   else if (ca && ca.length) set('mfa', 'ok', `${ca.length} Conditional Access polic${ca.length === 1 ? 'y is' : 'ies are'} on: ${ca.map((p) => p.name).join(', ')}.`);
-  else if (sec.securityDefaults === false && ca) set('mfa', 'bad', 'Security defaults are off and no Conditional Access policy is on, so nothing requires MFA.');
+  else if (sec.securityDefaults === false && ca) set('mfa', 'bad', 'Security defaults are off and no Conditional Access policy is on, so nothing requires MFA.', { task: 'org-secdefaults', values: { state: 'on' } });
+  else if (sec.securityDefaults === false && !ca) set('mfa', 'bad', "Security defaults are off, and Conditional Access couldn't be read (the tenant may not have Entra ID P1), so MFA probably isn't required.", { task: 'org-secdefaults', values: { state: 'on' } });
   else set('mfa', 'unknown', "The report couldn't read security defaults or Conditional Access.");
 
   // Admins with an MFA method.
@@ -56,8 +68,43 @@ function baseline(d) {
   // Legacy authentication (old Outlook, IMAP, POP with just a password).
   if (sec.securityDefaults === true) set('legacy', 'ok', 'Security defaults block it.');
   else if (ca && ca.some((p) => /legacy|basic auth|old (sign|auth)/i.test(p.name))) set('legacy', 'ok', `Policy: ${ca.filter((p) => /legacy|basic auth|old (sign|auth)/i.test(p.name)).map((p) => p.name).join(', ')}.`);
-  else if (ca) set('legacy', 'warn', "No policy that's on looks like it blocks old sign-in methods (going by the names). Check Conditional Access.");
+  else if (ca) set('legacy', 'warn', "No policy that's on looks like it blocks old sign-in methods (going by the names). Check Conditional Access.", { task: 'org-calegacy', values: { state: 'report', exclude: 'yes' } });
+  else if (sec.securityDefaults === false) set('legacy', 'warn', "Security defaults are off and Conditional Access couldn't be read, so old sign-in methods probably aren't blocked.", { task: 'org-secdefaults', values: { state: 'on' } });
   else set('legacy', 'unknown', "The report couldn't read Conditional Access.");
+
+  // Global admins who also use the account day to day (it has a licence, so likely a mailbox).
+  if (!ga) set('adminsSeparate', 'unknown', "The report couldn't read admin roles.");
+  else {
+    const daily = ga.members.filter((m) => m.kind === 'user').map((m) => users.get(m.id)).filter((u) => u && u.enabled && u.licences && u.licences.length);
+    if (daily.length) set('adminsSeparate', 'warn', `Licensed, so probably used for email too: ${daily.map((u) => u.name).join(', ')}. A separate admin account without a mailbox is safer: phishing reaches mailboxes.`);
+    else set('adminsSeparate', 'ok', 'No Global Administrator has a licence.');
+  }
+
+  // Accounts nobody signs in to (needs sign-in times: Entra ID P1).
+  const allUsers = d.users || [];
+  const signInsKnown = allUsers.some((u) => u.lastSignIn !== undefined);
+  const unused = (u) => u.enabled && (!u.created || now - u.created > STALE_DAYS * DAY) && (!u.lastSignIn || now - u.lastSignIn > STALE_DAYS * DAY);
+  if (!signInsKnown) {
+    set('staleUsers', 'unknown', "Sign-in times aren't available (they need Entra ID P1).", { task: 'user-stale', values: { days: '90' } });
+    set('staleGuests', 'unknown', "Sign-in times aren't available (they need Entra ID P1).");
+  } else {
+    const members = allUsers.filter((u) => !u.guest && unused(u));
+    const paid = members.filter((u) => u.licences && u.licences.length);
+    if (members.length) set('staleUsers', 'warn', `${members.length} enabled account${members.length === 1 ? '' : 's'} not signed in for ${STALE_DAYS} days${paid.length ? `, ${paid.length} with a licence` : ''}: ${members.slice(0, 6).map((u) => u.name).join(', ')}${members.length > 6 ? '…' : ''}.`, { task: 'user-stale', values: { days: '90' } });
+    else set('staleUsers', 'ok', `Every enabled account signed in within ${STALE_DAYS} days.`);
+    const guests = allUsers.filter((u) => u.guest && unused(u));
+    if (guests.length) set('staleGuests', 'warn', `${guests.length} guest${guests.length === 1 ? '' : 's'} not signed in for ${STALE_DAYS} days: ${guests.slice(0, 6).map((u) => u.name).join(', ')}${guests.length > 6 ? '…' : ''}.`, { task: 'user-staleguests', values: { days: '90' } });
+    else set('staleGuests', 'ok', allUsers.some((u) => u.guest) ? `Every guest signed in within ${STALE_DAYS} days.` : 'No guests.');
+  }
+
+  if (sec.appConsent == null) set('appConsent', 'unknown', "The report couldn't read the app settings.");
+  else if (sec.appConsent === 'all') set('appConsent', 'warn', 'Users can give any app access to their mail and files. A common way in after a phishing email.', { task: 'org-appconsent', values: { state: 'low' } });
+  else set('appConsent', 'ok', sec.appConsent === 'none' ? 'Only admins can approve apps.' : 'Users can only approve low-risk apps from verified publishers.');
+
+  const INVITES = { everyone: 'Everyone, guests too', adminsGuestInvitersAndAllMembers: 'Admins and members', adminsAndGuestInviters: 'Admins and Guest Inviters', none: 'Nobody' };
+  if (!sec.guestInvites) set('guestInvites', 'unknown', "The report couldn't read the guest settings.");
+  else if (sec.guestInvites === 'everyone') set('guestInvites', 'warn', 'Guests can invite more guests, so outsiders can bring in other outsiders.', { task: 'org-guestinvites', values: { state: 'adminsGuestInvitersAndAllMembers' } });
+  else set('guestInvites', 'ok', `Can invite guests: ${INVITES[sec.guestInvites] || sec.guestInvites}.`);
 
   const ms = d.mailSettings;
   if (!ms || ms.smtpAuthOff == null) set('smtpAuth', 'unknown', "The report couldn't read Exchange settings.");
@@ -68,6 +115,10 @@ function baseline(d) {
   else if (ms.auditOn) set('audit', 'ok', 'On.');
   else set('audit', 'bad', 'Mailbox auditing is turned off for the organisation.', { task: 'org-mbxaudit', values: {} });
 
+  if (!ms || ms.unifiedAudit == null) set('unifiedAudit', 'unknown', "The report couldn't read the audit log setting.");
+  else if (ms.unifiedAudit) set('unifiedAudit', 'ok', 'On: admin and user activity can be searched in Purview.');
+  else set('unifiedAudit', 'bad', 'Off: nothing is recorded to look back at after a problem.', { task: 'org-audit', values: {} });
+
   const checks = Array.isArray(d.mailChecks) ? d.mailChecks : [];
   if (!checks.length) set('mail', 'unknown', 'No mail domains were checked.');
   else {
@@ -76,6 +127,17 @@ function baseline(d) {
     if (fix.length) set('mail', 'bad', `Needs fixing: ${fix.join(', ')}.`);
     else if (warn.length) set('mail', 'warn', `Could be better: ${warn.join(', ')}.`);
     else set('mail', 'ok', `${checks.length} domain${checks.length === 1 ? '' : 's'} fine.`);
+  }
+
+  // DMARC set to quarantine or reject (p=none only watches).
+  const withDmarc = checks.filter((m) => m.dmarc);
+  if (!withDmarc.length) set('dmarc', 'unknown', 'No mail domains were checked.');
+  else {
+    const none = withDmarc.filter((m) => !m.dmarc.record).map((m) => m.domain);
+    const watch = withDmarc.filter((m) => m.dmarc.record && !/^(quarantine|reject)$/i.test(m.dmarc.policy || '')).map((m) => m.domain);
+    if (none.length) set('dmarc', 'bad', `No DMARC record: ${none.join(', ')}.${watch.length ? ` Only watching (p=none): ${watch.join(', ')}.` : ''} Use Mail check for the record to add.`);
+    else if (watch.length) set('dmarc', 'warn', `Only watching (p=none), so spoofed mail still gets through: ${watch.join(', ')}. Use Mail check for the next step.`);
+    else set('dmarc', 'ok', `Quarantine or reject on ${withDmarc.length} domain${withDmarc.length === 1 ? '' : 's'}.`);
   }
 
   // Mailboxes forwarding to addresses outside the tenant's domains.
@@ -115,6 +177,30 @@ function licenceUse(d) {
     .map((l) => ({ name: l.name, total: l.total, used: l.used, spare: Math.max(0, l.total - l.used), blocked: blocked.get(l.name) || 0 }));
 }
 
+// Mailboxes 80% full or more, fullest first: [{ name, address, type, size, quota, pct }]
+function mailboxUse(d) {
+  const toBytes = (q) => {
+    const m = /([\d.,]+)\s*(KB|MB|GB|TB)/i.exec(String(q || ''));
+    return m ? parseFloat(m[1].replace(/,/g, '')) * 1024 ** { KB: 1, MB: 2, GB: 3, TB: 4 }[m[2].toUpperCase()] : 0;
+  };
+  return (Array.isArray(d.mailboxes) ? d.mailboxes : [])
+    .map((m) => ({ name: m.name, address: m.address, type: m.type, size: m.size, quota: toBytes(m.quota) }))
+    .filter((m) => m.size && m.quota)
+    .map((m) => ({ ...m, pct: Math.round((m.size / m.quota) * 100) }))
+    .filter((m) => m.pct >= 80)
+    .sort((a, b) => b.pct - a.pct)
+    .slice(0, 20);
+}
+
+// Paid licences and trials with a renewal or end date: [{ name, at, trial, total, state }]
+function renewals(d) {
+  const now = d.generatedAt || Date.now();
+  return (d.licences || [])
+    .filter((l) => (!l.free || l.trial) && l.nextDate && l.nextDate >= now - 60 * DAY)
+    .map((l) => ({ name: l.name, at: l.nextDate, trial: !!l.trial, total: l.total || 0, state: l.subStatus === 'Expired' || /suspended/i.test(l.status || '') ? 'expired' : l.subStatus === 'Warning' || /warning/i.test(l.status || '') ? 'lapsing' : '' }))
+    .sort((a, b) => a.at - b.at);
+}
+
 // Secure Score history, a point a week (plus the newest), to keep report summaries small.
 function weeklyScores(history = []) {
   const out = [];
@@ -130,4 +216,4 @@ function weeklyScores(history = []) {
   return out;
 }
 
-module.exports = { baseline, licenceUse, weeklyScores, CHECKS };
+module.exports = { baseline, licenceUse, weeklyScores, mailboxUse, renewals, CHECKS };
