@@ -232,3 +232,12 @@ test('licences: nonprofit grants are left out of unused licences, unless counted
   const b = byId(baseline({ users: [{ id: 'x', name: 'Gone', enabled: false, licences: ['Business Basic Nonprofit'] }], licences: [{ name: 'Business Basic Nonprofit', nonprofit: true }] }));
   assert.equal(b.licences.status, 'ok');
 });
+
+test('renewals: an old subscription that ended does not make a licence in use look expired', async () => {
+  const d = await collect(clients(), { now: NOW });
+  const spb = d.licences.find((l) => l.code === 'SPB');
+  assert.equal(spb.subStatus, 'Enabled');
+  assert.equal(spb.nextDate, NOW + 200 * 864e5, 'the date of the subscription in use, not when the old one is deleted');
+  const r = require('../src/report/baseline').renewals(d).find((x) => x.name === spb.name);
+  assert.equal(r.state, '');
+});

@@ -37,6 +37,8 @@ function clients({ noPremium = false, noIntune = false, noExchange = false, evil
     ]],
     ['directory/subscriptions', () => [
       { skuId: SKU.SPB, skuPartNumber: 'SPB', status: 'Enabled', totalLicenses: 5, isTrial: false, nextLifecycleDateTime: iso(NOW + 200 * DAY) },
+      // An old subscription that ended, kept by Microsoft until it is deleted: not the one in use.
+      { skuId: SKU.SPB, skuPartNumber: 'SPB', status: 'Suspended', totalLicenses: 3, isTrial: false, nextLifecycleDateTime: iso(NOW + 50 * DAY) },
       { skuId: SKU.EXO, skuPartNumber: 'EXCHANGESTANDARD', status: 'Enabled', totalLicenses: 1, isTrial: true, nextLifecycleDateTime: iso(NOW + 12 * DAY) },
       { skuId: SKU.FLOW, skuPartNumber: 'FLOW_FREE', status: 'Enabled', totalLicenses: 10000, isTrial: false, nextLifecycleDateTime: null },
     ]],

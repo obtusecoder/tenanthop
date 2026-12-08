@@ -223,10 +223,22 @@ async function collect({ graph, exchange, dns = null }, { onProgress = () => {},
     for (const l of data.licences) {
       const list = (bySku.get(l.code) || []).filter((x) => x.status !== 'Deleted');
       if (!list.length) continue;
-      const dated = list.filter((x) => x.next).sort((a, b) => a.next - b.next);
+      // A licence often has old subscriptions that ended (a previous term, a trial, one moved
+      // from another supplier) next to the one in use. Microsoft keeps them, with the date they
+      // will be deleted. Only those in use count; the old ones only when nothing else is left.
+      const live = list.filter((x) => x.status === 'Enabled' || x.status === 'Warning');
+      const use = live.length ? live : list;
+      const dated = use.filter((x) => x.next).sort((a, b) => a.next - b.next);
       l.nextDate = dated.length ? dated[0].next : null; // the soonest one
-      l.trial = list.some((x) => x.trial);
-      l.subStatus = list.some((x) => /Expired|Suspended|LockedOut/.test(x.status)) ? 'Expired' : list.some((x) => x.status === 'Warning') ? 'Warning' : 'Enabled';
+      l.trial = use.some((x) => x.trial);
+      l.subStatus = live.length
+        ? live.some((x) => x.status === 'Warning' && x.seats > 0)
+          ? 'Warning'
+          : 'Enabled'
+        : list.some((x) => /Expired|Suspended|LockedOut|Disabled/.test(x.status))
+          ? 'Expired'
+          : 'Enabled';
+      l.oldSubs = list.length - live.length;
     }
   });
 
