@@ -198,7 +198,7 @@ async function collect({ graph, exchange, dns = null }, { onProgress = () => {},
         used: s.consumedUnits || 0,
         warning,
         suspended,
-        free: isFreeSku(s.skuPartNumber),
+        free: isFreeSku(s.skuPartNumber, total),
         nonprofit: isNonprofit(s.skuPartNumber),
         status: s.capabilityStatus || '',
       });
@@ -239,6 +239,13 @@ async function collect({ graph, exchange, dns = null }, { onProgress = () => {},
           ? 'Expired'
           : 'Enabled';
       l.oldSubs = list.length - live.length;
+      // Microsoft adds up the seats of every subscription, so an old one that ended shows as
+      // "suspended" seats even when the new one is paid for. Count only the ones in use.
+      if (live.length) {
+        l.oldSeats = list.filter((x) => !live.includes(x)).reduce((n, x) => n + x.seats, 0);
+        l.warning = live.filter((x) => x.status === 'Warning').reduce((n, x) => n + x.seats, 0);
+        l.suspended = 0;
+      }
     }
   });
 

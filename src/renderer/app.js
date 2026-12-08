@@ -2450,9 +2450,12 @@
   function licenceLeftOut(l) {
     const choice = ((state.app && state.app.licenceLeaveOut) || {})[l.name];
     if (choice === true || choice === false) return choice;
-    return !!l.free || !!l.nonprofit || NONPROFIT.test(l.name || '');
+    return looksFree(l) || !!l.nonprofit || NONPROFIT.test(l.name || '');
   }
-  const licenceKind = (l) => (l.free ? 'Free' : l.nonprofit || NONPROFIT.test(l.name || '') ? 'Nonprofit' : 'Not counted');
+  // Free by name or seat count too, for reports made before a licence was known to be free.
+  const FREE_NAME = /\bfree\b|viral|trial|adhoc|exploratory|\bdeveloper\b|rightsmanagement|rmsbasic|windows store|business center/i;
+  const looksFree = (l) => !!l.free || FREE_NAME.test(l.name || '') || Number(l.total) >= 10000;
+  const licenceKind = (l) => (looksFree(l) ? 'Free' : l.nonprofit || NONPROFIT.test(l.name || '') ? 'Nonprofit' : 'Not counted');
 
   // What each licence costs a month (yearly prices divided by 12).
   function monthlyPrices() {
@@ -2704,7 +2707,7 @@
     const names = [...new Set(all.map((l) => l.name))].sort((a, b) => a.localeCompare(b));
     if (!names.length) return;
     const sample = (n) => all.find((l) => l.name === n);
-    const auto = (n) => !!sample(n).free || !!sample(n).nonprofit || NONPROFIT.test(n);
+    const auto = (n) => looksFree(sample(n)) || !!sample(n).nonprofit || NONPROFIT.test(n);
     const prices = { ...((state.app && state.app.licencePrices) || {}) };
     const periods = { ...((state.app && state.app.licencePeriods) || {}) };
     const cur = (state.app && state.app.currency) || '£';

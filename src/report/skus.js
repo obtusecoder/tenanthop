@@ -94,6 +94,13 @@ const NAMES = {
   RMSBASIC: 'Rights Management Service Basic',
   MICROSOFT_BUSINESS_CENTER: 'Microsoft Business Center',
   UNIVERSAL_PRINT: 'Universal Print',
+  RIGHTSMANAGEMENT_ADHOC: 'Rights Management Adhoc (free)',
+  POWERAPPS_INDIVIDUAL_USER: 'Power Apps and Logic Flows (free)',
+  PROJECT_MADEIRA_PREVIEW_IW_SKU: 'Dynamics 365 Business Central for IW (free)',
+  DYN365_ENTERPRISE_P1_IW: 'Dynamics 365 P1 Trial for Information Workers',
+  DEVELOPERPACK_E5: 'Microsoft 365 E5 Developer (free)',
+  Microsoft_Teams_Rooms_Basic: 'Microsoft Teams Rooms Basic (free)',
+  FORMS_PRO: 'Dynamics 365 Customer Voice Trial',
   CPC_E_2C_4GB_128GB: 'Windows 365 Enterprise 2 vCPU, 4 GB, 128 GB',
   CPC_B_2C_4RAM_128GB: 'Windows 365 Business 2 vCPU, 4 GB, 128 GB',
   M365EDU_A1: 'Microsoft 365 A1',
@@ -104,7 +111,12 @@ const NAMES = {
 };
 
 // Free and trial SKUs: spare seats of these are not wasted money.
-const FREE = /^(FLOW_FREE|POWER_BI_STANDARD|TEAMS_EXPLORATORY|Microsoft_Teams_Exploratory_Dept|TEAMS_FREE|POWERAPPS_VIRAL|POWERAPPS_DEV|WINDOWS_STORE|RMSBASIC|STREAM|CCIBOTS_PRIVPREV_VIRAL|MICROSOFT_BUSINESS_CENTER|.*_VIRAL|.*TRIAL.*|PHONESYSTEM_VIRTUALUSER|MCOPSTNC)$/i;
+const FREE =
+  /^(FLOW_FREE|POWER_BI_STANDARD|TEAMS_EXPLORATORY|Microsoft_Teams_Exploratory_Dept|TEAMS_FREE|POWERAPPS_VIRAL|POWERAPPS_DEV|POWERAPPS_INDIVIDUAL_USER|WINDOWS_STORE|RMSBASIC|RIGHTSMANAGEMENT_ADHOC|STREAM|CCIBOTS_PRIVPREV_VIRAL|MICROSOFT_BUSINESS_CENTER|PROJECT_MADEIRA_PREVIEW_IW_SKU|DYN365_ENTERPRISE_P1_IW|DEVELOPERPACK_E5|Microsoft_Teams_Rooms_Basic|FORMS_PRO|.*_VIRAL|.*VIRAL.*|.*FREE.*|.*TRIAL.*|PHONESYSTEM_VIRTUALUSER|MCOPSTNC)$/i;
+
+// Free sign-up licences Microsoft hands out in bulk (10,000 or more seats) aren't paid for,
+// whatever their code: nobody buys that many for a small business.
+const BULK_FREE = 10000;
 
 // Nonprofit grants and donations (free or nearly), going by the licence's code or name. Some
 // nonprofit licences use the normal code, so these can also be left out by hand.
@@ -115,14 +127,17 @@ function isNonprofit(nameOrCode) {
 
 // Whether a licence is left out of the unused-licence totals (it still shows): your choice
 // (leaveOut[name] true or false) wins, otherwise free licences and nonprofit grants are.
+// Free by name too, for reports made before a licence was known to be free.
+const FREE_NAME = /\bfree\b|viral|trial|adhoc|exploratory|\bdeveloper\b/i;
+const looksFree = (l) => !!l.free || FREE_NAME.test(l.name || '') || FREE.test(String(l.name || '').replace(/ /g, '_')) || Number(l.total) >= BULK_FREE;
 function leftOut(l, leaveOut = {}) {
   const choice = leaveOut[l.name];
   if (choice === true || choice === false) return choice;
-  return !!l.free || !!l.nonprofit || isNonprofit(l.name);
+  return looksFree(l) || !!l.nonprofit || isNonprofit(l.name);
 }
 // How a left-out licence is labelled.
 function leftOutWhy(l) {
-  return l.free ? 'Free' : l.nonprofit || isNonprofit(l.name) ? 'Nonprofit' : 'Not counted';
+  return looksFree(l) ? 'Free' : l.nonprofit || isNonprofit(l.name) ? 'Nonprofit' : 'Not counted';
 }
 
 function skuName(part) {
@@ -130,8 +145,8 @@ function skuName(part) {
   return NAMES[p] || p.replace(/_/g, ' ').trim() || 'Unknown licence';
 }
 
-function isFreeSku(part) {
-  return FREE.test(String(part || ''));
+function isFreeSku(part, seats = 0) {
+  return FREE.test(String(part || '')) || Number(seats) >= BULK_FREE;
 }
 
 module.exports = { skuName, isFreeSku, isNonprofit, leftOut, leftOutWhy, NAMES };

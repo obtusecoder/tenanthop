@@ -241,3 +241,19 @@ test('renewals: an old subscription that ended does not make a licence in use lo
   const r = require('../src/report/baseline').renewals(d).find((x) => x.name === spb.name);
   assert.equal(r.state, '');
 });
+
+test('licences: free sign-up licences are recognised, by code, name or seat count', () => {
+  const { isFreeSku, leftOut } = require('../src/report/skus');
+  assert.ok(isFreeSku('RIGHTSMANAGEMENT_ADHOC'));
+  assert.ok(isFreeSku('SOMETHING_NEW', 10000), 'bulk seats');
+  assert.ok(!isFreeSku('O365_BUSINESS_ESSENTIALS', 18));
+  assert.ok(leftOut({ name: 'RIGHTSMANAGEMENT ADHOC', total: 10000 }), 'older reports, by name');
+  assert.ok(!leftOut({ name: 'Microsoft 365 Business Basic', total: 18 }));
+});
+
+test('licences: seats on an old subscription that ended are not counted as suspended', async () => {
+  const d = await collect(clients(), { now: NOW });
+  const spb = d.licences.find((l) => l.code === 'SPB');
+  assert.equal(spb.suspended, 0);
+  assert.equal(spb.oldSeats, 3);
+});
