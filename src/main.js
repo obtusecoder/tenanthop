@@ -1641,7 +1641,7 @@ function clientOptions(meta) {
   } catch {
     /* locked */
   }
-  return { by: b.name || '', logo: b.logo || '', accepted };
+  return { by: b.name || '', logo: b.logo || '', accepted, leaveOut: cleanLeaveOut(settings.licenceLeaveOut) };
 }
 
 // Prints a page of our own HTML (no scripts, no network) to a PDF file.
@@ -1672,9 +1672,10 @@ function overviewTenants() {
 function overviewHtml() {
   return renderOverviewReport(overviewTenants(), {
     jobTitle: (id) => (powershell.taskById(id) || {}).title || '',
-    prices: settings.licencePrices || {},
+    prices: monthlyPrices(),
     currency: settings.currency || '£',
     by: (settings.brand && settings.brand.name) || '',
+    leaveOut: cleanLeaveOut(settings.licenceLeaveOut),
   });
 }
 
@@ -1842,6 +1843,8 @@ function appState() {
     weekly: weeklySetting(settings.weekly),
     licencePrices: cleanPrices(settings.licencePrices),
     currency: CURRENCIES.includes(settings.currency) ? settings.currency : '£',
+    licenceLeaveOut: cleanLeaveOut(settings.licenceLeaveOut),
+    licencePeriods: cleanPeriods(settings.licencePeriods),
     brand: { name: (settings.brand && settings.brand.name) || '', logo: (settings.brand && settings.brand.logo) || '' },
     passwordDays: PASSWORD_DAYS_CHOICES.includes(Number(settings.passwordDays)) ? Number(settings.passwordDays) : 90,
     update: latestUpdate,
@@ -1875,6 +1878,30 @@ function cleanPrices(p) {
 }
 
 const CURRENCIES = ['£', '€', '$'];
+
+// Prices for yearly subscriptions are kept as typed, with the period; this gives each a month.
+function cleanPeriods(m) {
+  const out = {};
+  if (!m || typeof m !== 'object') return out;
+  for (const [k, v] of Object.entries(m).slice(0, 300)) if (k && k.length <= 120 && v === 'year') out[k] = 'year';
+  return out;
+}
+function monthlyPrices() {
+  const prices = cleanPrices(settings.licencePrices);
+  const per = cleanPeriods(settings.licencePeriods);
+  const out = {};
+  for (const [k, v] of Object.entries(prices)) out[k] = per[k] === 'year' ? Math.round((v / 12) * 100) / 100 : v;
+  return out;
+}
+
+// Licences left out of "unused licences" by hand (true), or counted although they look
+// like a nonprofit grant (false), by name.
+function cleanLeaveOut(m) {
+  const out = {};
+  if (!m || typeof m !== 'object') return out;
+  for (const [k, v] of Object.entries(m).slice(0, 300)) if (k && k.length <= 120 && typeof v === 'boolean') out[k] = v;
+  return out;
+}
 
 function today() {
   return new Date().toISOString().slice(0, 10);
@@ -1972,7 +1999,13 @@ function registerIpc() {
     saveSettings();
     return settings.weekly;
   });
-  handle('settings:licencePrice', ({ name, price } = {}) => {
+  handle('settings:licencePrice', ({ name, price, per } = {}) => {
+    if (typeof name === 'string' && name && name.length <= 120 && (per === 'year' || per === 'month')) {
+      const periods = cleanPeriods(settings.licencePeriods);
+      if (per === 'year') periods[name] = 'year';
+      else delete periods[name];
+      settings.licencePeriods = periods;
+    }
     const p = { ...cleanPrices(settings.licencePrices) };
     const n = Number(price);
     if (typeof name !== 'string' || !name) throw new Error('BAD_INPUT');
@@ -1983,7 +2016,16 @@ function registerIpc() {
     } else throw new Error('BAD_INPUT');
     settings.licencePrices = cleanPrices(p);
     saveSettings();
-    return settings.licencePrices;
+    return { prices: settings.licencePrices, periods: cleanPeriods(settings.licencePeriods) };
+  });
+  handle('settings:licenceLeaveOut', ({ name, leaveOut } = {}) => {
+    if (typeof name !== 'string' || !name || name.length > 120) throw new Error('BAD_INPUT');
+    const m = cleanLeaveOut(settings.licenceLeaveOut);
+    if (typeof leaveOut === 'boolean') m[name] = leaveOut;
+    else delete m[name];
+    settings.licenceLeaveOut = m;
+    saveSettings();
+    return m;
   });
   handle('settings:currency', (c) => {
     settings.currency = CURRENCIES.includes(c) ? c : '£';

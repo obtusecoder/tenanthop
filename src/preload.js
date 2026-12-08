@@ -81,6 +81,7 @@ const channels = [
   'settings:weeklyFolder',
   'settings:licencePrice',
   'settings:currency',
+  'settings:licenceLeaveOut',
   'settings:brandName',
   'settings:brandLogo',
   'tenants:accept',

@@ -4,6 +4,7 @@
 // report made since 1.8.0 without opening the full report.
 
 const { esc, scoreChart, date } = require('./render');
+const { leftOut, leftOutWhy } = require('./skus');
 
 // What each baseline check means, for someone who doesn't run Microsoft 365.
 const WHY = {
@@ -35,16 +36,17 @@ const STATUS = {
 };
 
 /** @param {{tenantName, createdAt, summary}} meta  @param {{by?: string}} opts */
-function renderClient(meta, { by = '', logo = '', accepted = {} } = {}) {
+function renderClient(meta, { by = '', logo = '', accepted = {}, leaveOut = {} } = {}) {
   const s = meta.summary || {};
   // A check agreed as an exception shows as that, with the reason, instead of a problem.
   const checks = (Array.isArray(s.baseline) ? s.baseline : []).map((c) => (accepted[c.id] && c.status !== 'ok' ? { ...c, status: 'accepted', note: accepted[c.id].note } : c));
   const counts = { ok: 0, warn: 0, bad: 0, accepted: 0 };
   for (const c of checks) if (counts[c.status] != null) counts[c.status]++;
   const history = (s.scoreHistory || []).map(([at, pct]) => ({ at, pct }));
-  const lic = (s.licenceUse || []).filter((l) => l.total > 0);
-  const spare = lic.reduce((n, l) => n + l.spare, 0);
-  const onBlocked = lic.reduce((n, l) => n + l.blocked, 0);
+  // Free and nonprofit licences are listed, but not counted as money to save.
+  const lic = (s.licenceUse || []).filter((l) => l.total > 0).map((l) => ({ ...l, counted: !leftOut(l, leaveOut) }));
+  const spare = lic.filter((l) => l.counted).reduce((n, l) => n + l.spare, 0);
+  const onBlocked = lic.filter((l) => l.counted).reduce((n, l) => n + l.blocked, 0);
   const groups = Array.isArray(s.changeGroups) ? s.changeGroups : [];
   const renew = [s.renewal, s.trial].filter(Boolean);
 
@@ -119,7 +121,7 @@ ${
   lic.length
     ? `<h2>Licences</h2>${spare || onBlocked ? `<p>${[spare && `${spare} paid licence${spare === 1 ? ' is' : 's are'} not assigned to anyone`, onBlocked && `${onBlocked} ${onBlocked === 1 ? 'is' : 'are'} on accounts that are switched off`].filter(Boolean).join('; ')}. These could be removed to save money.</p>` : ''}
       <table><thead><tr><th>Licence</th><th class="n">Owned</th><th class="n">In use</th><th class="n">Spare</th><th class="n">On switched-off accounts</th></tr></thead><tbody>${lic
-        .map((l) => `<tr><td>${esc(l.name)}</td><td class="n">${l.total}</td><td class="n">${l.used}</td><td class="n">${l.spare || ''}</td><td class="n">${l.blocked || ''}</td></tr>`)
+        .map((l) => `<tr><td>${esc(l.name)}${l.counted ? '' : ` <span class="why">(${esc(leftOutWhy(l).toLowerCase())})</span>`}</td><td class="n">${l.total}</td><td class="n">${l.used}</td><td class="n">${l.counted ? l.spare || '' : ''}</td><td class="n">${l.counted ? l.blocked || '' : ''}</td></tr>`)
         .join('')}</tbody></table>
       ${renew.length ? `<p class="why">${renew.map((r) => `${esc(r.name)} ${r.trial ? 'trial ends' : 'renews'} on ${esc(date(r.at))}.`).join(' ')}</p>` : ''}`
     : ''

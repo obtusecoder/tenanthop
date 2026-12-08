@@ -57,7 +57,7 @@ test('baseline: MFA, admins, SMTP AUTH and forwarding', () => {
   assert.ok(Object.values(none).every((x) => x.status === 'unknown'), 'an empty report says unknown, not ok');
 });
 
-test('licence overview: spare and on blocked users, free ones left out', () => {
+test('licence overview: spare and on blocked users, free ones listed but flagged', () => {
   const d = {
     licences: [
       { name: 'Microsoft 365 Business Premium', total: 10, used: 8, free: false },
@@ -65,7 +65,10 @@ test('licence overview: spare and on blocked users, free ones left out', () => {
     ],
     users: [{ enabled: false, licences: ['Microsoft 365 Business Premium'] }, { enabled: true, licences: ['Microsoft 365 Business Premium'] }],
   };
-  assert.deepEqual(licenceUse(d), [{ name: 'Microsoft 365 Business Premium', total: 10, used: 8, spare: 2, blocked: 1 }]);
+  assert.deepEqual(licenceUse(d), [
+    { name: 'Microsoft 365 Business Premium', total: 10, used: 8, spare: 2, blocked: 1 },
+    { name: 'Teams Exploratory', total: 100, used: 1, spare: 99, blocked: 0, free: true },
+  ]);
 });
 
 test('Secure Score history: a point a week, and the newest', () => {
@@ -208,4 +211,24 @@ test('PowerShell: a job for several tenants signs in to each in turn', () => {
   assert.match(sc, /-DelegatedOrganization 'b\.onmicrosoft\.com'/);
   assert.match(sc, /B''s/);
   assert.throws(() => ps.buildBulkScript({ targets: [{ tenantName: 'A', conn: { upn: 'a@a.com' } }], taskId: 'cal-grant', values: {} }), /PS_BAD_INPUT/, 'jobs with names typed in run for one tenant');
+});
+
+test('licences: nonprofit grants are left out of unused licences, unless counted by hand', () => {
+  const { leftOut, isNonprofit } = require('../src/report/skus');
+  assert.ok(isNonprofit('M365_BUSINESS_BASIC_NONPROFIT'));
+  assert.ok(isNonprofit('Microsoft 365 Business Basic (Nonprofit grant)'));
+  assert.ok(!isNonprofit('Microsoft 365 Business Premium'));
+  assert.ok(leftOut({ name: 'Microsoft 365 Business Basic Grant for Nonprofits' }));
+  assert.ok(!leftOut({ name: 'Microsoft 365 Business Basic Grant for Nonprofits' }, { 'Microsoft 365 Business Basic Grant for Nonprofits': false }), 'counted by hand');
+  assert.ok(leftOut({ name: 'Microsoft 365 Business Basic' }, { 'Microsoft 365 Business Basic': true }), 'left out by hand');
+  const { renderOverviewReport } = require('../src/report/overview');
+  const meta = { createdAt: NOW, summary: { baseline: [], licenceUse: [{ name: 'Business Basic Nonprofit', total: 300, used: 12, spare: 288, blocked: 0, nonprofit: true }, { name: 'Microsoft 365 Business Premium', total: 10, used: 8, spare: 2, blocked: 0 }] } };
+  const html = renderOverviewReport([{ name: 'Charity', meta }], { now: NOW, prices: { 'Business Basic Nonprofit': 5, 'Microsoft 365 Business Premium': 18 } });
+  assert.match(html, /Business Basic Nonprofit \(nonprofit, not counted\)/, 'still listed');
+  assert.match(html, /<b>2<\/b><span>paid licences unused|£36/, 'only the paid one is added up');
+  assert.doesNotMatch(html, /£1,476|1476/, 'the nonprofit one costs nothing');
+  assert.match(html, /2 paid licences are not assigned/);
+  // A blocked user with only a nonprofit grant isn't paying for anything.
+  const b = byId(baseline({ users: [{ id: 'x', name: 'Gone', enabled: false, licences: ['Business Basic Nonprofit'] }], licences: [{ name: 'Business Basic Nonprofit', nonprofit: true }] }));
+  assert.equal(b.licences.status, 'ok');
 });

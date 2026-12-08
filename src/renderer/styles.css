@@ -2655,3 +2655,12 @@ details.accept .btn {
 [data-brand-name] {
   max-width: 420px;
 }
+
+.doc table.list tr.uncounted td {
+  color: var(--muted);
+}
+
+.ov-body table.list td:nth-child(2) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}

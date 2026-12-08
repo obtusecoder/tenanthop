@@ -4,7 +4,7 @@
 // missing) the rest of the report still works and that part says why.
 
 const { mapLimit } = require('./api');
-const { skuName, isFreeSku } = require('./skus');
+const { skuName, isFreeSku, isNonprofit } = require('./skus');
 const { checkDomain } = require('../mailcheck');
 
 const MAX_MAILBOX_STATS = 2000;
@@ -199,6 +199,7 @@ async function collect({ graph, exchange, dns = null }, { onProgress = () => {},
         warning,
         suspended,
         free: isFreeSku(s.skuPartNumber),
+        nonprofit: isNonprofit(s.skuPartNumber),
         status: s.capabilityStatus || '',
       });
     }

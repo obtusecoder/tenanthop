@@ -106,6 +106,25 @@ const NAMES = {
 // Free and trial SKUs: spare seats of these are not wasted money.
 const FREE = /^(FLOW_FREE|POWER_BI_STANDARD|TEAMS_EXPLORATORY|Microsoft_Teams_Exploratory_Dept|TEAMS_FREE|POWERAPPS_VIRAL|POWERAPPS_DEV|WINDOWS_STORE|RMSBASIC|STREAM|CCIBOTS_PRIVPREV_VIRAL|MICROSOFT_BUSINESS_CENTER|.*_VIRAL|.*TRIAL.*|PHONESYSTEM_VIRTUALUSER|MCOPSTNC)$/i;
 
+// Nonprofit grants and donations (free or nearly), going by the licence's code or name. Some
+// nonprofit licences use the normal code, so these can also be left out by hand.
+const NONPROFIT = /non[\s_-]?profit|\bNPO\b|_NPO|donation|\bgrant\b|_GRANT|charit/i;
+function isNonprofit(nameOrCode) {
+  return NONPROFIT.test(String(nameOrCode || ''));
+}
+
+// Whether a licence is left out of the unused-licence totals (it still shows): your choice
+// (leaveOut[name] true or false) wins, otherwise free licences and nonprofit grants are.
+function leftOut(l, leaveOut = {}) {
+  const choice = leaveOut[l.name];
+  if (choice === true || choice === false) return choice;
+  return !!l.free || !!l.nonprofit || isNonprofit(l.name);
+}
+// How a left-out licence is labelled.
+function leftOutWhy(l) {
+  return l.free ? 'Free' : l.nonprofit || isNonprofit(l.name) ? 'Nonprofit' : 'Not counted';
+}
+
 function skuName(part) {
   const p = String(part || '');
   return NAMES[p] || p.replace(/_/g, ' ').trim() || 'Unknown licence';
@@ -115,4 +134,4 @@ function isFreeSku(part) {
   return FREE.test(String(part || ''));
 }
 
-module.exports = { skuName, isFreeSku, NAMES };
+module.exports = { skuName, isFreeSku, isNonprofit, leftOut, leftOutWhy, NAMES };

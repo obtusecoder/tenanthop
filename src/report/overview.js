@@ -5,6 +5,7 @@
 
 const { esc, date } = require('./render');
 const { CHECKS } = require('./baseline');
+const { leftOut, leftOutWhy } = require('./skus');
 
 const SHORT = {
   mfa: 'MFA',
@@ -43,7 +44,8 @@ function money(n, cur) {
  * @param {Array<{name, meta, prev?, accepted?}>} tenants  every saved tenant: its newest report (or null), an older one to compare with, accepted checks
  * @param {{now?, jobTitle?, prices?, currency?, by?}} opts
  */
-function renderOverviewReport(tenants, { now = Date.now(), jobTitle = () => '', prices = {}, currency = '£', by = '' } = {}) {
+function renderOverviewReport(tenants, { now = Date.now(), jobTitle = () => '', prices = {}, currency = '£', by = '', leaveOut = {} } = {}) {
+  const counted = (l) => !leftOut(l, leaveOut);
   const rows = tenants
     .filter((t) => t.meta && Array.isArray(t.meta.summary && t.meta.summary.baseline))
     .map((t) => ({ ...t, base: withAccepted(t.meta.summary.baseline, t.accepted) }))
@@ -75,12 +77,14 @@ function renderOverviewReport(tenants, { now = Date.now(), jobTitle = () => '', 
 
   // Licences not used, and what they cost a month where a price is set.
   const lic = [];
-  for (const t of tenants) if (t.meta) for (const l of t.meta.summary.licenceUse || []) if (l.spare > 0 || l.blocked > 0) lic.push({ ...l, tenant: t.name, price: prices[l.name] || 0 });
-  lic.sort((a, b) => a.tenant.localeCompare(b.tenant) || a.name.localeCompare(b.name));
-  const spare = lic.reduce((n, l) => n + l.spare, 0);
-  const blocked = lic.reduce((n, l) => n + l.blocked, 0);
-  const priced = lic.some((l) => l.price);
-  const waste = lic.reduce((n, l) => n + (l.spare + l.blocked) * l.price, 0);
+  // Free and nonprofit licences are listed too, but not added up.
+  for (const t of tenants) if (t.meta) for (const l of t.meta.summary.licenceUse || []) if (l.spare > 0 || l.blocked > 0) lic.push({ ...l, tenant: t.name, counted: counted(l), price: counted(l) ? prices[l.name] || 0 : 0 });
+  lic.sort((a, b) => a.tenant.localeCompare(b.tenant) || Number(b.counted) - Number(a.counted) || a.name.localeCompare(b.name));
+  const paidLic = lic.filter((l) => l.counted);
+  const spare = paidLic.reduce((n, l) => n + l.spare, 0);
+  const blocked = paidLic.reduce((n, l) => n + l.blocked, 0);
+  const priced = paidLic.some((l) => l.price);
+  const waste = paidLic.reduce((n, l) => n + (l.spare + l.blocked) * l.price, 0);
 
   const urgent = rows.flatMap((r) => (r.meta.summary.urgent || []).map((u) => ({ tenant: r.name, text: u, at: r.meta.createdAt })));
   const soon = tenants
@@ -99,7 +103,7 @@ function renderOverviewReport(tenants, { now = Date.now(), jobTitle = () => '', 
   const todo = rows
     .map((r) => {
       const items = problems(r.base).sort((a, b) => (a.status === 'bad' ? 0 : 1) - (b.status === 'bad' ? 0 : 1));
-      const l = (r.meta.summary.licenceUse || []).filter((x) => x.spare > 0);
+      const l = (r.meta.summary.licenceUse || []).filter((x) => x.spare > 0 && counted(x));
       if (!items.length && !l.length) return '';
       return `<section class="tenant"><h3>${esc(r.name)} <span class="when">report ${esc(date(r.meta.createdAt))}</span></h3><table class="todo"><tbody>${items
         .map((b) => {
@@ -170,7 +174,7 @@ footer{margin-top:18px;padding-top:4px;border-top:1px solid var(--line);color:va
   ${stat(fixes, 'things to fix')}
   ${stat(improves, 'could be better')}
   ${compared.length ? stat(fixedTotal, `fixed since ${compared.length === 1 ? 'the report before' : 'earlier reports'}`, fixedTotal ? 'good' : '') : ''}
-  ${lic.length ? stat(priced ? money(waste, currency) : spare + blocked, priced ? 'a month on unused licences' : 'paid licences unused') : ''}
+  ${paidLic.length ? stat(priced ? money(waste, currency) : spare + blocked, priced ? 'a month on unused licences' : 'paid licences unused') : ''}
 </div>
 
 ${
@@ -211,9 +215,9 @@ ${todo ? `<h2 class="page">What needs changing, by customer</h2>${todo}` : ''}
 
 ${
   lic.length
-    ? `<h2>Licences</h2><p>${[spare && `${spare} paid licence${spare === 1 ? ' is' : 's are'} not assigned to anyone`, blocked && `${blocked} ${blocked === 1 ? 'is' : 'are'} on blocked users`].filter(Boolean).join('; ')}${priced ? `: ${money(waste, currency)} a month, ${money(waste * 12, currency)} a year, where prices are set` : ''}.</p>
+    ? `<h2>Licences</h2><p>${paidLic.length ? `${[spare && `${spare} paid licence${spare === 1 ? ' is' : 's are'} not assigned to anyone`, blocked && `${blocked} ${blocked === 1 ? 'is' : 'are'} on blocked users`].filter(Boolean).join('; ')}${priced ? `: ${money(waste, currency)} a month, ${money(waste * 12, currency)} a year, where prices are set` : ''}.` : 'Every paid licence is in use.'}${lic.length > paidLic.length ? ' Free and nonprofit licences are listed but not added up.' : ''}</p>
       <table><thead><tr><th>Customer</th><th>Licence</th><th class="n">Owned</th><th class="n">In use</th><th class="n">Not assigned</th><th class="n">On blocked users</th>${priced ? '<th class="n">Cost a month</th>' : ''}</tr></thead><tbody>${lic
-        .map((l) => `<tr><td>${esc(l.tenant)}</td><td>${esc(l.name)}</td><td class="n">${l.total}</td><td class="n">${l.used}</td><td class="n">${l.spare || ''}</td><td class="n">${l.blocked || ''}</td>${priced ? `<td class="n">${l.price ? money((l.spare + l.blocked) * l.price, currency) : ''}</td>` : ''}</tr>`)
+        .map((l) => `<tr${l.counted ? '' : ' class="note"'}><td>${esc(l.tenant)}</td><td>${esc(l.name)}${l.counted ? '' : ` (${esc(leftOutWhy(l).toLowerCase())}, not counted)`}</td><td class="n">${l.total}</td><td class="n">${l.used}</td><td class="n">${l.spare || ''}</td><td class="n">${l.blocked || ''}</td>${priced ? `<td class="n">${l.price ? money((l.spare + l.blocked) * l.price, currency) : ''}</td>` : ''}</tr>`)
         .join('')}</tbody></table>`
     : ''
 }

@@ -27,6 +27,8 @@ const CHECKS = [
 ];
 const STALE_DAYS = 90;
 
+const { isNonprofit } = require('./skus');
+
 const DAY = 864e5;
 const domainOf = (a) => String(a || '').split('@')[1]?.toLowerCase() || '';
 
@@ -150,7 +152,9 @@ function baseline(d) {
     else set('forwarding', 'ok', 'No mailbox forwards outside.');
   }
 
-  const blocked = (d.users || []).filter((u) => !u.enabled && u.licences && u.licences.length);
+  // Only licences that cost money: free ones and nonprofit grants on a blocked user cost nothing.
+  const paid = new Set((d.licences || []).filter((l) => !l.free && !l.nonprofit && !isNonprofit(l.name)).map((l) => l.name));
+  const blocked = (d.users || []).filter((u) => !u.enabled && (u.licences || []).some((l) => paid.has(l) || !(d.licences || []).some((x) => x.name === l)));
   if (!(d.users || []).length) set('licences', 'unknown', "The report couldn't read users.");
   else if (blocked.length) set('licences', 'warn', `${blocked.length} blocked: ${blocked.slice(0, 6).map((u) => u.name).join(', ')}${blocked.length > 6 ? '…' : ''}.`);
   else set('licences', 'ok', 'None.');
@@ -166,15 +170,24 @@ function baseline(d) {
 }
 
 /**
- * Licences for the overview: paid ones only, with how many are spare and how many are on
- * blocked users. [{ name, total, used, spare, blocked }]
+ * Licences for the overview, with how many are spare and how many are on blocked users.
+ * Free ones and nonprofit grants are included (to show them) but flagged, so they aren't
+ * added up as wasted. [{ name, total, used, spare, blocked, free?, nonprofit? }]
  */
 function licenceUse(d) {
   const blocked = new Map();
   for (const u of d.users || []) if (!u.enabled) for (const l of u.licences || []) blocked.set(l, (blocked.get(l) || 0) + 1);
   return (d.licences || [])
-    .filter((l) => !l.free && l.total > 0)
-    .map((l) => ({ name: l.name, total: l.total, used: l.used, spare: Math.max(0, l.total - l.used), blocked: blocked.get(l.name) || 0 }));
+    .filter((l) => l.total > 0)
+    .map((l) => ({
+      name: l.name,
+      total: l.total,
+      used: l.used,
+      spare: Math.max(0, l.total - l.used),
+      blocked: blocked.get(l.name) || 0,
+      ...(l.free ? { free: true } : {}),
+      ...(l.nonprofit || isNonprofit(l.name) ? { nonprofit: true } : {}),
+    }));
 }
 
 // Mailboxes 80% full or more, fullest first: [{ name, address, type, size, quota, pct }]

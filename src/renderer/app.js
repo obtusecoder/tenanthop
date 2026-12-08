@@ -2444,6 +2444,25 @@
     return rows.sort((a, b) => a.t.name.localeCompare(b.t.name));
   }
 
+  // Left out of the unused-licence totals (still shown): your choice wins, otherwise free
+  // licences and nonprofit grants are.
+  const NONPROFIT = /non[\s_-]?profit|\bNPO\b|_NPO|donation|\bgrant\b|_GRANT|charit/i;
+  function licenceLeftOut(l) {
+    const choice = ((state.app && state.app.licenceLeaveOut) || {})[l.name];
+    if (choice === true || choice === false) return choice;
+    return !!l.free || !!l.nonprofit || NONPROFIT.test(l.name || '');
+  }
+  const licenceKind = (l) => (l.free ? 'Free' : l.nonprofit || NONPROFIT.test(l.name || '') ? 'Nonprofit' : 'Not counted');
+
+  // What each licence costs a month (yearly prices divided by 12).
+  function monthlyPrices() {
+    const p = (state.app && state.app.licencePrices) || {};
+    const per = (state.app && state.app.licencePeriods) || {};
+    const out = {};
+    for (const [k, v] of Object.entries(p)) out[k] = per[k] === 'year' ? v / 12 : v;
+    return out;
+  }
+
   function money(n) {
     const cur = (state.app && state.app.currency) || '£';
     return `${cur}${Number(n).toLocaleString('en-GB', { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 })}`;
@@ -2465,19 +2484,27 @@
     const rows = overviewRows();
     const withBase = rows.filter((x) => Array.isArray(x.s.baseline));
     for (const x of withBase) x.base = baseOf(x.t, x.s);
-    const prices = (state.app && state.app.licencePrices) || {};
+    const prices = monthlyPrices();
 
     // Licences with something to act on, with their cost where a price is set.
     const lic = [];
-    for (const x of rows) for (const l of x.s.licenceUse || []) if (l.spare > 0 || l.blocked > 0) lic.push({ ...l, t: x.t, r: x.r, cost: (l.spare + l.blocked) * (prices[l.name] || 0) });
+    // Free and nonprofit licences are listed, but not added up.
+    for (const x of rows)
+      for (const l of x.s.licenceUse || []) {
+        if (!(l.spare > 0 || l.blocked > 0)) continue;
+        const counted = !licenceLeftOut(l);
+        lic.push({ ...l, t: x.t, r: x.r, counted, cost: counted ? (l.spare + l.blocked) * (prices[l.name] || 0) : 0 });
+      }
+    lic.sort((a, b) => a.t.name.localeCompare(b.t.name) || Number(b.counted) - Number(a.counted) || a.name.localeCompare(b.name));
     const waste = lic.reduce((n, l) => n + l.cost, 0);
+    const paidCount = lic.filter((l) => l.counted).length;
     const urgent = rows.flatMap((x) => (x.s.urgent || []).map((u) => ({ text: u, t: x.t, r: x.r })));
     const changed = rows.filter((x) => Array.isArray(x.s.changeGroups) && x.s.changeGroups.length);
     const now = Date.now();
     const renew = rows.flatMap((x) => (x.s.renewals || []).map((l) => ({ ...l, t: x.t }))).filter((l) => l.at <= now + 120 * 864e5).sort((a, b) => a.at - b.at);
     const full = rows.flatMap((x) => (x.s.mailboxFull || []).map((m) => ({ ...m, t: x.t, r: x.r }))).sort((a, b) => b.pct - a.pct);
     const toFix = withBase.reduce((n, x) => n + x.base.filter((b) => b.status === 'bad').length, 0);
-    const counts = { security: toFix, licences: lic.length ? (waste ? money(waste) : lic.length) : 0, changes: changed.length, renewals: renew.filter((l) => l.at <= now + 30 * 864e5).length, mailboxes: full.length };
+    const counts = { security: toFix, licences: paidCount ? (waste ? money(waste) : paidCount) : 0, changes: changed.length, renewals: renew.filter((l) => l.at <= now + 30 * 864e5).length, mailboxes: full.length };
     const tab = ovTab();
 
     el.innerHTML = `
@@ -2532,8 +2559,7 @@
     if (onlyBox) onlyBox.onchange = () => ((state.overviewProblems = onlyBox.checked), renderOverview(el));
     const runMissing = $('[data-run-missing]', el);
     if (runMissing) runMissing.onclick = () => runReportsFor(runMissing.dataset.runMissing.split(','));
-    const pricesBtn = $('[data-prices]', el);
-    if (pricesBtn) pricesBtn.onclick = () => licencePrices(rows);
+    $$('[data-prices]', el).forEach((b) => (b.onclick = () => licencePrices(rows)));
     $$('[data-ov-tenant]', el).forEach((b) => (b.onclick = () => showTenant(b.dataset.ovTenant)));
     $$('[data-ov-cell]', el).forEach(
       (b) =>
@@ -2607,10 +2633,12 @@
   }
 
   function ovLicences(lic, waste, rows) {
-    const spare = lic.reduce((n, l) => n + l.spare, 0);
-    const blocked = lic.reduce((n, l) => n + l.blocked, 0);
-    const anyPrice = lic.some((l) => l.cost);
-    if (!lic.length) return `<p class="muted">${rows.some((x) => x.s.licenceUse) ? 'Every paid licence is assigned, and none are on blocked users.' : 'Licence details come with reports made with TenantHop 1.8.0 or later.'}</p>`;
+    const paid = lic.filter((l) => l.counted);
+    const spare = paid.reduce((n, l) => n + l.spare, 0);
+    const blocked = paid.reduce((n, l) => n + l.blocked, 0);
+    const anyPrice = paid.some((l) => l.cost);
+    const outNote = lic.length > paid.length ? `<p class="hint">Free and nonprofit licences are listed, greyed out, but not added up. <button class="link-btn" data-prices>Choose which count</button></p>` : '';
+    if (!lic.length) return `<p class="muted">${rows.some((x) => x.s.licenceUse) ? 'Every licence is assigned, and none are on blocked users.' : 'Licence details come with reports made with TenantHop 1.8.0 or later.'}</p>`;
     return `
       <div class="ov-sum">
         <div><b>${spare}</b><span>paid licence${spare === 1 ? '' : 's'} not assigned</span></div>
@@ -2619,11 +2647,12 @@
         <button class="btn small" data-prices>${anyPrice ? 'Licence prices…' : 'Add licence prices…'}</button>
       </div>
       ${anyPrice ? '' : '<p class="hint">Add what each licence costs you a month to see the money spent on licences nobody uses.</p>'}
+      ${outNote}
       <table class="list"><colgroup><col class="c-name" /><col /><col class="c-num" /><col class="c-num" /><col class="c-num" /><col class="c-num" /><col class="c-num" /></colgroup>
         <thead><tr><th>Tenant</th><th>Licence</th><th class="num">Owned</th><th class="num">In use</th><th class="num">Not assigned</th><th class="num">On blocked users</th><th class="num">A month</th></tr></thead><tbody>${lic
           .map(
-            (l) => `<tr><td><span class="nm">${markEl(l.t.name)}${esc(l.t.name)}</span></td><td>${esc(l.name)}</td><td class="num">${l.total}</td><td class="num">${l.used}</td>
-              <td class="num">${l.spare ? `<span class="warn-text">${l.spare}</span>` : ''}</td><td class="num">${l.blocked ? `<button class="link-btn warn-text" data-ropen="${esc(l.r.id)}" data-part="licences">${l.blocked}</button>` : ''}</td>
+            (l) => `<tr class="${l.counted ? '' : 'uncounted'}"><td><span class="nm">${markEl(l.t.name)}${esc(l.t.name)}</span></td><td>${esc(l.name)}${l.counted ? '' : ` <span class="hb">${esc(licenceKind(l))}</span>`}</td><td class="num">${l.total}</td><td class="num">${l.used}</td>
+              <td class="num">${l.spare ? (l.counted ? `<span class="warn-text">${l.spare}</span>` : l.spare) : ''}</td><td class="num">${l.blocked ? `<button class="link-btn${l.counted ? ' warn-text' : ''}" data-ropen="${esc(l.r.id)}" data-part="licences">${l.blocked}</button>` : ''}</td>
               <td class="num">${l.cost ? esc(money(l.cost)) : '<span class="muted">—</span>'}</td></tr>`
           )
           .join('')}</tbody></table>`;
@@ -2671,16 +2700,22 @@
 
   // What each licence costs a month, for the money spent on unused ones.
   async function licencePrices(rows) {
-    const names = [...new Set(rows.flatMap((x) => (x.s.licenceUse || []).map((l) => l.name)))].sort((a, b) => a.localeCompare(b));
+    const all = rows.flatMap((x) => x.s.licenceUse || []);
+    const names = [...new Set(all.map((l) => l.name))].sort((a, b) => a.localeCompare(b));
     if (!names.length) return;
+    const sample = (n) => all.find((l) => l.name === n);
+    const auto = (n) => !!sample(n).free || !!sample(n).nonprofit || NONPROFIT.test(n);
     const prices = { ...((state.app && state.app.licencePrices) || {}) };
+    const periods = { ...((state.app && state.app.licencePeriods) || {}) };
     const cur = (state.app && state.app.currency) || '£';
     const done = await modal(
       `<form autocomplete="off" novalidate><h2>Licence prices</h2>
-        <p class="muted">What each licence costs you a month, per user. Used only to add up money spent on licences nobody uses. Leave blank to skip one.</p>
+        <p class="muted">What each licence costs you, per user, a month or a year (for annual subscriptions paid up front), to add up the money spent on licences nobody uses. Leave a price blank to skip it. Untick <b>Count</b> to keep a licence on the list but out of the totals. Free licences and nonprofit grants start unticked; tick one if you pay for it.</p>
         <label class="check flat">Currency <select name="currency" class="autow">${['£', '€', '$'].map((c) => `<option ${c === cur ? 'selected' : ''}>${c}</option>`).join('')}</select></label>
         <div class="price-list">${names
-          .map((n) => `<label class="price-row"><span>${esc(n)}</span><span class="pi"><span class="cur">${esc(cur)}</span><input name="p" data-name="${esc(n)}" inputmode="decimal" value="${prices[n] != null ? esc(String(prices[n])) : ''}" placeholder="0.00" /></span></label>`)
+          .map(
+            (n) => `<div class="price-row"><span>${esc(n)}${auto(n) ? ` <span class="muted small">${esc(licenceKind(sample(n)).toLowerCase())}</span>` : ''}</span><span class="pi"><label class="check flat small"><input type="checkbox" name="count" data-name="${esc(n)}" ${licenceLeftOut(sample(n)) ? '' : 'checked'} /><span>Count</span></label><span class="cur">${esc(cur)}</span><input name="p" data-name="${esc(n)}" inputmode="decimal" aria-label="${esc(n)} price" value="${prices[n] != null ? esc(String(prices[n])) : ''}" placeholder="0.00" /><select name="per" data-name="${esc(n)}" class="autow" aria-label="${esc(n)} billed"><option value="month">a month</option><option value="year" ${periods[n] === 'year' ? 'selected' : ''}>a year</option></select></span></div>`
+          )
           .join('')}</div>
         <p class="error" data-err></p>
         <div class="modal-actions"><button type="button" class="btn" data-cancel>Cancel</button><button class="btn primary">Save prices</button></div></form>`,
@@ -2690,12 +2725,26 @@
         $('form', root).onsubmit = async (e) => {
           e.preventDefault();
           const err = $('[data-err]', root);
-          const list = $$('[name=p]', root).map((i) => [i.dataset.name, i.value.trim().replace(/^[£€$]/, '')]);
+          const list = $$('[name=p]', root).map((i) => [i.dataset.name, i.value.trim().replace(/^[£€$]/, '').replace(/,/g, '')]);
+          const perOf = (n) => $$('[name=per]', root).find((x) => x.dataset.name === n).value;
           const bad = list.find(([, v]) => v && !(Number(v) >= 0));
           if (bad) return (err.textContent = `${bad[0]}: type a number, e.g. 18.10`);
           try {
             if (sel.value !== cur) state.app.currency = await call('settings:currency', sel.value);
-            for (const [name, v] of list) if (String(prices[name] ?? '') !== v) state.app.licencePrices = await call('settings:licencePrice', { name, price: v === '' ? null : Number(v) });
+            for (const [name, v] of list) {
+              const per = perOf(name);
+              if (String(prices[name] ?? '') === v && (periods[name] || 'month') === per) continue;
+              const r = await call('settings:licencePrice', { name, price: v === '' ? null : Number(v), per });
+              state.app.licencePrices = r.prices;
+              state.app.licencePeriods = r.periods;
+            }
+            for (const b of $$('[name=count]', root)) {
+              const name = b.dataset.name;
+              const out = !b.checked;
+              if (out === licenceLeftOut(sample(name))) continue;
+              // Back to the automatic choice when it matches it; otherwise remember yours.
+              state.app.licenceLeaveOut = await call('settings:licenceLeaveOut', { name, leaveOut: out === auto(name) ? null : out });
+            }
             close(true);
           } catch (ex) {
             err.textContent = friendly(ex);

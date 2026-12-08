@@ -249,7 +249,7 @@ The rest is in tabs:
 | Tab | What it shows |
 |---|---|
 | **Security** | 17 checks for each tenant, grouped: *Sign-in* (MFA required, admins have MFA, old sign-in methods blocked), *Accounts* (2 to 4 Global Administrators, admin accounts not used for email, unused accounts, unused guests, who can approve apps, who can invite guests), *Mail* (SMTP AUTH off, SPF/DKIM/DMARC, DMARC enforced, no forwarding outside), *Logging* (mailbox auditing, the audit log) and *Other* (licences on blocked users, Secure Score 60% or more). Above the table: how many tenants have something to fix, how many problems can be fixed from TenantHop, and how many were fixed since reports 3 or more weeks before. |
-| **Licences** | Paid licences nobody is assigned to, and licences on blocked users, for every tenant. Click **Add licence prices…** to type what each costs you a month, and it adds up the money spent on them each month and year. |
+| **Licences** | Paid licences nobody is assigned to, and licences on blocked users, for every tenant. Click **Add licence prices…** to type what each costs you, a month or a year (for annual subscriptions paid up front), and it adds up the money spent on them each month and year. Free licences and nonprofit grants are listed, greyed out, but not added up; in the same window, untick **Count** to do the same for any other licence, or tick it for one you do pay for. |
 | **Changes** | Each tenant's changes since its report before. |
 | **Renewals** | Paid licences and trials that renew or end in the next 4 months, and licences that have expired or not been renewed, across every tenant, soonest first. |
 | **Mailboxes** | Mailboxes 80% full or more, across every tenant. |
