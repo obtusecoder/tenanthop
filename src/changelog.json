@@ -1,5 +1,12 @@
 [
   {
+    "version": "1.9.3",
+    "changes": [
+      "Licences no longer show seats as suspended when they were on an old subscription that ended and the licence has a subscription in use (after a renewal, say). They show as Active, with a note. Run reports again to correct older ones.",
+      "Rights Management Adhoc and other free sign-up licences, and any licence with 10,000 or more seats, are treated as free: listed, greyed out, but not counted as unused licences."
+    ]
+  },
+  {
     "version": "1.9.2",
     "changes": [
       "Licences no longer show as expired because of an old subscription that ended (a previous term, a trial, or one moved from another supplier) when the licence has a subscription in use. The renewal date is now the one in use, as in the admin portal. Run reports again to correct older ones."
