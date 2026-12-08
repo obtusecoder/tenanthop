@@ -1,5 +1,13 @@
 [
   {
+    "version": "1.7.0",
+    "changes": [
+      "PowerShell menu for each tenant (details panel, right-click menu, or \"contoso powershell\" in Ctrl+K): jobs for 365 settings that can only be changed with PowerShell, such as calendar permissions, meeting room settings, Full Access without automapping, shared mailbox sent items, SMTP AUTH, Focused Inbox, Reject Direct Send, the audit log and password never expires.",
+      "Each job opens a PowerShell window connected to the right service for the tenant, with the admin account filled in. You sign in with MFA as usual; TenantHop never gives PowerShell the password (it can copy it for 30 seconds for you to paste). Changes are shown and confirmed before they run, and the window stays open for more commands.",
+      "Type commands yourself: a PowerShell window connected to Exchange Online, Microsoft Graph, Teams, Security & Compliance or SharePoint, as you choose. Partner (MSP) accounts connect to the client, not your own organisation."
+    ]
+  },
+  {
     "version": "1.6.2",
     "changes": [
       "Look up no longer uses an admin email's domain when other saved tenants use that domain too (an MSP's own account, say). Before, it could save the MSP's tenant ID and domain against a client tenant. It now says to add the client's domain instead.",
