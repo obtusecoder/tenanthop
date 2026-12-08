@@ -1,5 +1,13 @@
 [
   {
+    "version": "1.9.1",
+    "changes": [
+      "Licences: free licences and nonprofit grants are still listed, greyed out, but no longer count towards unused licences or their cost. A Count tick in Licence prices changes this for any licence.",
+      "Licence prices can be a month or a year, for annual subscriptions.",
+      "The licences-on-blocked-users check only counts paid licences."
+    ]
+  },
+  {
     "version": "1.9.0",
     "changes": [
       "Overview in tabs: Security, Licences, Changes, Renewals and Mailboxes, with counts on each tab.",
