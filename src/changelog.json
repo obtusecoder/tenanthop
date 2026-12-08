@@ -1,5 +1,11 @@
 [
   {
+    "version": "1.7.1",
+    "changes": [
+      "PowerShell now opens in its own window on Windows. In 1.7.0 it started without a window, so nothing appeared."
+    ]
+  },
+  {
     "version": "1.7.0",
     "changes": [
       "PowerShell menu for each tenant (details panel, right-click menu, or \"contoso powershell\" in Ctrl+K): jobs for 365 settings that can only be changed with PowerShell, such as calendar permissions, meeting room settings, Full Access without automapping, shared mailbox sent items, SMTP AUTH, Focused Inbox, Reject Direct Send, the audit log and password never expires.",
