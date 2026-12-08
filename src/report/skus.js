@@ -115,4 +115,4 @@ function isFreeSku(part) {
   return FREE.test(String(part || ''));
 }
 
-module.exports = { skuName, isFreeSku };
+module.exports = { skuName, isFreeSku, NAMES };

@@ -1107,7 +1107,6 @@
     const open = tabForTenant(t.id);
     const startAcc = (open && accounts.find((a) => a.id === open.accountId)) || accounts[0];
     const groups = [...new Set(m.tasks.map((x) => x.group))];
-    const svcName = Object.fromEntries(m.services.map((x) => [x.key, x.name]));
     const first = prefs.task && (prefs.task === 'manual' || m.tasks.some((x) => x.id === prefs.task)) ? prefs.task : m.tasks[0].id;
 
     const formHtml = (taskId) => {
@@ -1123,16 +1122,27 @@
           <p class="hint">Read permissions are enough to look. To change things, add the matching write permission, e.g. User.ReadWrite.All. Microsoft asks you to approve new permissions the first time.</p>`;
       }
       const task = m.tasks.find((x) => x.id === taskId);
+      const opt = (i) => (i.optional ? ' <span class="muted small">(optional)</span>' : '');
+      const helpOf = (i) => (i.help ? `<span class="muted small">${esc(i.help)}</span>` : '');
+      const prefill = (i) => (i.prefill === 'domain' ? t.domain || '' : '');
+      const field = (i) => {
+        if (i.kind === 'choice') return `<label>${esc(i.label)}<select name="${esc(i.name)}">${i.options.map(([v, l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join('')}</select></label>`;
+        if (i.kind === 'check') return `<label class="check"><input type="checkbox" name="${esc(i.name)}" ${i.default ? 'checked' : ''} /><span>${esc(i.label)}</span></label>`;
+        if (i.kind === 'textarea') return `<label>${esc(i.label)}${opt(i)}<textarea name="${esc(i.name)}" rows="3" maxlength="2000" placeholder="${esc(i.placeholder || '')}"></textarea>${helpOf(i)}</label>`;
+        return `<label>${esc(i.label)}${opt(i)}<input name="${esc(i.name)}" value="${esc(prefill(i))}" placeholder="${esc(i.placeholder || '')}" spellcheck="false" autocomplete="off" />${helpOf(i)}</label>`;
+      };
+      const checks = task.inputs.filter((i) => i.kind === 'check');
       return `<h3>${esc(task.title)}</h3>
         <p>${esc(task.help)}</p>
-        ${task.inputs
-          .map((i) =>
-            i.kind === 'choice'
-              ? `<label>${esc(i.label)}<select name="${esc(i.name)}">${i.options.map(([v, l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join('')}</select></label>`
-              : `<label>${esc(i.label)}<input name="${esc(i.name)}" placeholder="${esc(i.placeholder || '')}" spellcheck="false" autocomplete="off" />${i.help ? `<span class="muted small">${esc(i.help)}</span>` : ''}</label>`
-          )
-          .join('')}
-        <p class="ps-note">${task.change ? `${icon('alert')}Changes a setting. PowerShell shows the commands and asks before running them.` : 'Only looks: nothing is changed.'} Connects to ${esc(svcName[task.service])}.</p>`;
+        ${task.inputs.filter((i) => i.kind !== 'check').map(field).join('')}
+        ${checks.length ? `<div class="ps-checks">${checks.map(field).join('')}</div>` : ''}
+        <p class="ps-note">${
+          task.steps
+            ? `${icon('alert')}Each change is shown and asked about on its own in PowerShell, so you can skip any.`
+            : task.change
+              ? `${icon('alert')}Changes a setting. PowerShell shows the commands and asks before running them.`
+              : 'Only looks: nothing is changed.'
+        } Connects to ${esc(task.connects)}.</p>`;
     };
 
     await modal(
@@ -1191,7 +1201,7 @@
           } else {
             out.taskId = current;
             out.values = {};
-            for (const el of $$('[data-form] input, [data-form] select', root)) out.values[el.name] = el.value;
+            for (const el of $$('[data-form] input, [data-form] select, [data-form] textarea', root)) out.values[el.name] = el.type === 'checkbox' ? (el.checked ? 'yes' : 'no') : el.value;
           }
           return out;
         };

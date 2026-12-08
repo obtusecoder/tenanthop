@@ -7,6 +7,8 @@
 // (and do MFA) in Microsoft's own sign-in window. The password is never put in the script.
 // Jobs that change something show the commands and ask before running them.
 
+const { NAMES } = require('./report/skus');
+
 // A PowerShell single-quoted string. Curly quotes count as quotes in PowerShell too.
 function q(s) {
   return `'${String(s ?? '')
@@ -41,6 +43,7 @@ const ON_OFF = [
 const mailbox = (label = 'Mailbox', help = 'Email address or name') => ({ name: 'mailbox', kind: 'text', label, help, placeholder: 'reception@contoso.com' });
 const user = (label = 'Person', help = 'Email address of the person getting access') => ({ name: 'user', kind: 'text', label, help, placeholder: 'sam@contoso.com' });
 const onoff = (label = 'Change') => ({ name: 'state', kind: 'choice', label, options: ON_OFF });
+const check = (name, label, on = true) => ({ name, kind: 'check', label, default: on });
 
 // The calendar folder's identity, whatever language the mailbox is in ("Calendar", "Kalender"...).
 const CAL_ID = `$mbx = (Get-Mailbox -Identity $Mailbox).PrimarySmtpAddress
@@ -264,6 +267,325 @@ Get-MgUser -UserId $Mailbox -Property UserPrincipalName, PasswordPolicies | Form
     inputs: [],
     run: () => `Get-MgUser -All -Property UserPrincipalName, DisplayName, PasswordPolicies | Where-Object { $_.PasswordPolicies -match 'DisablePasswordExpiration' } | Format-Table DisplayName, UserPrincipalName -AutoSize`,
   },
+  {
+    id: 'user-pwreset',
+    group: 'Users',
+    service: 'graph',
+    scopes: ['User.ReadWrite.All', 'Directory.AccessAsUser.All'],
+    steps: true,
+    title: 'Reset a password',
+    help: 'Sets a strong temporary password, shows it and copies it so you can send it to them. You need a role that can reset this user\'s password (e.g. Helpdesk or User Administrator).',
+    inputs: [mailbox('User', 'Their sign-in name'), check('mustChange', 'They must change it when they next sign in', true), check('revoke', 'Sign them out everywhere too', false)],
+    run: () => `$global:THPw = New-THPassword
+Invoke-THStep "Set a new temporary password" {
+  Update-MgUser -UserId $Mailbox -PasswordProfile @{ Password = $global:THPw; ForceChangePasswordNextSignIn = ($MustChange -eq 'yes') }
+  Set-Clipboard -Value $global:THPw
+  Write-Host "  New password (copied): $($global:THPw)" -ForegroundColor Yellow
+} -Change
+if ($Revoke -eq 'yes') { Invoke-THStep "Sign them out everywhere" { Revoke-MgUserSignInSession -UserId $Mailbox | Out-Null } -Change }`,
+  },
+  {
+    id: 'user-hacked',
+    group: 'Users',
+    needs: ['graph'], // runs once Graph is connected; Exchange steps fail on their own if it isn't
+    services: ['graph', 'exchange'],
+    scopes: ['User.ReadWrite.All', 'Directory.AccessAsUser.All', 'AuditLog.Read.All', 'UserAuthenticationMethod.Read.All'],
+    steps: true,
+    title: 'Hacked account: lock it down and check it',
+    help: 'For an account someone else got into. First stops them (block sign-in, sign out everywhere, new password), then shows what they may have set up: inbox rules that forward or delete mail, mailbox forwarding, recent sign-ins and sign-in methods. Each change is asked about on its own.',
+    inputs: [
+      mailbox('User', 'Their sign-in name'),
+      check('block', 'Block sign-in', true),
+      check('revoke', 'Sign them out everywhere', true),
+      check('reset', 'Set a new temporary password', true),
+    ],
+    run: () => `$u = Get-MgUser -UserId $Mailbox -Property Id, DisplayName, UserPrincipalName, AccountEnabled
+Write-Host ("  " + $u.DisplayName + " (" + $u.UserPrincipalName + ")")
+if ($Block -eq 'yes') { Invoke-THStep "Block sign-in" { Update-MgUser -UserId $Mailbox -AccountEnabled:$false } -Change }
+if ($Revoke -eq 'yes') { Invoke-THStep "Sign them out everywhere" { Revoke-MgUserSignInSession -UserId $Mailbox | Out-Null } -Change }
+if ($Reset -eq 'yes') {
+  $global:THPw = New-THPassword
+  Invoke-THStep "Set a new temporary password" {
+    Update-MgUser -UserId $Mailbox -PasswordProfile @{ Password = $global:THPw; ForceChangePasswordNextSignIn = $true }
+    Set-Clipboard -Value $global:THPw
+    Write-Host "  New password (copied): $($global:THPw)" -ForegroundColor Yellow
+  } -Change
+}
+Invoke-THStep "Inbox rules that forward, redirect, delete or hide mail" {
+  $rules = @(Get-InboxRule -Mailbox $Mailbox -IncludeHidden -ErrorAction SilentlyContinue)
+  if (-not $rules) { $rules = @(Get-InboxRule -Mailbox $Mailbox) }
+  $global:THSus = @($rules | Where-Object { $_.ForwardTo -or $_.ForwardAsAttachmentTo -or $_.RedirectTo -or $_.DeleteMessage -or $_.MarkAsRead -or ("$($_.MoveToFolder)" -match 'RSS|Archive|Deleted|Junk|Conversation History') })
+  if ($global:THSus.Count) {
+    Write-Host "  Worth a look:" -ForegroundColor Yellow
+    $global:THSus | Format-Table Name, Enabled, ForwardTo, RedirectTo, DeleteMessage, MoveToFolder -Wrap | Out-Host
+  } else { Write-Host "  None found." -ForegroundColor Green }
+  Write-Host ("  " + $rules.Count + " inbox rule(s) in all.")
+}
+if ($global:THSus.Count) {
+  Invoke-THStep "Turn those rules off (they are kept, so you can look at them later)" {
+    $global:THSus | ForEach-Object { Disable-InboxRule -Identity $_.Identity -Confirm:$false }
+  } -Change
+}
+Invoke-THStep "Mailbox forwarding" {
+  $global:THMbx = Get-Mailbox -Identity $Mailbox
+  if ($global:THMbx.ForwardingSmtpAddress -or $global:THMbx.ForwardingAddress) {
+    Write-Host ("  Forwards to: " + $global:THMbx.ForwardingSmtpAddress + $global:THMbx.ForwardingAddress) -ForegroundColor Yellow
+  } else { Write-Host "  Not forwarded." -ForegroundColor Green }
+}
+if ($global:THMbx -and ($global:THMbx.ForwardingSmtpAddress -or $global:THMbx.ForwardingAddress)) {
+  Invoke-THStep "Stop the forwarding" { Set-Mailbox -Identity $Mailbox -ForwardingSmtpAddress $null -ForwardingAddress $null -DeliverToMailboxAndForward $false } -Change
+}
+Invoke-THStep "Recent sign-ins (needs Entra ID P1 or P2)" {
+  $who = $u.UserPrincipalName -replace "'", "''"
+  Get-MgAuditLogSignIn -Filter "userPrincipalName eq '$who'" -Top 25 |
+    Select-Object @{ n = 'When'; e = { $_.CreatedDateTime } }, @{ n = 'App'; e = { $_.AppDisplayName } }, @{ n = 'IP address'; e = { $_.IpAddress } },
+      @{ n = 'Where'; e = { "$($_.Location.City), $($_.Location.CountryOrRegion)" } }, @{ n = 'Result'; e = { if ($_.Status.ErrorCode -eq 0) { 'OK' } else { $_.Status.FailureReason } } } |
+    Format-Table -AutoSize | Out-Host
+}
+Invoke-THStep "Sign-in methods (look for any they don't recognise)" {
+  Get-MgUserAuthenticationMethod -UserId $Mailbox |
+    Select-Object @{ n = 'Method'; e = { ($_.AdditionalProperties['@odata.type'] -replace '#microsoft.graph.', '') -replace 'AuthenticationMethod$', '' } },
+      @{ n = 'Detail'; e = { $_.AdditionalProperties['displayName'] + $_.AdditionalProperties['phoneNumber'] + $_.AdditionalProperties['emailAddress'] } } |
+    Format-Table -AutoSize | Out-Host
+  Write-Host "  To remove one: Entra admin centre, Users, this user, Authentication methods." -ForegroundColor DarkGray
+}
+Show-THSummary ("Hacked account: " + $u.DisplayName + " (" + $u.UserPrincipalName + "), " + $TenantName + ", " + (Get-Date -Format 'd MMM yyyy HH:mm'))`,
+  },
+  {
+    id: 'user-leaver',
+    group: 'Users',
+    needs: ['graph'], // runs once Graph is connected; Exchange steps fail on their own if it isn't
+    services: ['graph', 'exchange'],
+    scopes: ['User.ReadWrite.All', 'Directory.AccessAsUser.All', 'GroupMember.ReadWrite.All'],
+    steps: true,
+    title: 'Leaver: close down an account',
+    help: 'For someone who has left. Their mailbox becomes a shared mailbox (so it keeps its mail without a licence), and whoever you name gets access to it. Untick anything you don\'t want. Each change is asked about on its own, and a summary is copied for the ticket.',
+    inputs: [
+      mailbox('Leaver', 'Their sign-in name'),
+      { name: 'manager', kind: 'text', optional: true, label: 'Give their mailbox to', help: 'Email address of who should see their mail (optional). It appears in their Outlook.', placeholder: 'manager@contoso.com' },
+      { name: 'ooo', kind: 'textarea', optional: true, label: 'Out-of-office reply', help: 'Optional. Sent to everyone who emails them.', placeholder: 'Sam has left Contoso. Please contact info@contoso.com.' },
+      check('block', 'Block sign-in', true),
+      check('reset', 'Set a random password nobody knows', true),
+      check('revoke', 'Sign them out everywhere', true),
+      check('shared', 'Convert the mailbox to shared', true),
+      check('hide', 'Hide them from the address book', true),
+      check('groups', 'Remove them from groups', true),
+      check('licences', 'Remove their licences (after converting to shared)', true),
+    ],
+    run: () => `$u = Get-MgUser -UserId $Mailbox -Property Id, DisplayName, UserPrincipalName, OnPremisesSyncEnabled
+Write-Host ("  " + $u.DisplayName + " (" + $u.UserPrincipalName + ")")
+if ($u.OnPremisesSyncEnabled) { Write-Host "  This account is synced from the on-site Active Directory: block it and hide it there too, or the next sync undoes it." -ForegroundColor Yellow }
+if ($Block -eq 'yes') { Invoke-THStep "Block sign-in" { Update-MgUser -UserId $u.Id -AccountEnabled:$false } -Change }
+if ($Reset -eq 'yes') { Invoke-THStep "Set a random password nobody knows" { Update-MgUser -UserId $u.Id -PasswordProfile @{ Password = (New-THPassword) + (New-THPassword); ForceChangePasswordNextSignIn = $false } } -Change }
+if ($Revoke -eq 'yes') { Invoke-THStep "Sign them out everywhere" { Revoke-MgUserSignInSession -UserId $u.Id | Out-Null } -Change }
+if ($Shared -eq 'yes') {
+  Invoke-THStep "Mailbox size" {
+    $st = Get-MailboxStatistics -Identity $Mailbox
+    Write-Host ("  " + $st.TotalItemSize + ", " + $st.ItemCount + " items")
+    $bytes = [double](("$($st.TotalItemSize)" -replace '.*\\(([\\d,]+) bytes\\).*', '$1') -replace ',', '')
+    if ($bytes -gt 50GB) { Write-Host "  Over 50 GB: a shared mailbox this big still needs a licence (e.g. Exchange Online Plan 2), so keep one on it." -ForegroundColor Yellow }
+  }
+  Invoke-THStep "Convert the mailbox to shared" { Set-Mailbox -Identity $Mailbox -Type Shared } -Change
+}
+if ($Ooo) {
+  Invoke-THStep "Turn on the out-of-office reply" { Set-MailboxAutoReplyConfiguration -Identity $Mailbox -AutoReplyState Enabled -InternalMessage $Ooo -ExternalMessage $Ooo -ExternalAudience All } -Change
+}
+if ($Manager) {
+  Invoke-THStep "Give $Manager access to the mailbox" { Add-MailboxPermission -Identity $Mailbox -User $Manager -AccessRights FullAccess -AutoMapping $true | Out-Null } -Change
+}
+if ($Hide -eq 'yes') { Invoke-THStep "Hide them from the address book" { Set-Mailbox -Identity $Mailbox -HiddenFromAddressListsEnabled $true } -Change }
+if ($Groups -eq 'yes') {
+  $global:THGroups = @(Get-MgUserMemberOf -UserId $u.Id -All | Where-Object { $_.AdditionalProperties['@odata.type'] -eq '#microsoft.graph.group' })
+  Write-Host ''
+  Write-Host ("Member of " + $global:THGroups.Count + " group(s): " + (($global:THGroups | ForEach-Object { $_.AdditionalProperties['displayName'] }) -join ', '))
+  if ($global:THGroups.Count) {
+    Invoke-THStep "Remove them from these groups" {
+      foreach ($g in $global:THGroups) {
+        $p = $g.AdditionalProperties
+        $name = $p['displayName']
+        try {
+          if ($p['groupTypes'] -contains 'DynamicMembership') { Write-Host "  $($name): dynamic group, left alone (it follows its rules)" -ForegroundColor Yellow; continue }
+          if ($p['onPremisesSyncEnabled']) { Write-Host "  $($name): synced from on-site AD, remove them there" -ForegroundColor Yellow; continue }
+          if ($p['mailEnabled'] -and -not ($p['groupTypes'] -contains 'Unified')) { Remove-DistributionGroupMember -Identity $p['mail'] -Member $u.UserPrincipalName -BypassSecurityGroupManagerCheck -Confirm:$false }
+          else { Remove-MgGroupMemberByRef -GroupId $g.Id -DirectoryObjectId $u.Id }
+          Write-Host "  $($name): removed"
+        } catch { Write-Host "  $($name): $($_.Exception.Message)" -ForegroundColor Red }
+      }
+    } -Change
+  }
+}
+if ($Licences -eq 'yes') {
+  $global:THSkus = @((Get-MgUserLicenseDetail -UserId $u.Id).SkuId)
+  if ($global:THSkus.Count) {
+    Invoke-THStep "Remove their licences ($((Get-MgUserLicenseDetail -UserId $u.Id).SkuPartNumber -join ', '))" { Set-MgUserLicense -UserId $u.Id -AddLicenses @() -RemoveLicenses $global:THSkus | Out-Null } -Change
+  } else { Write-Host ''; Write-Host 'No licences to remove.' }
+}
+Show-THSummary ("Leaver: " + $u.DisplayName + " (" + $u.UserPrincipalName + "), " + $TenantName + ", " + (Get-Date -Format 'd MMM yyyy HH:mm'))`,
+  },
+  {
+    id: 'user-starter',
+    group: 'Users',
+    needs: ['graph'], // runs once Graph is connected; Exchange steps fail on their own if it isn't
+    servicesFor: (v) => (v.groups || v.mailboxes ? ['graph', 'exchange'] : ['graph']),
+    scopes: ['User.ReadWrite.All', 'GroupMember.ReadWrite.All', 'Group.Read.All', 'Organization.Read.All'],
+    steps: true,
+    title: 'New starter: create an account',
+    help: 'Creates the user with a temporary password, lets you pick a licence from the ones the tenant has spare, adds them to groups and gives them shared mailboxes. A summary with their sign-in name and temporary password is copied, to send on.',
+    inputs: [
+      { name: 'first', kind: 'text', label: 'First name', placeholder: 'Sam' },
+      { name: 'last', kind: 'text', label: 'Last name', placeholder: 'Smith' },
+      { name: 'username', kind: 'text', optional: true, label: 'Username', help: 'The part before the @. Leave empty for first.last.', placeholder: 'sam.smith', pattern: '^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$', patternHelp: 'A username can only have letters, numbers, dots, dashes and underscores.' },
+      { name: 'domain', kind: 'text', label: 'Domain', prefill: 'domain', placeholder: 'contoso.com', pattern: '^[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$', patternHelp: 'Check the domain, e.g. contoso.com.' },
+      { name: 'title', kind: 'text', optional: true, label: 'Job title' },
+      { name: 'department', kind: 'text', optional: true, label: 'Department' },
+      { name: 'country', kind: 'choice', label: 'Where they work (for licences)', options: [['GB', 'United Kingdom'], ['IE', 'Ireland'], ['US', 'United States'], ['CA', 'Canada'], ['AU', 'Australia'], ['NZ', 'New Zealand'], ['DE', 'Germany'], ['FR', 'France'], ['ES', 'Spain'], ['NL', 'Netherlands'], ['IN', 'India'], ['ZA', 'South Africa']] },
+      { name: 'groups', kind: 'text', optional: true, label: 'Groups', help: 'Names, separated by commas (optional)', placeholder: 'All Staff, Sales' },
+      { name: 'mailboxes', kind: 'text', optional: true, label: 'Shared mailboxes', help: 'Addresses, separated by commas (optional). They get Full Access and Send As.', placeholder: 'info@contoso.com' },
+      check('licence', 'Choose a licence for them', true),
+    ],
+    run: () => `if (-not $Username) { $Username = (($First + '.' + $Last) -replace '[^A-Za-z0-9._-]', '').ToLower() }
+$Upn = "$Username@$Domain"
+$global:THPw = New-THPassword
+if (Get-MgUser -Filter "userPrincipalName eq '$($Upn -replace "'", "''")'" -ErrorAction SilentlyContinue) { throw "$Upn already exists." }
+Invoke-THStep "Create $First $Last ($Upn)" {
+  $p = @{ DisplayName = "$First $Last"; GivenName = $First; Surname = $Last; UserPrincipalName = $Upn; MailNickname = $Username; AccountEnabled = $true; UsageLocation = $Country
+    PasswordProfile = @{ Password = $global:THPw; ForceChangePasswordNextSignIn = $true } }
+  if ($Title) { $p.JobTitle = $Title }
+  if ($Department) { $p.Department = $Department }
+  $global:THNew = New-MgUser @p
+  Write-Host "  Created. Temporary password: $($global:THPw)" -ForegroundColor Yellow
+} -Change
+if (-not $global:THNew) { Show-THSummary "New starter $Upn was not created."; return }
+if ($Licence -eq 'yes') {
+  $skus = @(Get-MgSubscribedSku | Where-Object { $_.CapabilityStatus -eq 'Enabled' -and ($_.PrepaidUnits.Enabled - $_.ConsumedUnits) -gt 0 -and $_.AppliesTo -eq 'User' })
+  Write-Host ''
+  if (-not $skus.Count) { Write-Host 'No licences are spare. Buy one, then assign it in the admin centre.' -ForegroundColor Yellow }
+  else {
+    Write-Host 'Spare licences:' -ForegroundColor Cyan
+    for ($i = 0; $i -lt $skus.Count; $i++) { Write-Host ("  " + ($i + 1) + ". " + (Get-THSkuName $skus[$i].SkuPartNumber) + " (" + ($skus[$i].PrepaidUnits.Enabled - $skus[$i].ConsumedUnits) + " spare)") }
+    $n = Read-Host 'Number of the licence to give them (Enter for none)'
+    if ($n -match '^\\d+$' -and [int]$n -ge 1 -and [int]$n -le $skus.Count) {
+      $global:THSku = $skus[[int]$n - 1]
+      Invoke-THStep ("Give them " + (Get-THSkuName $global:THSku.SkuPartNumber)) { Set-MgUserLicense -UserId $global:THNew.Id -AddLicenses @(@{ SkuId = $global:THSku.SkuId }) -RemoveLicenses @() | Out-Null }
+      $global:THSummary += ("Licence: " + (Get-THSkuName $global:THSku.SkuPartNumber))
+    }
+  }
+}
+# Microsoft 365 and security groups straight away; distribution lists need their mailbox first.
+$global:THLists = @()
+foreach ($name in @($Groups -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })) {
+  $safe = $name -replace "'", "''"
+  $g = @(Get-MgGroup -Filter "displayName eq '$safe'")
+  if ($g.Count -ne 1) { Write-Host ''; Write-Host ("Group " + $name + ": found " + $g.Count + " groups called that, so it was left out.") -ForegroundColor Red; $global:THSummary += "Didn't work: group $name (found $($g.Count))"; continue }
+  if ($g[0].MailEnabled -and -not ($g[0].GroupTypes -contains 'Unified')) { $global:THLists += $g[0]; continue }
+  $global:THGroup = $g[0]
+  Invoke-THStep "Add them to $name" { New-MgGroupMember -GroupId $global:THGroup.Id -DirectoryObjectId $global:THNew.Id } -Change
+}
+$boxes = @($Mailboxes -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+if ($boxes.Count -or $global:THLists.Count) {
+  Write-Host ''
+  Write-Host 'Waiting for their mailbox (Microsoft makes it a few minutes after the licence)...'
+  $ready = $false
+  for ($t = 0; $t -lt 20 -and -not $ready; $t++) { if (Get-Mailbox -Identity $Upn -ErrorAction SilentlyContinue) { $ready = $true } else { Start-Sleep -Seconds 30 } }
+  if (-not $ready) { Write-Host "Their mailbox isn't there yet (does the licence include Exchange?). Add the distribution lists and shared mailboxes later." -ForegroundColor Yellow; $global:THSummary += "Not done yet (no mailbox): distribution lists and shared mailboxes" }
+  else {
+    foreach ($l in $global:THLists) {
+      $global:THList = $l
+      Invoke-THStep "Add them to $($l.DisplayName)" { Add-DistributionGroupMember -Identity $global:THList.Mail -Member $Upn -BypassSecurityGroupManagerCheck } -Change
+    }
+    foreach ($box in $boxes) {
+      Invoke-THStep "Full Access and Send As on $box" {
+        Add-MailboxPermission -Identity $box -User $Upn -AccessRights FullAccess -AutoMapping $true | Out-Null
+        Add-RecipientPermission -Identity $box -Trustee $Upn -AccessRights SendAs -Confirm:$false | Out-Null
+      } -Change
+    }
+  }
+}
+Show-THSummary ("New starter: $First $Last" + "\`r\`nSign in at https://www.office.com as $Upn" + "\`r\`nTemporary password: $($global:THPw) (they choose their own when they first sign in)")`,
+  },
+
+  // ---- mail
+  {
+    id: 'mail-trace',
+    group: 'Mail',
+    service: 'exchange',
+    title: 'Message trace: did an email arrive?',
+    help: 'Searches the last few days of mail by sender and/or recipient and shows whether each message was delivered, junked, quarantined or failed. Fill in at least one address.',
+    inputs: [
+      { name: 'sender', kind: 'text', optional: true, label: 'From', placeholder: 'someone@supplier.com' },
+      { name: 'recipient', kind: 'text', optional: true, label: 'To', placeholder: 'sam@contoso.com' },
+      { name: 'days', kind: 'choice', label: 'Look back', options: [['1', '1 day'], ['2', '2 days'], ['4', '4 days'], ['7', '7 days'], ['10', '10 days']] },
+    ],
+    check: (v) => (!v.sender && !v.recipient ? 'Fill in From, To or both.' : ''),
+    run: () => `$p = @{ StartDate = (Get-Date).AddDays(-[int]$Days); EndDate = (Get-Date) }
+if ($Sender) { $p.SenderAddress = $Sender }
+if ($Recipient) { $p.RecipientAddress = $Recipient }
+if (Get-Command Get-MessageTraceV2 -ErrorAction SilentlyContinue) { $r = @(Get-MessageTraceV2 @p -ResultSize 1000) } else { $r = @(Get-MessageTrace @p -PageSize 1000) }
+Write-Host ("  " + $r.Count + " message(s)") -ForegroundColor Cyan
+$r | Sort-Object Received -Descending | Format-Table @{ n = 'Received'; e = { $_.Received.ToLocalTime() } }, SenderAddress, RecipientAddress, Status, Subject -AutoSize -Wrap | Out-Host
+if ($r.Count -and (Get-Command Out-GridView -ErrorAction SilentlyContinue)) {
+  if ((Read-Host 'Open them in a window you can sort and filter? (Y/N)') -match '^[Yy]') { $r | Select-Object Received, SenderAddress, RecipientAddress, Status, Subject, MessageTraceId | Out-GridView -Title 'Message trace' }
+}
+Write-Host "Why one wasn't delivered: Get-MessageTraceDetailV2 -MessageTraceId <id> -RecipientAddress <address>" -ForegroundColor DarkGray`,
+  },
+  {
+    id: 'mbx-rules',
+    group: 'Mail',
+    service: 'exchange',
+    title: 'Show inbox rules and forwarding',
+    help: 'Every inbox rule on a mailbox and whether the mailbox forwards mail. Rules that forward, redirect or delete are the usual sign of a hacked account.',
+    inputs: [mailbox()],
+    run: () => `Get-InboxRule -Mailbox $Mailbox | Format-Table Name, Enabled, Priority, ForwardTo, RedirectTo, DeleteMessage, MoveToFolder -Wrap | Out-Host
+Get-Mailbox -Identity $Mailbox | Format-List ForwardingSmtpAddress, ForwardingAddress, DeliverToMailboxAndForward`,
+  },
+  {
+    id: 'mbx-hold',
+    group: 'Mail',
+    service: 'exchange',
+    change: true,
+    title: 'Litigation hold',
+    help: 'Keeps everything in a mailbox, even what the user deletes (on). Needs Exchange Online Plan 2, the Archiving add-on or an E3/E5 licence.',
+    inputs: [mailbox(), onoff('Litigation hold')],
+    run: () => `Set-Mailbox -Identity $Mailbox -LitigationHoldEnabled ($State -eq 'on')
+Get-Mailbox -Identity $Mailbox | Format-List LitigationHoldEnabled, LitigationHoldDate`,
+  },
+  {
+    id: 'dl-members',
+    group: 'Mail',
+    service: 'exchange',
+    title: 'Export a group\'s members',
+    help: 'Lists the members of a distribution list or Microsoft 365 group and saves them as a spreadsheet (CSV) in your Downloads folder.',
+    inputs: [{ name: 'group', kind: 'text', label: 'Group', help: 'Its email address or name', placeholder: 'sales@contoso.com' }],
+    run: () => `$g = Get-Recipient -Identity $Group
+if ($g.RecipientTypeDetails -eq 'GroupMailbox') { $m = @(Get-UnifiedGroupLinks -Identity $Group -LinkType Members -ResultSize Unlimited) }
+else { $m = @(Get-DistributionGroupMember -Identity $Group -ResultSize Unlimited) }
+$rows = $m | Select-Object @{ n = 'Name'; e = { $_.DisplayName } }, PrimarySmtpAddress, RecipientTypeDetails
+$rows | Format-Table -AutoSize | Out-Host
+$file = Join-Path ([Environment]::GetFolderPath('UserProfile')) ("Downloads\\" + (($g.DisplayName -replace '[\\\\/:*?"<>|]', '_') + ' members.csv'))
+$rows | Export-Csv -Path $file -NoTypeInformation -Encoding UTF8
+Write-Host ("  " + $rows.Count + " member(s), saved to " + $file) -ForegroundColor Green`,
+  },
+  {
+    id: 'org-calsharing',
+    group: 'Calendars',
+    service: 'exchange',
+    change: true,
+    title: 'What everyone sees in each other\'s calendars',
+    help: 'Sets what everyone in the organisation can see in every user\'s calendar (the "Default" permission). Free/busy only is Microsoft\'s setting; subject and location is common for small offices. Runs through every user mailbox, so it can take a while.',
+    inputs: [{ name: 'access', kind: 'choice', label: 'Everyone can see', options: [['AvailabilityOnly', 'Free/busy only'], ['LimitedDetails', 'Free/busy, subject and location'], ['Reviewer', 'Everything (read only)']] }],
+    run: () => `$list = @(Get-Mailbox -RecipientTypeDetails UserMailbox -ResultSize Unlimited)
+$i = 0
+foreach ($m in $list) {
+  $i++
+  Write-Progress -Activity 'Calendars' -Status $m.PrimarySmtpAddress -PercentComplete ($i * 100 / $list.Count)
+  try {
+    $cal = Get-MailboxFolderStatistics -Identity $m.PrimarySmtpAddress -FolderScope Calendar | Where-Object { $_.FolderType -eq 'Calendar' } | Select-Object -First 1
+    Set-MailboxFolderPermission -Identity ("$($m.PrimarySmtpAddress):" + ($cal.FolderPath -replace '/', '\\')) -User Default -AccessRights $Access -WarningAction SilentlyContinue
+  } catch { Write-Host "  $($m.PrimarySmtpAddress): $($_.Exception.Message)" -ForegroundColor Red }
+}
+Write-Progress -Activity 'Calendars' -Completed
+Write-Host ("  " + $list.Count + " calendar(s) set.")`,
+  },
 ];
 
 const DEFAULT_GRAPH_SCOPES = ['User.Read.All', 'Group.Read.All', 'Directory.Read.All'];
@@ -272,9 +594,13 @@ function taskById(id) {
   return TASKS.find((t) => t.id === id) || null;
 }
 
+const bad = (detail) => Object.assign(new Error('PS_BAD_INPUT'), { detail });
+
 /**
  * Checks what came from the window. Returns the clean values, or throws PS_BAD_INPUT.
- * Text: one line, no more than 320 characters. Choices: only their listed values.
+ *   text: one line, up to 320 characters (optional: may be empty; pattern: must match)
+ *   textarea: a message, up to 2,000 characters, kept as HTML lines (for out-of-office)
+ *   choice: only its listed values;  check: 'yes' or 'no'
  */
 function cleanValues(task, values = {}) {
   const out = {};
@@ -282,16 +608,38 @@ function cleanValues(task, values = {}) {
     const raw = values[input.name];
     if (input.kind === 'choice') {
       const ok = input.options.map(([v]) => v);
-      if (!ok.includes(raw)) throw Object.assign(new Error('PS_BAD_INPUT'), { detail: `Choose ${input.label.toLowerCase()}.` });
+      if (!ok.includes(raw)) throw bad(`Choose ${input.label.toLowerCase()}.`);
       out[input.name] = raw;
+    } else if (input.kind === 'check') {
+      out[input.name] = raw === true || raw === 'yes' || raw === 'on' ? 'yes' : 'no';
+    } else if (input.kind === 'textarea') {
+      const v = String(raw ?? '').trim();
+      if (!v && !input.optional) throw bad(`Fill in ${input.label.toLowerCase()}.`);
+      if (v.length > 2000) throw bad(`${input.label} is too long.`);
+      out[input.name] = v
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/\r?\n/g, '<br>');
     } else {
       const v = String(raw ?? '').replace(/[\r\n\t]+/g, ' ').trim();
-      if (!v) throw Object.assign(new Error('PS_BAD_INPUT'), { detail: `Fill in ${input.label.toLowerCase()}.` });
-      if (v.length > 320) throw Object.assign(new Error('PS_BAD_INPUT'), { detail: `${input.label} is too long.` });
+      if (!v && !input.optional) throw bad(`Fill in ${input.label.toLowerCase()}.`);
+      if (v.length > 320) throw bad(`${input.label} is too long.`);
+      if (v && input.pattern && !new RegExp(input.pattern).test(v)) throw bad(input.patternHelp || `Check ${input.label.toLowerCase()}.`);
       out[input.name] = v;
     }
   }
+  if (task.check) {
+    const why = task.check(out);
+    if (why) throw bad(why);
+  }
   return out;
+}
+
+// The services a job connects to (some depend on what was filled in).
+function servicesOf(task, v = {}) {
+  if (task.servicesFor) return task.servicesFor(v);
+  return task.services || [task.service];
 }
 
 // $Mailbox, $User... from the inputs: the job's commands use these, never the raw text.
@@ -338,6 +686,47 @@ const MODULE_HELPER = `function Use-THModule([string]$Name, [string]$Install) {
   } catch { Write-Host "Couldn't load $($Name): $($_.Exception.Message)" -ForegroundColor Red; return $false }
 }`;
 
+// For jobs made of several steps: each change is shown and asked about on its own, and
+// what happened is collected for a summary at the end.
+const STEP_HELPER = `$global:THSummary = @()
+function Invoke-THStep([string]$Title, [scriptblock]$Do, [switch]$Change) {
+  Write-Host ''
+  Write-Host $Title -ForegroundColor Cyan
+  if ($Change) {
+    Write-Host ('  ' + ($Do.ToString().Trim() -replace "\`r?\`n", "\`n  ")) -ForegroundColor DarkGray
+    if ((Read-Host '  Do this? (Y/N)') -notmatch '^[Yy]') { Write-Host '  Skipped.' -ForegroundColor Yellow; $global:THSummary += "Skipped: $Title"; return }
+  }
+  try {
+    $ErrorActionPreference = 'Stop'
+    & $Do
+    if ($Change) { Write-Host '  Done.' -ForegroundColor Green; $global:THSummary += "Done: $Title" }
+  } catch {
+    Write-Host "  It didn't work: $($_.Exception.Message)" -ForegroundColor Red
+    $global:THSummary += "Didn't work: $Title ($($_.Exception.Message))"
+  }
+}
+function New-THPassword {
+  $sets = 'ABCDEFGHJKLMNPQRSTUVWXYZ', 'abcdefghijkmnopqrstuvwxyz', '23456789', '!#%+=?@'
+  $all = -join $sets
+  $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+  do {
+    $b = New-Object byte[] 16
+    $rng.GetBytes($b)
+    $pw = -join ($b | ForEach-Object { $all[$_ % $all.Length] })
+  } until (($sets | Where-Object { $pw.IndexOfAny($_.ToCharArray()) -ge 0 }).Count -eq 4)
+  $pw
+}
+function Get-THSkuName([string]$Code) {
+  if ($global:THSkuNames.ContainsKey($Code)) { $global:THSkuNames[$Code] } else { $Code -replace '_', ' ' }
+}
+function Show-THSummary([string]$Heading) {
+  $text = (@($Heading) + $global:THSummary) -join "\`r\`n"
+  Write-Host ''
+  Write-Host 'Summary (copied, to paste into the ticket):' -ForegroundColor Cyan
+  Write-Host $text
+  try { Set-Clipboard -Value $text } catch { }
+}`;
+
 /**
  * The whole script for a window.
  * @param {object} o
@@ -347,7 +736,7 @@ function buildScript({ tenantName, conn, taskId = '', values = {}, services = []
   const task = taskId ? taskById(taskId) : null;
   if (taskId && !task) throw new Error('PS_BAD_INPUT');
   const v = task ? cleanValues(task, values) : {};
-  const list = task ? [task.service] : [...new Set(services)].filter((s) => SERVICES[s]);
+  const list = task ? servicesOf(task, v) : [...new Set(services)].filter((s) => SERVICES[s]);
   if (!list.length) throw Object.assign(new Error('PS_BAD_INPUT'), { detail: 'Choose at least one service to connect to.' });
   const scopes = [...new Set([...(task && task.scopes ? task.scopes : graphScopes.length ? graphScopes : DEFAULT_GRAPH_SCOPES)].map((s) => String(s).trim()).filter((s) => /^[A-Za-z.]{3,80}$/.test(s)))];
   if (list.includes('graph') && !scopes.length) throw Object.assign(new Error('PS_BAD_INPUT'), { detail: 'Give at least one Microsoft Graph permission, e.g. User.Read.All.' });
@@ -372,20 +761,32 @@ ${indent(connectLines(s, conn, scopes), 4)}
   if (task) {
     // The inputs become variables, so a value is always data, never code.
     for (const [k, val] of Object.entries(v)) L.push(`$${varName(k)} = ${q(val)}`);
+    L.push(`$TenantName = ${q(tenantName)}`);
+    if (task.steps) {
+      L.push(STEP_HELPER);
+      // Licence names, the same as in reports.
+      if (task.id === 'user-starter') L.push(`$global:THSkuNames = @{\n${Object.entries(NAMES).map(([k, n]) => `  ${q(k)} = ${q(n)}`).join('\n')}\n}`);
+      else L.push('$global:THSkuNames = @{}');
+    }
     const body = task.run(v);
     L.push(`$THTask = {
 $ErrorActionPreference = 'Stop'
 ${body}
 }`);
+    const needs = task.needs || list;
+    const missing = needs.map((x) => `-not $THConnected[${q(x)}]`).join(' -or ');
     L.push(`Write-Host ''
-if (-not $THConnected[${q(task.service)}]) { Write-Host ${q(`Not connected to ${SERVICES[task.service].name}, so "${task.title}" didn't run.`)} -ForegroundColor Red }
+if (${missing}) { Write-Host ${q(`Not connected to ${needs.map((x) => SERVICES[x].name).join(' and ')}, so "${task.title}" didn't run. Close this window and try again.`)} -ForegroundColor Red }
 else {
   Write-Host ${q(task.title)} -ForegroundColor Cyan
 ${task.inputs
+  .filter((i) => i.kind !== 'check' && i.kind !== 'textarea' && v[i.name])
   .map((i) => `  Write-Host (${q(`  ${i.label}: `)} + $${varName(i.name)})`)
   .join('\n')}
 ${
-  task.change
+  task.steps
+    ? `  try { & $THTask } catch { Write-Host "It stopped: $($_.Exception.Message)" -ForegroundColor Red }`
+    : task.change
     ? `  Write-Host 'It will run:' -ForegroundColor DarkGray
   Write-Host $THTask.ToString().Trim() -ForegroundColor DarkGray
   if ((Read-Host 'Make this change? (Y/N)') -match '^[Yy]') {
@@ -440,7 +841,20 @@ function menu() {
   return {
     services: Object.entries(SERVICES).map(([key, s]) => ({ key, name: s.name })),
     defaultScopes: DEFAULT_GRAPH_SCOPES,
-    tasks: TASKS.map(({ id, group, service, title, help, inputs, change }) => ({ id, group, service, title, help, inputs, change: !!change })),
+    tasks: TASKS.map((t) => ({
+      id: t.id,
+      group: t.group,
+      title: t.title,
+      help: t.help,
+      inputs: t.inputs,
+      change: !!t.change,
+      steps: !!t.steps,
+      connects: t.servicesFor
+        ? 'Microsoft Graph, and Exchange Online for distribution lists and shared mailboxes'
+        : servicesOf(t)
+            .map((x) => SERVICES[x].name)
+            .join(' and '),
+    })),
   };
 }
 

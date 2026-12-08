@@ -57,14 +57,13 @@ test('inputs: required, one line, choices only from the list', () => {
   assert.throws(() => buildScript({ tenantName: 'C', conn, taskId: 'no-such-job' }), /PS_BAD_INPUT/);
 });
 
-test('every job builds, and fits on a Windows command line', () => {
+test('every job builds', () => {
   for (const t of TASKS) {
-    const values = Object.fromEntries(t.inputs.map((i) => [i.name, i.kind === 'choice' ? i.options[0][0] : 'someone@contoso.com']));
+    const values = Object.fromEntries(t.inputs.map((i) => [i.name, i.kind === 'choice' ? i.options[0][0] : i.kind === 'check' ? 'yes' : i.pattern ? i.placeholder : 'someone@contoso.com']));
     const s = buildScript({ tenantName: 'A tenant with a long name Ltd', conn, taskId: t.id, values });
-    assert.ok(encode(s).length < 30000, `${t.id}: ${encode(s).length}`);
+    // Windows gets a file; elsewhere it's one argument, which can be far longer.
+    assert.ok(encode(s).length < 120000, `${t.id}: ${encode(s).length}`);
   }
-  const all = buildScript({ tenantName: 'A tenant with a long name Ltd', conn, services: Object.keys(require('../src/powershell').SERVICES) });
-  assert.ok(encode(all).length < 30000);
   assert.equal(Buffer.from(encode('hi'), 'base64').toString('utf16le'), 'hi');
 });
 
@@ -88,4 +87,55 @@ test('Windows: opened through cmd "start" so it gets a window, with a short comm
   const f = scriptFile('Write-Host 1\nWrite-Host 2');
   assert.ok(f.startsWith('\uFEFFRemove-Item -LiteralPath $PSCommandPath'), 'BOM, then it deletes itself');
   assert.ok(f.endsWith('Write-Host 1\r\nWrite-Host 2'));
+});
+
+// ---------------------------------------------------------------- 1.8: jobs with steps
+
+test('hacked account: connects to Graph and Exchange, each change asked on its own, summary for the ticket', () => {
+  const s = buildScript({ tenantName: 'Contoso', conn, taskId: 'user-hacked', values: { mailbox: 'sam@contoso.com', block: 'yes', revoke: 'yes', reset: 'no' } });
+  assert.match(s, /Connect-MgGraph[^\n]*'UserAuthenticationMethod\.Read\.All'/);
+  assert.match(s, /Connect-ExchangeOnline/);
+  assert.match(s, /function Invoke-THStep/);
+  assert.match(s, /\$Block = 'yes'/);
+  assert.match(s, /\$Reset = 'no'/);
+  assert.match(s, /Invoke-THStep "Block sign-in" \{ Update-MgUser -UserId \$Mailbox -AccountEnabled:\$false \} -Change/);
+  assert.match(s, /Show-THSummary/);
+  assert.match(s, /if \(-not \$THConnected\['graph'\]\) \{/, 'runs once Graph is connected (locking the account matters most)');
+  // The sign-in log filter escapes quotes for Graph too.
+  assert.ok(s.includes(`$who = $u.UserPrincipalName -replace "'", "''"`));
+});
+
+test('leaver: out-of-office text is kept as safe HTML lines', () => {
+  const s = buildScript({
+    tenantName: 'Contoso',
+    conn,
+    taskId: 'user-leaver',
+    values: { mailbox: 'sam@contoso.com', manager: '', ooo: "Sam has left.\nEmail <info@contoso.com> & we'll help.", block: 'yes', reset: 'yes', revoke: 'yes', shared: 'yes', hide: 'no', groups: 'yes', licences: 'yes' },
+  });
+  assert.ok(s.includes("$Ooo = 'Sam has left.<br>Email &lt;info@contoso.com&gt; &amp; we''ll help.'"));
+  assert.ok(s.includes("$Manager = ''"));
+  assert.match(s, /Set-Mailbox -Identity \$Mailbox -Type Shared/);
+});
+
+test('new starter: Exchange only when distribution lists or shared mailboxes are wanted; username checked', () => {
+  const base = { first: 'Sam', last: 'Smith', username: '', domain: 'contoso.com', title: '', department: '', country: 'GB', groups: '', mailboxes: '', licence: 'yes' };
+  const graphOnly = buildScript({ tenantName: 'Contoso', conn, taskId: 'user-starter', values: base });
+  assert.doesNotMatch(graphOnly, /Connect-ExchangeOnline/);
+  assert.match(graphOnly, /'SPB' = 'Microsoft 365 Business Premium'/, 'licence names as in reports');
+  const both = buildScript({ tenantName: 'Contoso', conn, taskId: 'user-starter', values: { ...base, mailboxes: 'info@contoso.com' } });
+  assert.match(both, /Connect-ExchangeOnline/);
+  assert.throws(() => buildScript({ tenantName: 'C', conn, taskId: 'user-starter', values: { ...base, username: 'sam smith@x' } }), (e) => /letters, numbers/.test(e.detail));
+  assert.throws(() => buildScript({ tenantName: 'C', conn, taskId: 'user-starter', values: { ...base, domain: 'not a domain' } }), (e) => /domain/.test(e.detail));
+});
+
+test('message trace: needs a sender or a recipient', () => {
+  assert.throws(() => buildScript({ tenantName: 'C', conn, taskId: 'mail-trace', values: { sender: '', recipient: '', days: '2' } }), (e) => /From, To/.test(e.detail));
+  const s = buildScript({ tenantName: 'C', conn, taskId: 'mail-trace', values: { sender: 'x@y.com', recipient: '', days: '2' } });
+  assert.match(s, /Get-MessageTraceV2/);
+  assert.match(s, /\$Days = '2'/);
+});
+
+test('ticks arrive as yes/no; anything else is no', () => {
+  const task = require('../src/powershell').taskById('user-pwreset');
+  assert.deepEqual(cleanValues(task, { mailbox: 'a@b.com', mustChange: true, revoke: 'maybe' }), { mailbox: 'a@b.com', mustChange: 'yes', revoke: 'no' });
 });

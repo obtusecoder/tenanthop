@@ -2180,3 +2180,17 @@ tr.tgroup .n,
   width: 15px;
   height: 15px;
 }
+.ps-form textarea {
+  font: inherit;
+  resize: vertical;
+  min-height: 64px;
+}
+.ps-checks {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  margin: 8px 0 4px;
+}
+.ps-checks label.check {
+  margin: 2px 0;
+}
