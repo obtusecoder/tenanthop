@@ -1,5 +1,12 @@
 [
   {
+    "version": "2.0.2",
+    "changes": [
+      "Licences with several subscriptions, where one has ended, now show as active with the soonest renewal date, as in the admin centre. A licence with active seats is never shown as expired.",
+      "The top of each report says which TenantHop version made it."
+    ]
+  },
+  {
     "version": "2.0.1",
     "changes": [
       "Licences: when a customer has moved to another licence, the old one (whose subscription ended) shows as \"Ended, users have another licence\" and no longer counts as expired. It stays Expired, naming the users, only when someone would be left without a paid licence. Run reports again to update older ones."
