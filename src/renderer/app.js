@@ -2132,9 +2132,20 @@
   }
 
   // Tell the main process exactly where tenant pages should be drawn.
+  // Where the Microsoft page goes. Sent once a frame at most, and only when it moved or resized.
+  let boundsFrame = 0;
+  let lastBounds = '';
   function sendBounds() {
-    const r = $('#view-host').getBoundingClientRect();
-    call('tabs:bounds', { x: r.left, y: r.top, width: r.width, height: r.height }).catch(() => {});
+    if (boundsFrame) return;
+    boundsFrame = requestAnimationFrame(() => {
+      boundsFrame = 0;
+      const r = $('#view-host').getBoundingClientRect();
+      const b = { x: Math.round(r.left), y: Math.round(r.top), width: Math.round(r.width), height: Math.round(r.height) };
+      const key = `${b.x},${b.y},${b.width},${b.height}`;
+      if (key === lastBounds) return;
+      lastBounds = key;
+      call('tabs:bounds', b).catch(() => {});
+    });
   }
   new ResizeObserver(sendBounds).observe($('#view-host'));
   window.addEventListener('resize', sendBounds);

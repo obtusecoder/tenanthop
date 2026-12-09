@@ -4,7 +4,10 @@
     "changes": [
       "Overview: the row of tabs no longer shows a scroll bar.",
       "Mail check: each DNS record to add shows its type, name and value, with a Copy button for the name and for the value. The short name is shown first, as most DNS hosts add the domain themselves.",
-      "Mail check: setting up and turning on DKIM come with click-by-click steps, and a button that opens the DKIM settings in the right tenant."
+      "Mail check: setting up and turning on DKIM come with click-by-click steps, and a button that opens the DKIM settings in the right tenant.",
+      "Opening a tenant starts connecting to Microsoft's sign-in straight away, so the sign-in page shows sooner.",
+      "Smoother while Microsoft's admin centres load: tab updates and window resizing are sent at most once a frame.",
+      "After an update, saved reports are brought up to date 20 seconds after start-up instead of straight away, each tenant's newest report first, and never while a report is running."
     ]
   },
   {

@@ -282,8 +282,15 @@ function tabInfo(t) {
   };
 }
 
+// Microsoft's admin centres change their title and address many times a second while loading.
+// Tab updates are sent at most once a frame instead of once per change.
+let pushTimer = null;
 function pushTabs() {
-  send('tabs:changed', { tabs: [...tabs.values()].map(tabInfo), activeTabId });
+  if (pushTimer) return;
+  pushTimer = setTimeout(() => {
+    pushTimer = null;
+    send('tabs:changed', { tabs: [...tabs.values()].map(tabInfo), activeTabId });
+  }, 16);
 }
 
 function layoutViews() {
@@ -360,6 +367,13 @@ function startRejectWatch(tab) {
 function createTabView({ tenantId, name, partition, parentId, url, creds, allowPasskeys, loginHint, accountId, accountLabel, passkey }) {
   const ses = session.fromPartition(partition); // no "persist:" prefix = memory only
   if (!parentId) prepareSession(ses, loginHint);
+  // Start the connections to Microsoft's sign-in and the page while the tab is still being made.
+  try {
+    if (!parentId) ses.preconnect({ url: 'https://login.microsoftonline.com', numSockets: 2 });
+    if (/^https:\/\//.test(url || '')) ses.preconnect({ url: new URL(url).origin, numSockets: 2 });
+  } catch {
+    /* only a head start */
+  }
 
   const view = new WebContentsView({
     webPreferences: {
@@ -1714,17 +1728,27 @@ async function rebuildReport(meta) {
 // After an update, saved reports made by an older version are built again in the background,
 // oldest first (so each compares with an already-rebuilt one before it). Once per version.
 let rebuilding = false;
+const REBUILD_DELAY_MS = 20 * 1000;
+
 async function rebuildOldReports() {
   if (rebuilding || !vault.isUnlocked) return;
   rebuilding = true;
   let done = 0;
   try {
+    // Wait until start-up is over, so it doesn't slow down opening the app.
+    await new Promise((r) => setTimeout(r, REBUILD_DELAY_MS));
     const old = reports
       .list()
       .filter((m) => !m.unreadable && m.hasData && m.builtWith !== app.getVersion())
-      .sort((a, b) => a.createdAt - b.createdAt);
-    for (const m of old) {
+      .sort((a, b) => b.createdAt - a.createdAt);
+    // Each tenant's newest report first (that's the one the Overview and tenant page use), then the rest.
+    const seen = new Set();
+    const newest = old.filter((m) => !seen.has(m.tenantId) && seen.add(m.tenantId));
+    const rest = old.filter((m) => !newest.includes(m));
+    for (const m of [...newest, ...rest]) {
       if (!vault.isUnlocked) break;
+      // Reports being run come first.
+      while (reportJobs.size && vault.isUnlocked) await new Promise((r) => setTimeout(r, 5000));
       try {
         if (await rebuildReport(m)) done++;
       } catch {
