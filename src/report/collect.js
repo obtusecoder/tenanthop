@@ -211,14 +211,16 @@ async function collect({ graph, exchange, dns = null }, { onProgress = () => {},
     const subs = await graph.all('directory/subscriptions');
     const bySku = new Map();
     for (const s of subs) {
-      const list = bySku.get(s.skuPartNumber) || [];
+      // Matched by the licence's code (or its ID, when the code is missing).
+      const code = s.skuPartNumber || skuById.get(s.skuId) || '';
+      const list = bySku.get(code) || [];
       list.push({
-        status: s.status || '',
+        status: String(s.status || '').replace(/^./, (c) => c.toUpperCase()),
         trial: !!s.isTrial,
         next: toMs(s.nextLifecycleDateTime),
         seats: Number(s.totalLicenses) || 0,
       });
-      bySku.set(s.skuPartNumber, list);
+      bySku.set(code, list);
     }
     for (const l of data.licences) {
       const list = (bySku.get(l.code) || []).filter((x) => x.status !== 'Deleted');
@@ -227,6 +229,16 @@ async function collect({ graph, exchange, dns = null }, { onProgress = () => {},
       // from another supplier) next to the one in use. Microsoft keeps them, with the date they
       // will be deleted. Only those in use count; the old ones only when nothing else is left.
       const live = list.filter((x) => x.status === 'Enabled' || x.status === 'Warning');
+      // Microsoft's own count of seats on subscriptions in use: if there are any, the licence
+      // is active, whatever the list of subscriptions says (it doesn't always show the new one).
+      if (l.total > 0 && !live.length) {
+        l.subStatus = 'Enabled';
+        l.nextDate = null; // the dates listed are the old subscriptions'
+        l.oldSubs = list.length;
+        l.renewalUnknown = true;
+        l.suspended = 0;
+        continue;
+      }
       const use = live.length ? live : list;
       const dated = use.filter((x) => x.next).sort((a, b) => a.next - b.next);
       l.nextDate = dated.length ? dated[0].next : null; // the soonest one

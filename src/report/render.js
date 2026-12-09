@@ -238,6 +238,7 @@ function licenceTable(list, id, filter = true, now = Date.now()) {
     if (l.warning) return tag(`${l.warning} expiring`, 'warn');
     if (l.suspended) return tag(`${l.suspended} suspended`, 'bad');
     if (l.trial) return tag('Trial');
+    if (l.renewalUnknown) return `<span class="mute" title="Microsoft lists only a subscription that ended for this licence, but counts ${l.total} active seats, so it has been renewed. The new subscription's renewal date isn't available here: see Billing, Your products in the admin centre.">Active (renewal date not listed)</span>`;
     if (l.oldSeats) return `<span class="mute" title="Microsoft keeps a subscription that ended for a while before deleting it. These seats were on it: they aren't the ones in use, and aren't charged.">Active (${l.oldSeats} on an old subscription that ended)</span>`;
     return /Enabled/i.test(l.status) || !l.status ? '' : tag(l.status, 'warn');
   };

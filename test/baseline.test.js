@@ -268,3 +268,13 @@ test('report: problems the app can fix have a Fix link, hidden outside the app',
   assert.doesNotThrow(() => JSON.parse(decodeURIComponent(m[2])));
   assert.match(html, /\.fixlink\{display:none/);
 });
+
+test('licences: seats in use mean active, even when only an ended subscription is listed', async () => {
+  const d = await collect(clients(), { now: NOW });
+  const bb = d.licences.find((l) => l.code === 'O365_BUSINESS_ESSENTIALS');
+  assert.equal(bb.subStatus, 'Enabled');
+  assert.equal(bb.nextDate, null, "the ended subscription's date isn't shown as the renewal");
+  const { summary } = require('../src/report/render');
+  assert.ok(!(summary(d).expired || []).includes(bb.name));
+  assert.ok(!require('../src/report/baseline').renewals(d).some((r) => r.name === bb.name));
+});

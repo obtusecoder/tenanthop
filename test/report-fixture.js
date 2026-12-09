@@ -34,6 +34,8 @@ function clients({ noPremium = false, noIntune = false, noExchange = false, evil
       { skuId: SKU.SPB, skuPartNumber: 'SPB', appliesTo: 'User', capabilityStatus: 'Enabled', consumedUnits: 4, prepaidUnits: { enabled: 5, warning: 0, suspended: 0 } },
       { skuId: SKU.EXO, skuPartNumber: 'EXCHANGESTANDARD', appliesTo: 'User', capabilityStatus: 'Enabled', consumedUnits: 1, prepaidUnits: { enabled: 1, warning: 0, suspended: 0 } },
       { skuId: SKU.FLOW, skuPartNumber: 'FLOW_FREE', appliesTo: 'User', capabilityStatus: 'Enabled', consumedUnits: 2, prepaidUnits: { enabled: 10000, warning: 0, suspended: 0 } },
+      // Renewed, but only the old, ended subscription is listed: Microsoft's seat count says it's in use.
+      { skuId: 'bbbbbbbb-0000-0000-0000-000000000009', skuPartNumber: 'O365_BUSINESS_ESSENTIALS', appliesTo: 'User', capabilityStatus: 'Enabled', consumedUnits: 0, prepaidUnits: { enabled: 24, warning: 0, suspended: 0 } },
     ]],
     ['directory/subscriptions', () => [
       { skuId: SKU.SPB, skuPartNumber: 'SPB', status: 'Enabled', totalLicenses: 5, isTrial: false, nextLifecycleDateTime: iso(NOW + 200 * DAY) },
@@ -41,6 +43,7 @@ function clients({ noPremium = false, noIntune = false, noExchange = false, evil
       { skuId: SKU.SPB, skuPartNumber: 'SPB', status: 'Suspended', totalLicenses: 3, isTrial: false, nextLifecycleDateTime: iso(NOW + 50 * DAY) },
       { skuId: SKU.EXO, skuPartNumber: 'EXCHANGESTANDARD', status: 'Enabled', totalLicenses: 1, isTrial: true, nextLifecycleDateTime: iso(NOW + 12 * DAY) },
       { skuId: SKU.FLOW, skuPartNumber: 'FLOW_FREE', status: 'Enabled', totalLicenses: 10000, isTrial: false, nextLifecycleDateTime: null },
+      { skuId: 'bbbbbbbb-0000-0000-0000-000000000009', skuPartNumber: 'O365_BUSINESS_ESSENTIALS', status: 'Expired', totalLicenses: 24, isTrial: false, nextLifecycleDateTime: iso(NOW - 25 * DAY) },
     ]],
     ['security/secureScores?$top=90', () => {
       if (noPremium) throw err(403, 'Forbidden', 'Insufficient privileges to complete the operation.');
