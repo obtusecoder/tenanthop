@@ -29,6 +29,7 @@ const { Backups } = require('./backups');
 const autofill = require('./autofill');
 const { portalLinks, portalByKey, userPageFor, sharePointAdminUrl } = require('./portals');
 const { PageCache, attach: attachPageCache } = require('./pagecache');
+const fullExport = require('./fullexport');
 const { lookupTenant } = require('./lookup');
 const updates = require('./updates');
 const { idleGroupsToClose } = require('./idle');
@@ -1748,6 +1749,61 @@ async function rebuildReport(meta) {
 let rebuilding = false;
 const REBUILD_DELAY_MS = 20 * 1000;
 
+// Adds a full export to what's here, never overwriting anything (see Vault.mergeFull and
+// fullexport.mergeSettings). The whole file is checked first, so a wrong password or a damaged
+// file changes nothing. A backup of the vault is made before anything is added.
+// The window's own small choices (last Overview tab, start page, list view), kept in its storage.
+function cleanPrefs(p) {
+  const out = {};
+  for (const [k, v] of Object.entries(p && typeof p === 'object' ? p : {})) {
+    if (/^tenanthop\.[\w.-]{1,60}$/.test(k) && typeof v === 'string' && v.length <= 20000) out[k] = v;
+  }
+  return out;
+}
+
+async function importFull(file, password) {
+  if (!password) throw new Error('PASSWORD_REQUIRED');
+  await fullExport.readFull(file, password, () => {});
+  try {
+    backups.setDir(backupDir());
+    backups.create(vault.snapshot(), 'before import');
+  } catch {
+    /* the import still only adds */
+  }
+  let merged = { idMap: {}, added: 0, matched: 0, activity: 0 };
+  let settingsChanged = [];
+  let prefs = {};
+  let added = 0;
+  let skipped = 0;
+  await fullExport.readFull(file, password, (part) => {
+    if (part.t === 'vault') merged = vault.mergeFull(part.data);
+    else if (part.t === 'settings') {
+      settingsChanged = fullExport.mergeSettings(settings, part.data, {
+        folderExists: (d) => {
+          try {
+            return fs.statSync(d).isDirectory();
+          } catch {
+            return false;
+          }
+        },
+      });
+      if (settingsChanged.length) saveSettings();
+    } else if (part.t === 'prefs') {
+      prefs = cleanPrefs(part.data);
+    } else if (part.t === 'report') {
+      const meta = { ...part.meta, tenantId: merged.idMap[part.meta.tenantId] || part.meta.tenantId };
+      try {
+        if (reports.saveRaw({ meta, report: part.report, snap: part.snap, data: part.data })) added++;
+        else skipped++;
+      } catch {
+        skipped++;
+      }
+    }
+  });
+  send('reports:changed', {});
+  return { full: true, added: merged.added, matched: merged.matched, activity: merged.activity, reports: added, reportsSkipped: skipped, settings: settingsChanged.length, prefs };
+}
+
 async function rebuildOldReports() {
   if (rebuilding || !vault.isUnlocked) return;
   rebuilding = true;
@@ -2549,6 +2605,23 @@ function registerIpc() {
     return r.filePath;
   });
 
+  // Everything in one password-protected file: tenants, accepted checks, Activity, reports, settings.
+  handle('data:exportFull', async ({ password, prefs } = {}) => {
+    if (!password || String(password).length < 8) throw new Error('EXPORT_PASSWORD_SHORT');
+    const r = await dialog.showSaveDialog(win, {
+      title: 'Save full export',
+      defaultPath: `TenantHop-full-export-${today()}.tenanthop`,
+      filters: [{ name: 'TenantHop export', extensions: ['tenanthop'] }],
+    });
+    if (r.canceled || !r.filePath) return null;
+    const list = reports.list().filter((m) => !m.unreadable);
+    function* parts() {
+      for (const m of list) yield reports.rawParts(m.id);
+    }
+    const out = await fullExport.writeFull(r.filePath, { password, appVersion: app.getVersion(), vault: vault.fullData(), settings, prefs: cleanPrefs(prefs), reports: parts() });
+    return { file: r.filePath, ...out };
+  });
+
   handle('data:exportCSV', async () => {
     const text = vault.exportCSV();
     const r = await dialog.showSaveDialog(win, {
@@ -2572,13 +2645,19 @@ function registerIpc() {
     });
     if (r.canceled || !r.filePaths[0]) return null;
     const file = r.filePaths[0];
-    if (fs.statSync(file).size > 20 * 1024 * 1024) throw new Error('FILE_TOO_BIG');
     lastImportPath = file;
+    if (fullExport.isFullExport(file)) return { file: path.basename(file), format: 'full' };
+    if (fs.statSync(file).size > 20 * 1024 * 1024) throw new Error('FILE_TOO_BIG');
     return { file: path.basename(file), format: Vault.detectFormat(fs.readFileSync(file, 'utf8')) };
   });
 
-  handle('data:import', ({ password } = {}) => {
+  handle('data:import', async ({ password } = {}) => {
     if (!lastImportPath) throw new Error('NO_FILE');
+    if (fullExport.isFullExport(lastImportPath)) {
+      const result = await importFull(lastImportPath, password);
+      lastImportPath = null;
+      return result;
+    }
     const result = vault.import(fs.readFileSync(lastImportPath, 'utf8'), { password });
     lastImportPath = null;
     return result;

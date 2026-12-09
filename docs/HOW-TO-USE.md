@@ -457,7 +457,7 @@ They sit beside the app folder, not inside it, because updates replace the app f
 
 In **Settings → Backups** you can **Back up now**, **Open folder**, **Change folder**, or **Restore** any backup.
 
-Backups are encrypted exactly like your live data, which means **they can only be restored on the same computer and user account**. To move your logins to another computer, use an encrypted export (below).
+Backups are encrypted exactly like your live data, which means **they can only be restored on the same computer and user account**. To move to another computer or reinstall Windows, use **Export everything** (below).
 
 ---
 
@@ -465,20 +465,31 @@ Backups are encrypted exactly like your live data, which means **they can only b
 
 In **Settings → Import and export**:
 
-- **Export (encrypted):** saves a `.tenanthop` file protected by a password you choose (at least 8 characters). Use this to move to another computer or keep an off-computer copy.
-- **Export as spreadsheet (CSV):** saves everything, **including passwords, in plain readable text**. TenantHop warns you first. Delete the file when you're done with it.
-- **Import:** accepts a `.tenanthop` export (it asks for that file's password) or a CSV spreadsheet. For CSV, the first row must be column names. TenantHop understands common ones: `name`/`tenant`/`client`, `email`/`username`/`login`, `password`, `domain`, `tenantid`, `tags`/`group`, `notes`. Tenants already saved (same name and email) are skipped, so importing the same file twice won't create duplicates. A tenant saved with a name but no login gets the login from a row with the same name, rather than a second copy; anything already filled in on it stays.
+- **Export everything:** saves one `.tenanthop` file, protected by a password you choose (at least 8 characters), with all of TenantHop:
+  - every tenant and all its logins, tags, notes and domains, including tenants in the bin
+  - checks accepted for each tenant, with the reasons
+  - Activity, including what PowerShell jobs did
+  - every saved report, with what Microsoft sent it (so it can still be brought up to date by newer versions) and what changed
+  - settings: licence prices and periods, licences left out, currency, your company name and logo, weekly reports, how long to keep reports, auto-lock, closing unused tabs, password age, notifications, shared page files, theme, and the backup and weekly PDF folders (used again only if that folder exists on the new computer)
+  - small choices such as the Overview tab you were on
+
+  The window's size and position aren't included, as the new screen may be different. The shared page files aren't either; they fill up again on their own. The file can be large if you keep many reports; TenantHop says how big when it's saved.
+- **Export tenants only (encrypted):** the tenants and their logins only, in a password-protected file. For moving tenants into another TenantHop.
+- **Export tenants as a spreadsheet (CSV):** the tenants **including passwords, in plain readable text**. TenantHop warns you first. Delete the file when you're done with it.
+- **Import:** accepts either kind of `.tenanthop` export (it asks for that file's password) or a CSV spreadsheet. Importing **Export everything** checks the whole file first, so a wrong password or a damaged or half-copied file changes nothing; a backup is made before anything is added. It only ever adds: a tenant already here (same Microsoft tenant ID, or same name and email) is kept as it is and only gets accepted checks it doesn't have; its reports are added to it; a setting you've already changed here stays. Importing the same file twice adds nothing the second time. For CSV, the first row must be column names. TenantHop understands common ones: `name`/`tenant`/`client`, `email`/`username`/`login`, `password`, `domain`, `tenantid`, `tags`/`group`, `notes`. Tenants already saved (same name and email) are skipped, so importing the same file twice won't create duplicates. A tenant saved with a name but no login gets the login from a row with the same name, rather than a second copy; anything already filled in on it stays.
 - **From Bitwarden:** in Bitwarden, choose **Export vault** with the file format **.json** or **.csv** (not the encrypted kind), then import that file here. Each login becomes a tenant: its name, username, password, notes and favourite come across, and its folder becomes a tag. Secure notes, cards and identities are left out. The export holds your whole vault, so either export as .csv and delete the rows that aren't tenants in Excel first, or delete the extras in TenantHop afterwards (Shift+click selects several). Authenticator (TOTP) keys aren't imported. Delete the export file when you're done: it has every password in plain text.
 
 ---
 
 ## 14. Moving to a new computer
 
-1. On the old computer: **Settings → Export (encrypted)**, choose a password, save the file somewhere safe (USB stick, OneDrive).
+The same steps work for reinstalling Windows.
+
+1. On the old computer (or before reinstalling): **Settings → Export everything**, choose a password, save the file somewhere safe that isn't on the computer (USB stick, OneDrive).
 2. Install TenantHop on the new computer and set it up.
 3. **Settings → Import**, choose the file, enter its password.
 
-The activity history isn't included in exports.
+Everything is back as it was: tenants, logins, reports, Activity, accepted checks and settings.
 
 ---
 

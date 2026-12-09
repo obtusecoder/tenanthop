@@ -202,6 +202,42 @@ class ReportStore {
     return removed;
   }
 
+  // A report's files as they'd be without this computer's encryption (still gzipped), for the full export.
+  rawParts(id) {
+    const key = this.getKey();
+    const part = (ext) => {
+      try {
+        return c.decryptBuffer(JSON.parse(fs.readFileSync(this.file(id, ext), 'utf8')), key);
+      } catch {
+        return null;
+      }
+    };
+    const meta = (() => {
+      try {
+        return c.decryptJSON(JSON.parse(fs.readFileSync(this.file(id, 'meta'), 'utf8')), key);
+      } catch {
+        return null;
+      }
+    })();
+    const report = part('report');
+    if (!meta || !report) return null;
+    return { meta, report, snap: part('snap'), data: part('data') };
+  }
+
+  // Saves a report from a full export, encrypted for this computer. Skipped if it's already here.
+  saveRaw({ meta, report, snap = null, data = null }) {
+    if (!meta || !ID.test(String(meta.id)) || !Buffer.isBuffer(report)) return false;
+    if (fs.existsSync(this.file(meta.id, 'meta'))) return false;
+    zlib.gunzipSync(report); // must be a real report
+    const key = this.getKey();
+    fs.mkdirSync(this.dir, { recursive: true, mode: 0o700 });
+    if (data) writeAtomic(this.file(meta.id, 'data'), JSON.stringify(c.encryptBuffer(data, key)));
+    if (snap) writeAtomic(this.file(meta.id, 'snap'), JSON.stringify(c.encryptBuffer(snap, key)));
+    writeAtomic(this.file(meta.id, 'report'), JSON.stringify(c.encryptBuffer(report, key)));
+    writeAtomic(this.file(meta.id, 'meta'), JSON.stringify(c.encryptJSON({ ...meta, hasData: !!data }, key)));
+    return true;
+  }
+
   remove(id) {
     for (const ext of ['report', 'meta', 'snap', 'data']) {
       try {

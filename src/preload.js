@@ -67,6 +67,7 @@ const channels = [
   'win:fullscreen',
   'data:exportEncrypted',
   'data:exportCSV',
+  'data:exportFull',
   'data:pickImport',
   'data:import',
   'backups:list',

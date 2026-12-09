@@ -12,6 +12,9 @@
   const MESSAGES = {
     NAME_REQUIRED: 'Enter a tenant name.',
     WRONG_PASSWORD: 'That password is not right.',
+    FULL_EXPORT_DAMAGED: "This export file is damaged or was changed, so it can't be imported. Nothing was changed.",
+    FULL_EXPORT_INCOMPLETE: "This export file isn't complete (it may not have finished saving or copying). Nothing was changed.",
+    FULL_EXPORT_NEWER: 'This export was made by a newer version of TenantHop. Update TenantHop, then import it.',
     PASSWORD_REQUIRED: 'A password is needed.',
     APP_PASSWORD_SHORT: 'The app password must be at least 8 characters.',
     EXPORT_PASSWORD_SHORT: 'The export password must be at least 8 characters.',
@@ -4218,10 +4221,15 @@
           'Import and export',
           'Import accepts TenantHop exports, Bitwarden exports (.json or .csv) and CSV files with columns such as name, email, password, domain, tags and notes. Tenants already saved are skipped.',
           `<div class="row">
+            <button class="btn primary" data-export-full>Export everything…</button>
             <button class="btn" data-import>Import…</button>
-            <button class="btn" data-export-enc>Export (encrypted)…</button>
-            <button class="btn" data-export-csv>Export as spreadsheet (CSV)…</button>
-          </div>`
+          </div>
+          <p class="hint"><b>Export everything</b> saves one password-protected file with all of TenantHop: tenants and their logins (including the bin), accepted checks, Activity, every saved report, your settings and prices. To move computer or reinstall Windows, export everything, then install TenantHop on the new one and import the file. Import never overwrites anything that's already there.</p>
+          <div class="row">
+            <button class="btn" data-export-enc>Export tenants only (encrypted)…</button>
+            <button class="btn" data-export-csv>Export tenants as a spreadsheet (CSV)…</button>
+          </div>
+          <p class="hint">Tenants only: names, domains, logins, tags and notes, for moving tenants to another TenantHop or a password manager.</p>`
         )}
         ${sec(
           'Updates',
@@ -4437,6 +4445,7 @@
       };
     $('[data-import]', el).onclick = importFlow;
     $('[data-export-enc]', el).onclick = exportEncrypted;
+    $('[data-export-full]', el).onclick = exportFull;
     $('[data-export-csv]', el).onclick = exportCSV;
   }
 
@@ -4477,6 +4486,42 @@
     }
   }
 
+  // The window's own small choices (last Overview tab, start page and so on), for the full export.
+  function localPrefs() {
+    const out = {};
+    try {
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (k && k.startsWith('tenanthop.')) out[k] = localStorage.getItem(k);
+      }
+    } catch {
+      /* storage not available */
+    }
+    return out;
+  }
+
+  async function exportFull() {
+    const pw = await passwordBox({
+      title: 'Export everything',
+      text: 'Everything in TenantHop goes into one file: tenants and their logins, accepted checks, Activity, every saved report and your settings. Choose a password for it; you will need it to import the file. Keep the file somewhere safe.',
+      label: 'Export password',
+      confirm: true,
+      min: 8,
+      okLabel: 'Choose where to save',
+    });
+    if (pw === null) return;
+    toast('Saving everything…', { ms: 60000 });
+    try {
+      const r = await call('data:exportFull', { password: pw, prefs: localPrefs() });
+      if (r) {
+        const mb = r.bytes / 1048576;
+        toast(`Everything saved, with ${r.reports} report${r.reports === 1 ? '' : 's'} (${mb < 1 ? '<1' : Math.round(mb)} MB).`, { ms: 9000 });
+      } else toast('Not saved.');
+    } catch (ex) {
+      showError(ex);
+    }
+  }
+
   async function exportCSV() {
     const ok = await confirmBox(
       'Export as spreadsheet?',
@@ -4502,11 +4547,14 @@
     }
     if (!picked) return;
     if (picked.format === 'unknown') return showError(new Error('UNKNOWN_FORMAT'));
-    if (picked.format === 'encrypted') {
+    if (picked.format === 'encrypted' || picked.format === 'full') {
       let result = null;
+      const full = picked.format === 'full';
       const password = await passwordBox({
-        title: 'Import encrypted export',
-        text: `Enter the password that was used when ${esc(picked.file)} was exported.`,
+        title: full ? 'Import everything' : 'Import encrypted export',
+        text: full
+          ? `${esc(picked.file)} is a full export. Enter the password it was saved with. Tenants, reports, Activity and settings are added; anything already here stays as it is. A backup is made first.`
+          : `Enter the password that was used when ${esc(picked.file)} was exported.`,
         label: 'Export password',
         okLabel: 'Import',
         check: async (pw) => {
@@ -4525,6 +4573,26 @@
 
   async function importDone(r) {
     if (!r) return;
+    if (r.full) {
+      try {
+        for (const [k, v] of Object.entries(r.prefs || {})) localStorage.setItem(k, v);
+      } catch {
+        /* storage not available */
+      }
+      state.app = await call('app:state');
+      await loadTenants();
+      await loadReports().catch(() => {});
+      renderAll();
+      const parts = [
+        `${r.added} tenant${r.added === 1 ? '' : 's'} added`,
+        r.matched ? `${r.matched} already here` : '',
+        `${r.reports} report${r.reports === 1 ? '' : 's'}`,
+        r.activity ? `${r.activity} Activity entries` : '',
+        r.settings ? 'settings filled in' : '',
+      ].filter(Boolean);
+      toast(`Imported: ${parts.join(', ')}.`, { ms: 12000 });
+      return;
+    }
     await loadTenants();
     renderAll();
     toast(
@@ -4553,6 +4621,7 @@
       { label: 'Settings', run: () => goPage('settings') },
       { label: 'Recycle bin', run: () => goPage('bin') },
       { label: 'Import tenants', run: importFlow },
+      { label: 'Export everything', run: exportFull },
       { label: 'Export tenants (encrypted)', run: exportEncrypted },
       { label: 'Theme: light', run: () => setTheme('light') },
       { label: 'Theme: dark', run: () => setTheme('dark') },

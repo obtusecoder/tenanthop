@@ -87,6 +87,7 @@ module.exports = {
   decryptJSON,
   passwordEncrypt,
   passwordDecrypt,
+  deriveKey,
   newId,
   SCRYPT_DEFAULTS,
 };

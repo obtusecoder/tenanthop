@@ -1,5 +1,12 @@
 [
   {
+    "version": "2.4.0",
+    "changes": [
+      "Export everything: one password-protected file with all of TenantHop (tenants and logins including the bin, accepted checks, Activity, every saved report, settings, prices and folders). Import it after moving computer or reinstalling Windows to carry on exactly where you were.",
+      "Importing it checks the whole file first and makes a backup, then only adds: anything already there stays as it is, and importing twice adds nothing twice."
+    ]
+  },
+  {
     "version": "2.3.2",
     "changes": [
       "Overview: the row of tabs no longer shows a scroll bar.",

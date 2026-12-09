@@ -748,6 +748,85 @@ class Vault {
     return { added, skipped, updated };
   }
 
+  // ---------- full export / import ----------
+
+  // Everything in the vault: tenants (including the bin), their accounts and accepted checks,
+  // and Activity. Used by the full export.
+  fullData() {
+    this.requireUnlocked();
+    return JSON.parse(JSON.stringify(this.data));
+  }
+
+  /**
+   * Adds a full export's vault to this one without overwriting anything.
+   * A tenant already here (same Microsoft tenant ID, or same name and main email) is kept as it
+   * is; only its accepted checks are filled in where it has none for that check. Others are added.
+   * Returns { idMap: { theirId: ourId }, added, matched, activity }.
+   */
+  mergeFull(theirs, now = Date.now()) {
+    this.requireUnlocked();
+    const lower = (x) => String(x || '').trim().toLowerCase();
+    const key = (t) => `${lower(t.name)}|${lower(t.email)}`;
+    const ours = this.data.tenants;
+    const idMap = {};
+    let added = 0;
+    let matched = 0;
+    for (const t of (theirs && Array.isArray(theirs.tenants) ? theirs.tenants : [])) {
+      const live = !t.deletedAt;
+      const same = ours.find((o) => !o.deletedAt === live && ((o.tenantId && t.tenantId && lower(o.tenantId) === lower(t.tenantId)) || key(o) === key(t)));
+      if (same) {
+        idMap[t.id] = same.id;
+        const acc = { ...(same.accepted || {}) };
+        let filled = false;
+        for (const [k, v] of Object.entries(t.accepted || {})) {
+          if (!acc[k]) {
+            acc[k] = v;
+            filled = true;
+          }
+        }
+        if (filled) same.accepted = cleanAccepted(acc);
+        matched++;
+        continue;
+      }
+      let clean;
+      try {
+        clean = this.sanitise(t, {}, { imported: true, now });
+      } catch {
+        continue;
+      }
+      // Keep each account's own ID, so everything is exactly as it was.
+      const theirAccounts = Array.isArray(t.accounts) ? t.accounts : [];
+      clean.accounts.forEach((acc, i) => {
+        const was = theirAccounts[i] && theirAccounts[i].id;
+        if (was && typeof was === 'string' && !clean.accounts.some((x, j) => j !== i && x.id === was)) acc.id = was;
+      });
+      const id = t.id && !ours.some((o) => o.id === t.id) ? t.id : c.newId();
+      idMap[t.id] = id;
+      ours.push({
+        id,
+        ...clean,
+        createdAt: Number(t.createdAt) || now,
+        updatedAt: now,
+        lastUsedAt: Number(t.lastUsedAt) || null,
+        deletedAt: t.deletedAt ? Number(t.deletedAt) || now : null,
+      });
+      added++;
+    }
+    let activity = 0;
+    const list = this.activityList();
+    const have = new Set(list.map((e) => e.id));
+    for (const e of (theirs && Array.isArray(theirs.activity) ? theirs.activity : [])) {
+      if (!e || !e.id || have.has(e.id) || !Number.isFinite(e.start)) continue;
+      list.push({ ...e, tenantId: idMap[e.tenantId] || e.tenantId });
+      have.add(e.id);
+      activity++;
+    }
+    list.sort((a, b) => a.start - b.start);
+    this.pruneActivity(now);
+    this.save();
+    return { idMap, added, matched, activity };
+  }
+
   // ---------- backups ----------
 
   // Both files exactly as they are on disk (already encrypted).
