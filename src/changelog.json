@@ -1,5 +1,11 @@
 [
   {
+    "version": "2.3.2",
+    "changes": [
+      "Overview: the row of tabs no longer shows a scroll bar."
+    ]
+  },
+  {
     "version": "2.3.1",
     "changes": [
       "Billing in a report is simpler: the billing account, who it's billed to and the card once, then each active subscription with its seats, renewal date and auto-renew. It replaces the list of subscriptions from the directory when billing could be read."
