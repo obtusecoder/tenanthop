@@ -245,7 +245,8 @@ function licenceTable(list, id, filter = true, now = Date.now()) {
   const renews = (l) => {
     if (!l.nextDate || l.subStatus === 'Replaced') return cell('', 0);
     const soon = l.nextDate - now <= 30 * DAY;
-    return cell(`<span class="nw${soon ? ' warn-t' : ''}">${esc(date(l.nextDate))}</span>`, l.nextDate);
+    const dates = new Set((l.subs || []).filter((x) => !x.ended && x.next).map((x) => new Date(x.next).toDateString())).size;
+    return cell(`<span class="nw${soon ? ' warn-t' : ''}">${esc(date(l.nextDate))}</span>${dates > 1 ? `<span class="sub">and ${dates - 1} more date${dates === 2 ? '' : 's'}, see below</span>` : ''}`, l.nextDate);
   };
   return table(
     id,
@@ -351,7 +352,41 @@ function groups(d) {
 
 function licences(d) {
   return `${note(d, 'licences', 'renewals')}${licenceTable(d.licences, 'lic', true, d.generatedAt)}
-    <p class="lead small">Renews or ends shows the next date Microsoft has for the subscription: the renewal date for one that renews, or the end date for a trial or one set not to renew.</p>`;
+    <p class="lead small">Renews or ends shows the soonest date of the licence's subscriptions in use: the renewal date for one that renews, or the end date for a trial or one set not to renew. Every subscription is listed below.</p>
+    ${subscriptionTable(d)}`;
+}
+
+// Every subscription behind each licence. Buying a seat often makes a new subscription with its
+// own 12-month term, so one licence can renew on several dates.
+function subscriptionTable(d) {
+  const now = d.generatedAt || Date.now();
+  const rows = [];
+  for (const l of d.licences || []) {
+    if (l.free && !l.trial) continue;
+    for (const x of l.subs || []) rows.push({ l, x });
+  }
+  if (!rows.length) return '';
+  const many = (d.licences || []).filter((l) => (l.subs || []).filter((x) => !x.ended).length > 1).length;
+  const state = (x) => {
+    if (x.ended) return `<span class="mute" title="Microsoft says: ${esc(x.status)}. Not renewed or cancelled; Microsoft deletes it in time.">Ended</span>`;
+    if (/warning/i.test(x.status)) return tag('Not renewed, still working for now', 'warn');
+    if (x.trial) return tag('Trial');
+    return '<span class="mute">Active</span>';
+  };
+  return `<h3 class="subhead">Subscriptions and their dates</h3>
+    ${many ? `<p class="lead small">${many} licence${many === 1 ? ' is' : 's are'} split over several subscriptions, each renewing on its own date. Adding seats to one subscription (Billing, Your products, the licence, Buy licenses), not buying the licence again, keeps them renewing together.</p>` : ''}
+    ${table(
+      'subs',
+      [{ label: 'Licence', wide: true }, { label: 'Seats', num: true }, { label: 'Bought' }, { label: 'Renews or ends' }, { label: 'Status' }],
+      rows.map(({ l, x }) => [
+        cell(esc(l.name), `${l.name.toLowerCase()}|${x.ended ? 1 : 0}|${x.next || 0}`),
+        cell(num(x.seats), x.seats),
+        cell(x.created ? esc(date(x.created)) : '<span class="dim">Not given</span>', x.created || 0),
+        cell(x.next ? `<span class="nw${!x.ended && x.next - now <= 30 * DAY ? ' warn-t' : ''}">${esc(date(x.next))}</span>` : '<span class="dim">Not given</span>', x.next || 0),
+        cell(state(x), x.ended ? 'b' : 'a'),
+      ]),
+      { filter: rows.length > 8 }
+    )}`;
 }
 
 // Microsoft rates the effect on users as Low, Moderate or High for some actions and "Unknown"

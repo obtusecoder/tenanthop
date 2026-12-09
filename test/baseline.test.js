@@ -316,6 +316,16 @@ test('licences: several subscriptions for one licence, one of them ended, is act
   assert.equal(spb.subStatus, 'Enabled');
   assert.equal(spb.nextDate, fx.NOW + 19 * 864e5);
   assert.equal(spb.suspended, 0);
+  assert.equal(spb.subs.length, 9);
+  // The report lists every subscription, and the licence row says there are more dates.
+  const html = require('../src/report/render').render(d, { tenantName: 'X', adminUpn: 'a', appVersion: '9.9.9' });
+  assert.match(html, /Subscriptions and their dates/);
+  assert.match(html, /and 1 more date, see below/);
+  assert.match(html, /TenantHop 9\.9\.9/);
+  // Renewals list each subscription in use: 8 of them (the ended one isn't a renewal).
+  const r = require('../src/report/baseline').renewals(d).filter((x) => x.name === spb.name);
+  assert.equal(r.length, 8);
+  assert.equal(r.reduce((n, x) => n + x.total, 0), 22);
   // And when Microsoft uses a word we don't know for the active ones, they still count.
   subs.forEach((x) => x.status === 'Enabled' && (x.status = 'Active'));
   const d2 = await collect(c, { now: fx.NOW });

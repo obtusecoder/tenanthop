@@ -2641,7 +2641,7 @@
             ${
               renew.length
                 ? `<section class="tp-sec"><div class="tp-sh"><h3>Renewals</h3></div><ul class="tp-mini">${renew
-                    .map((x) => `<li><span>${esc(x.name)}</span><span class="${x.state ? 'bad-t' : x.at - Date.now() <= 30 * 864e5 ? 'warn-text' : 'muted'}">${x.state === 'expired' ? 'Expired' : x.state === 'lapsing' ? 'Not renewed' : x.trial ? `Trial ends ${esc(shortDate(x.at))}` : `Renews ${esc(shortDate(x.at))}`}</span></li>`)
+                    .map((x) => `<li><span>${esc(x.name)}${x.total ? ` <span class="muted small">${x.total} seat${x.total === 1 ? '' : 's'}</span>` : ''}</span><span class="${x.state ? 'bad-t' : x.at - Date.now() <= 30 * 864e5 ? 'warn-text' : 'muted'}">${x.state === 'expired' ? 'Expired' : x.state === 'lapsing' ? 'Not renewed' : x.trial ? `Trial ends ${esc(shortDate(x.at))}` : `Renews ${esc(shortDate(x.at))}`}</span></li>`)
                     .join('')}</ul></section>`
                 : ''
             }
@@ -3124,9 +3124,9 @@
   function ovRenewals(renew) {
     if (!renew.length) return '<p class="muted">No renewals, trials ending or lapsed licences in the next 4 months, going by the newest reports.</p>';
     const now = Date.now();
-    return `<p class="hint">Paid licences and trials that renew or end in the next 4 months, from each tenant's newest report.</p>
+    return `<p class="hint">Paid licences and trials that renew or end in the next 4 months, from each tenant's newest report. A licence bought several times has a line for each purchase, as each renews on its own date.</p>
       <table class="list"><colgroup><col class="c-date" /><col class="c-name" /><col /><col class="c-num" /><col /></colgroup>
-      <thead><tr><th>Date</th><th>Tenant</th><th>Licence</th><th class="num">Licences</th><th></th></tr></thead><tbody>${renew
+      <thead><tr><th>Date</th><th>Tenant</th><th>Licence</th><th class="num">Seats</th><th></th></tr></thead><tbody>${renew
         .map((l) => {
           const days = Math.round((l.at - now) / 864e5);
           const when = days < 0 ? `${-days} day${days === -1 ? '' : 's'} ago` : days === 0 ? 'today' : `in ${days} day${days === 1 ? '' : 's'}`;

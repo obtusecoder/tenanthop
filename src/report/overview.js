@@ -227,7 +227,7 @@ ${
     ? `<div class="cols">${
         soon.length
           ? `<div><h2>Renewals and trials in the next 60 days</h2><table><thead><tr><th>Date</th><th>Customer</th><th>Licence</th></tr></thead><tbody>${soon
-              .map((x) => `<tr><td>${esc(date(x.at))}</td><td>${esc(x.tenant)}</td><td>${esc(x.name)}${x.trial ? ' (trial ends)' : ''}${x.state === 'expired' ? ' <span class="bad-t">expired</span>' : x.state === 'lapsing' ? ' <span class="bad-t">not renewed</span>' : ''}</td></tr>`)
+              .map((x) => `<tr><td>${esc(date(x.at))}</td><td>${esc(x.tenant)}</td><td>${esc(x.name)}${x.total ? ` <span class="note">${x.total} seat${x.total === 1 ? '' : 's'}</span>` : ''}${x.trial ? ' (trial ends)' : ''}${x.state === 'expired' ? ' <span class="bad-t">expired</span>' : x.state === 'lapsing' ? ' <span class="bad-t">not renewed</span>' : ''}</td></tr>`)
               .join('')}</tbody></table></div>`
           : '<div></div>'
       }${

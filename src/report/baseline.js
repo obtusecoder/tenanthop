@@ -206,12 +206,22 @@ function mailboxUse(d) {
 }
 
 // Paid licences and trials with a renewal or end date: [{ name, at, trial, total, state }]
+// One line per subscription in use (a licence bought several times renews on several dates),
+// or per licence when Microsoft gave no subscriptions.
 function renewals(d) {
   const now = d.generatedAt || Date.now();
-  return (d.licences || [])
-    .filter((l) => (!l.free || l.trial) && l.nextDate && l.nextDate >= now - 60 * DAY && l.subStatus !== 'Replaced')
-    .map((l) => ({ name: l.name, at: l.nextDate, trial: !!l.trial, total: l.total || 0, state: l.subStatus === 'Expired' || /suspended/i.test(l.status || '') ? 'expired' : l.subStatus === 'Warning' || /warning/i.test(l.status || '') ? 'lapsing' : '' }))
-    .sort((a, b) => a.at - b.at);
+  const out = [];
+  for (const l of d.licences || []) {
+    if ((l.free && !l.trial) || l.subStatus === 'Replaced') continue;
+    const state = l.subStatus === 'Expired' || /suspended/i.test(l.status || '') ? 'expired' : l.subStatus === 'Warning' || /warning/i.test(l.status || '') ? 'lapsing' : '';
+    const live = (l.subs || []).filter((x) => !x.ended && x.next);
+    if (live.length && !state) {
+      for (const x of live) if (x.next >= now - 60 * DAY) out.push({ name: l.name, at: x.next, trial: !!x.trial, total: x.seats, state: /warning/i.test(x.status) ? 'lapsing' : '' });
+    } else if (l.nextDate && l.nextDate >= now - 60 * DAY) {
+      out.push({ name: l.name, at: l.nextDate, trial: !!l.trial, total: l.total || 0, state });
+    }
+  }
+  return out.sort((a, b) => a.at - b.at);
 }
 
 // Secure Score history, a point a week (plus the newest), to keep report summaries small.

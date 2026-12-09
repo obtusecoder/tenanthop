@@ -219,12 +219,17 @@ async function collect({ graph, exchange, dns = null }, { onProgress = () => {},
         trial: !!s.isTrial,
         next: toMs(s.nextLifecycleDateTime),
         seats: Number(s.totalLicenses) || 0,
+        created: toMs(s.createdDateTime),
       });
       bySku.set(code, list);
     }
     for (const l of data.licences) {
       const list = (bySku.get(l.code) || []).filter((x) => x.status !== 'Deleted');
       if (!list.length) continue;
+      // Every subscription, for the report's list: often one per purchase, each with its own date.
+      l.subs = list
+        .map((x) => ({ seats: x.seats, created: x.created, next: x.next, trial: x.trial, status: x.status, ended: /^(Suspended|Deleted|LockedOut|Disabled|Expired)$/i.test(x.status) }))
+        .sort((a, b) => Number(a.ended) - Number(b.ended) || (a.next || Infinity) - (b.next || Infinity));
       // A licence often has old subscriptions that ended (a previous term, a trial, one moved
       // from another supplier) next to the one in use. Microsoft keeps them, with the date they
       // will be deleted. Only those in use count; the old ones only when nothing else is left.
@@ -744,6 +749,20 @@ function findings(d, now = Date.now()) {
     add(
       'warn',
       `Licences expired or about to stop working: ${expiring.map((l) => (l.stranded ? `${l.name} (${l.stranded} user${l.stranded === 1 ? '' : 's'} with no other licence: ${(l.strandedNames || []).join(', ')}${l.stranded > (l.strandedNames || []).length ? '…' : ''})` : l.name)).join(', ')}.`,
+      'licences'
+    );
+  }
+  // One licence over many subscriptions renewing on different days: easy to lose track of.
+  const split = d.licences.filter((l) => !l.free && Array.isArray(l.subs) && new Set(l.subs.filter((x) => !x.ended && x.next).map((x) => new Date(x.next).toDateString())).size >= 3);
+  if (split.length) {
+    add(
+      'info',
+      `Licences bought as several subscriptions that renew on different dates (worth adding them to one at renewal): ${split
+        .map((l) => {
+          const live = l.subs.filter((x) => !x.ended);
+          return `${l.name} (${live.length} subscriptions, ${new Set(live.filter((x) => x.next).map((x) => new Date(x.next).toDateString())).size} dates)`;
+        })
+        .join(', ')}.`,
       'licences'
     );
   }
