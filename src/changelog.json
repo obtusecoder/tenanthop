@@ -1,5 +1,13 @@
 [
   {
+    "version": "2.0.3",
+    "changes": [
+      "The report's Licences tab lists every subscription behind each licence, with its seats, when it was bought and when it renews or ends. A licence bought several times often renews on several dates.",
+      "The licence list says when a licence has more renewal dates, and a note suggests putting licences split over 3 or more dates onto one subscription.",
+      "Renewals on the Overview, the tenant page and the overview PDF have a line per subscription, with its seats."
+    ]
+  },
+  {
     "version": "2.0.2",
     "changes": [
       "Licences with several subscriptions, where one has ended, now show as active with the soonest renewal date, as in the admin centre. A licence with active seats is never shown as expired.",
