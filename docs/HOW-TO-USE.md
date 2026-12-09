@@ -338,7 +338,7 @@ With no tenant ID and no domain saved, and an admin email domain that other save
 
 **Fix buttons in the report.** In a report opened from TenantHop, problems in the **Security baseline** section have **Fix with PowerShell…**, which opens the job in TenantHop with the boxes filled in. They don't appear in a saved or printed copy.
 
-On the **Reports** page, click **Run for several tenants**, tick the tenants (or click a tag to tick all of its tenants) and click **Run reports**. Up to 3 run at the same time; the rest wait their turn. Sign-ins still happen one tenant at a time, so you're never asked for two MFA codes at once: if one needs you, TenantHop opens it and waits, while reports already signed in keep going. The last one opens when they're all done; the rest are on the Reports page. Reports started from the right-click menu join the same queue.
+On the **Reports** page, click **Run for several tenants**, tick the tenants (or click a tag to tick all of its tenants) and click **Run reports**. Up to 3 run at the same time; the rest wait their turn. Sign-ins still happen one tenant at a time, so you're never asked for two MFA codes at once: if one needs you, TenantHop opens it and waits, while reports already signed in keep going. When you run several, none opens by itself: they appear on the Reports page as each finishes. A report you run on its own opens when it's ready. Reports started from the right-click menu join the same queue.
 
 ### The Reports page
 

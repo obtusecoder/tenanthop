@@ -1294,6 +1294,7 @@ function inSignInTurn(job, fn) {
 
 function startReport(tenantId, opts = {}) {
   if (reportJobs.has(tenantId)) {
+    if (opts.many || opts.weekly) reportJobs.get(tenantId).alone = false;
     if (opts.weekly && !reportJobs.get(tenantId).weekly) {
       reportJobs.get(tenantId).weekly = true;
       weeklyPending++;
@@ -1312,6 +1313,10 @@ function startReport(tenantId, opts = {}) {
     job.weekly = true;
     weeklyPending++;
   }
+  // A report opens by itself only when it ran on its own: not one of several started together,
+  // and no other report started while it was running.
+  job.alone = !opts.many && !opts.weekly && reportJobs.size === 0;
+  for (const other of reportJobs.values()) other.alone = false;
   reportJobs.set(tenantId, job);
   reportQueue.push(job);
   send('report:progress', { ...job.status });
@@ -1324,7 +1329,7 @@ function startReports(ids, opts = {}) {
   const list = (Array.isArray(ids) ? ids : []).filter((id) => typeof id === 'string');
   return list.map((id) => {
     try {
-      return startReport(id, opts);
+      return startReport(id, { ...opts, many: opts.many || list.length > 1 });
     } catch (e) {
       return { tenantId: id, state: 'failed', error: e.message };
     }
@@ -1346,8 +1351,8 @@ async function runJob(job) {
       weeklyMade++;
       await saveWeeklyClientPdf(meta);
     }
-    // With several at once, only the last to finish opens by itself; the rest are on the Reports page.
-    if (reportsRunning === 1 && !reportQueue.length) {
+    // Only a report run on its own opens by itself; with several, they're on the Reports page.
+    if (job.alone) {
       try {
         openReportWindow(meta.id);
       } catch {
