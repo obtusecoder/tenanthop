@@ -1,5 +1,11 @@
 [
   {
+    "version": "2.1.4",
+    "changes": [
+      "What changed now covers everything the report reads: settings, security checks fixed or worse, Secure Score, user details and MFA methods, licence subscriptions, groups, devices, Conditional Access, mailbox settings and access, mail flow rules and connectors, DKIM, Exchange settings and mail DNS. Sign-in times and sizes are left out. The full list starts from the second report after updating."
+    ]
+  },
+  {
     "version": "2.1.3",
     "changes": [
       "PowerShell: jobs that connect to Exchange check that organisation customisation is on before running. If it's off, jobs that change something ask to turn it on first (a one-off per tenant), so settings no longer fail with \"run Enable-OrganizationCustomization\"."
