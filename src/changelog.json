@@ -1,5 +1,14 @@
 [
   {
+    "version": "2.3.0",
+    "changes": [
+      "Reports read Microsoft's billing where it's shared: who each tenant's licences are billed to, the card on file (type and last 4 digits) and whether each subscription has auto-renew on. Needs the tenant to buy from Microsoft directly, and the admin to have a billing role.",
+      "Renewals now say Renews (auto-renew on), Ends (auto-renew off) or Renews or ends (billing couldn't be read), with who's billed. Also on the tenant page, in the Overview PDF and in the Excel export.",
+      "An expired licence's date is now shown as when Microsoft removes it, not as a renewal.",
+      "What changed notes when auto-renew is turned off, or the card or who's billed changes."
+    ]
+  },
+  {
     "version": "2.2.0",
     "changes": [
       "Reports keep what Microsoft sent them, so after an update older reports are rebuilt with the newer checks without signing in again. This starts with reports made in 2.2.0.",

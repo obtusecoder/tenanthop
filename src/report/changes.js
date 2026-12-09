@@ -78,6 +78,21 @@ function factsOf(d) {
           .join(', ') || 'none in use',
         status: l.subStatus || null,
       }));
+  // Billing: who's billed, the cards on file (type and last 4 only) and auto-renew per subscription.
+  const bill = d.billing && !d.billing.why ? d.billing : null;
+  F.billing = !bill
+    ? null
+    : section('Billing', bill.profiles, (p) => p.id || p.name, (p) => p.name, (p) => ({
+        'billed to': p.billTo || null,
+        cards: p.cardsWhy ? null : listOf(p.cards.map((c) => `${c.brand || c.kind || 'card'}${c.last4 ? ` ending ${c.last4}` : ''}`)),
+      }));
+  F.autoRenew = !bill
+    ? null
+    : section('Auto-renew', bill.subs.filter((x) => !/^(deleted|cancelled)$/i.test(x.status)), (x) => x.id || `${x.name}|${x.termEnd}`, (x) => `${x.name}${x.seats != null ? ` (${x.seats} seat${x.seats === 1 ? '' : 's'})` : ''}`, (x) => ({
+        'auto-renew': x.autoRenew == null ? null : x.autoRenew ? 'on' : 'off',
+        'term ends': when(x.termEnd),
+        'billing profile': x.profile || null,
+      }));
   F.groups = FAILED(d, 'groups') ? null : section('Group details', d.groups, (g) => g.id || g.name, (g) => g.name, (g) => ({ name: g.name, type: g.type, email: g.mail, visibility: g.visibility, dynamic: yes(g.dynamic), members: g.members == null ? null : String(g.members) }));
   F.devices = FAILED(d, 'devices') ? null : section('Device details', d.devices, (x) => `${x.name}|${x.registered || ''}`, (x) => x.name, (x) => ({ system: [x.os, x.osVersion].filter(Boolean).join(' ') || null, joined: x.join, compliant: yes(x.compliant), managed: yes(x.managed), enabled: yes(x.enabled) }));
   F.intune = FAILED(d, 'intune') ? null : section('Intune devices', d.managedDevices, (x) => `${x.name}|${x.serial || x.user || ''}`, (x) => `${x.name}${x.user ? ` (${x.user})` : ''}`, (x) => ({ system: [x.os, x.osVersion].filter(Boolean).join(' ') || null, compliance: x.compliance || null, user: x.user || null }));

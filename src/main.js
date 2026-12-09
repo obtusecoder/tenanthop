@@ -32,7 +32,7 @@ const { lookupTenant } = require('./lookup');
 const updates = require('./updates');
 const { idleGroupsToClose } = require('./idle');
 const reportSignIn = require('./report/signin');
-const { graphClient, exchangeClient } = require('./report/api');
+const { graphClient, exchangeClient, billingClient } = require('./report/api');
 const { collect } = require('./report/collect');
 const reportPage = require('./report/render');
 const { ReportStore } = require('./report/store');
@@ -1591,12 +1591,24 @@ async function reportSignInFor(job, tenant) {
     if (e.message === 'REPORT_SIGNIN_CANCELLED' || job.cancelled) throw new Error('REPORT_CANCELLED');
     exchangeError = `Exchange Online could not be reached, so mailboxes and mail settings are not included. ${e.detail || ''}`.trim();
   }
+  // Billing (who pays, the card, auto-renew) is optional: never asks you to sign in again for it.
+  let billingToken = null;
+  let billingError = null;
+  if (!job.cancelled) {
+    reportProgress(job, { step: 'Connecting to billing' });
+    try {
+      billingToken = await reportSignIn.getToken('billing', { ...authOpts, tenant: graphToken.tid || authOpts.tenant, quiet: true });
+    } catch (e) {
+      if (job.cancelled) throw new Error('REPORT_CANCELLED');
+      billingError = `Billing couldn't be read, so who pays and auto-renew aren't included. ${e.detail || ''}`.trim();
+    }
+  }
   if (job.cancelled) throw new Error('REPORT_CANCELLED');
-  return { graphToken, exoToken, exchangeError, loginHint };
+  return { graphToken, exoToken, exchangeError, billingToken, billingError, loginHint };
 }
 
 // Reading the tenant and saving the report. Runs alongside other reports.
-async function collectReport(job, tenant, { graphToken, exoToken, exchangeError, loginHint }) {
+async function collectReport(job, tenant, { graphToken, exoToken, exchangeError, billingToken, billingError, loginHint }) {
   const fetchFn = (u, o) => {
     if (job.cancelled) return Promise.reject(new Error('REPORT_CANCELLED'));
     return net.fetch(u, o);
@@ -1614,8 +1626,10 @@ async function collectReport(job, tenant, { graphToken, exoToken, exchangeError,
   if (!early.ok) throw Object.assign(new Error('REPORT_WRONG_TENANT'), { detail: early.why });
   reportProgress(job, { state: 'running' });
   // Microsoft's answers are kept with the report, so it can be built again with newer logic.
-  const rec = recorder({ graph, exchange, dns: makeDns() });
-  const data = await collect(rec.clients, { exchangeError, tenantId: tid, onProgress: (p) => reportProgress(job, p) });
+  const billing = billingToken ? billingClient(billingToken.accessToken, fetchFn) : null;
+  const rec = recorder({ graph, exchange, dns: makeDns(), billing });
+  const data = await collect(rec.clients, { exchangeError, billingError, tenantId: tid, onProgress: (p) => reportProgress(job, p) });
+  rec.tape.billingError = billingError || null;
   rec.tape.exchange = !!exchange;
   rec.tape.exchangeError = exchangeError || null;
   rec.tape.tenantId = tid || '';
@@ -1671,7 +1685,7 @@ async function collectReport(job, tenant, { graphToken, exoToken, exchangeError,
 async function rebuildReport(meta) {
   const tape = reports.data(meta.id);
   if (!tape) return null;
-  const data = await collect(replay(tape), { exchangeError: tape.exchangeError || null, tenantId: tape.tenantId || '', now: meta.createdAt });
+  const data = await collect(replay(tape), { exchangeError: tape.exchangeError || null, billingError: tape.billingError || 'Added to TenantHop after this report was made.', tenantId: tape.tenantId || '', now: meta.createdAt });
   const snapshot = snapshotOf(data);
   let changes = null;
   try {

@@ -83,6 +83,35 @@ function graphClient(token, fetchFn, opts = {}) {
   };
 }
 
+// Microsoft's billing API (part of Azure Resource Manager): billing accounts, who's billed,
+// how they pay and whether each subscription renews by itself. Read-only.
+const ARM = 'https://management.azure.com';
+const BILLING_API = '2024-04-01';
+
+function billingClient(token, fetchFn, opts = {}) {
+  const headers = { Authorization: `Bearer ${token}`, Accept: 'application/json' };
+  const url = (p) => {
+    if (/^https:\/\//.test(p)) return p;
+    const u = `${ARM}/${p.replace(/^\//, '')}`;
+    return /api-version=/.test(u) ? u : `${u}${u.includes('?') ? '&' : '?'}api-version=${BILLING_API}`;
+  };
+  return {
+    async get(p) {
+      return send(fetchFn, url(p), { headers }, opts);
+    },
+    async all(p) {
+      const out = [];
+      let next = url(p);
+      for (let i = 0; next && i < MAX_PAGES; i++) {
+        const body = await send(fetchFn, next, { headers }, opts);
+        if (Array.isArray(body.value)) out.push(...body.value);
+        next = body.nextLink || body['@odata.nextLink'] || null;
+      }
+      return out;
+    },
+  };
+}
+
 function exchangeClient(token, tenantId, anchor, fetchFn, opts = {}) {
   let anchorMailbox = anchor;
   const base = `${EXO}/${encodeURIComponent(tenantId)}/InvokeCommand`;
@@ -146,4 +175,4 @@ async function mapLimit(items, limit, fn) {
   return out;
 }
 
-module.exports = { graphClient, exchangeClient, mapLimit, ApiError, send };
+module.exports = { graphClient, exchangeClient, billingClient, mapLimit, ApiError, send };

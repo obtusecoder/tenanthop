@@ -2743,8 +2743,8 @@
             ${
               renew.length
                 ? `<section class="tp-sec"><div class="tp-sh"><h3>Renewals</h3></div><ul class="tp-mini">${renew
-                    .map((x) => `<li><span>${esc(x.name)}${x.total ? ` <span class="muted small">${x.total} seat${x.total === 1 ? '' : 's'}</span>` : ''}</span><span class="${x.state ? 'bad-t' : x.at - Date.now() <= 30 * 864e5 ? 'warn-text' : 'muted'}">${x.state === 'expired' ? 'Expired' : x.state === 'lapsing' ? 'Not renewed' : x.trial ? `Trial ends ${esc(shortDate(x.at))}` : `Renews ${esc(shortDate(x.at))}`}</span></li>`)
-                    .join('')}</ul></section>`
+                    .map((x) => `<li><span>${esc(x.name)}${x.total ? ` <span class="muted small">${x.total} seat${x.total === 1 ? '' : 's'}</span>` : ''}</span><span class="${x.state ? 'bad-t' : x.autoRenew === false || x.at - Date.now() <= 30 * 864e5 ? 'warn-text' : 'muted'}">${x.state === 'expired' ? 'Expired' : x.state === 'lapsing' ? 'Not renewed' : x.trial ? `Trial ends ${esc(shortDate(x.at))}` : x.autoRenew === false ? `Ends ${esc(shortDate(x.at))} (auto-renew off)` : x.autoRenew === true ? `Renews ${esc(shortDate(x.at))}` : `Renews or ends ${esc(shortDate(x.at))}`}</span></li>`)
+                    .join('')}</ul>${billingLine(s.billing)}</section>`
                 : ''
             }
             ${
@@ -3052,7 +3052,7 @@
     const urgent = rows.flatMap((x) => (x.s.urgent || []).map((u) => ({ text: u, t: x.t, r: x.r })));
     const changed = rows.filter((x) => Array.isArray(x.s.changeGroups) && x.s.changeGroups.length);
     const now = Date.now();
-    const renew = rows.flatMap((x) => (x.s.renewals || []).map((l) => ({ ...l, t: x.t }))).filter((l) => l.at <= now + 120 * 864e5).sort((a, b) => a.at - b.at);
+    const renew = rows.flatMap((x) => (x.s.renewals || []).map((l) => ({ ...l, t: x.t, billing: x.s.billing }))).filter((l) => l.at <= now + 120 * 864e5).sort((a, b) => a.at - b.at);
     const full = rows.flatMap((x) => (x.s.mailboxFull || []).map((m) => ({ ...m, t: x.t, r: x.r }))).sort((a, b) => b.pct - a.pct);
     const toFix = withBase.reduce((n, x) => n + x.base.filter((b) => b.status === 'bad').length, 0);
     const counts = { security: toFix, licences: paidCount ? (waste ? money(waste) : paidCount) : 0, changes: changed.length, renewals: renew.filter((l) => l.at <= now + 30 * 864e5).length, mailboxes: full.length };
@@ -3251,17 +3251,48 @@
       .join('')}</div>`;
   }
 
+  // What happens on a renewal row's date, as a badge. Auto-renew comes from Microsoft's billing
+  // where it could be read; without it, Microsoft's date is the same whether it renews or ends.
+  function renewBadge(l, days) {
+    if (l.state === 'expired') return '<span class="hb bad" title="Already expired. The date is Microsoft\'s next step for it: turned off, then deleted.">Expired</span>';
+    if (l.state === 'lapsing') return '<span class="hb warn">Not renewed</span>';
+    if (l.trial) return '<span class="hb warn">Trial ends</span>';
+    if (l.autoRenew === false) return '<span class="hb warn" title="Auto-renew is off, so it ends on this date unless it\'s turned back on.">Ends</span>';
+    if (days > 30) return '';
+    if (l.autoRenew === true) return '<span class="hb info" title="Auto-renew is on.">Renews</span>';
+    return '<span class="hb info" title="Microsoft\'s billing didn\'t say whether auto-renew is on (bought through a supplier, an older billing account, or the admin has no billing role).">Renews or ends</span>';
+  }
+
+  // Who the tenant's licences are billed to and the cards on file, for the tenant page.
+  function billingLine(b) {
+    if (!b) return '';
+    if (!b.read || !(b.profiles || []).length) return b.why ? `<p class="muted small">Billing: ${esc(b.why)}</p>` : '';
+    return `<p class="muted small">${b.profiles
+      .map((p) => `Billed to <b>${esc(p.billTo || p.name)}</b>${(p.cards || []).filter((c) => c.last4).length ? `, ${esc(p.cards.filter((c) => c.last4).map((c) => `${c.brand || 'card'} ending ${c.last4}`).join(', '))}` : ', no card on file'}`)
+      .join('. ')}.</p>`;
+  }
+
+  // Who's billed for a renewal row, and their cards (type and last 4 digits).
+  function payerOf(l) {
+    const b = l.billing;
+    const p = l.billedTo && b && Array.isArray(b.profiles) ? b.profiles.find((y) => y.name === l.billedTo) : null;
+    if (!p) return null;
+    return { to: p.billTo || p.name, cards: (p.cards || []).filter((c) => c.last4).map((c) => `${c.brand || 'Card'} ending ${c.last4}`).join(', ') };
+  }
+
   function ovRenewals(renew) {
     if (!renew.length) return '<p class="muted">No renewals, trials ending or lapsed licences in the next 4 months, going by the newest reports.</p>';
     const now = Date.now();
-    return `<p class="hint">Paid licences and trials that renew or end in the next 4 months, from each tenant's newest report. A licence bought several times has a line for each purchase, as each renews on its own date.</p>
-      <table class="list"><colgroup><col class="c-date" /><col class="c-name" /><col /><col class="c-num" /><col /></colgroup>
-      <thead><tr><th>Date</th><th>Tenant</th><th>Licence</th><th class="num">Seats</th><th></th></tr></thead><tbody>${renew
+    const anyPayer = renew.some((l) => payerOf(l));
+    return `<p class="hint">Paid licences and trials that renew or end in the next 4 months, from each tenant's newest report. A licence bought several times has a line for each purchase, as each renews on its own date. <b>Renews</b> and <b>Ends</b> come from Microsoft's billing (auto-renew on or off); <b>Renews or ends</b> means billing couldn't be read for that tenant, so check in the admin centre or with the supplier.</p>
+      <table class="list"><colgroup><col class="c-date" /><col class="c-name" /><col /><col class="c-num" />${anyPayer ? '<col />' : ''}<col /></colgroup>
+      <thead><tr><th>Date</th><th>Tenant</th><th>Licence</th><th class="num">Seats</th>${anyPayer ? '<th>Billed to</th>' : ''}<th></th></tr></thead><tbody>${renew
         .map((l) => {
           const days = Math.round((l.at - now) / 864e5);
-          const when = days < 0 ? `${-days} day${days === -1 ? '' : 's'} ago` : days === 0 ? 'today' : `in ${days} day${days === 1 ? '' : 's'}`;
-          const tag = l.state === 'expired' ? '<span class="hb bad">Expired</span>' : l.state === 'lapsing' ? '<span class="hb warn">Not renewed</span>' : l.trial ? '<span class="hb warn">Trial ends</span>' : days <= 30 ? '<span class="hb info">Renews</span>' : '';
-          return `<tr><td>${esc(shortDate(l.at))} <span class="muted small">${esc(when)}</span></td><td><span class="nm">${markEl(l.t.name)}${esc(l.t.name)}</span></td><td>${esc(l.name)}</td><td class="num">${l.total || ''}</td><td>${tag}</td></tr>`;
+          const ago = days < 0 ? `${-days} day${days === -1 ? '' : 's'} ago` : days === 0 ? 'today' : `in ${days} day${days === 1 ? '' : 's'}`;
+          const when = l.state === 'expired' && days >= 0 ? `removed ${ago}` : ago;
+          const p = anyPayer ? payerOf(l) : null;
+          return `<tr><td>${esc(shortDate(l.at))} <span class="muted small">${esc(when)}</span></td><td><span class="nm">${markEl(l.t.name)}${esc(l.t.name)}</span></td><td>${esc(l.name)}</td><td class="num">${l.total || ''}</td>${anyPayer ? `<td>${p ? `${esc(p.to)}${p.cards ? ` <span class="muted small">${esc(p.cards)}</span>` : ''}` : '<span class="muted small">Not known</span>'}</td>` : ''}<td>${renewBadge(l, days)}</td></tr>`;
         })
         .join('')}</tbody></table>`;
   }

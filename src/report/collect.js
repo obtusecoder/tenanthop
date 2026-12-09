@@ -124,7 +124,7 @@ function friendlyError(e) {
  * @param {{graph, exchange}} clients  exchange may be null (no Exchange sign-in)
  * @param {{onProgress?, now?, exchangeError?}} opts
  */
-async function collect({ graph, exchange, dns = null }, { onProgress = () => {}, now = Date.now(), exchangeError = null, tenantId = '' } = {}) {
+async function collect({ graph, exchange, dns = null, billing = null }, { onProgress = () => {}, now = Date.now(), exchangeError = null, billingError = null, tenantId = '' } = {}) {
   const data = {
     generatedAt: now,
     org: null,
@@ -148,6 +148,7 @@ async function collect({ graph, exchange, dns = null }, { onProgress = () => {},
     mailChecks: [], // SPF / DMARC / DKIM / MX per mail domain, from public DNS
     mailSettings: null,
     recentMail: [],
+    billing: null, // { accounts, profiles, subs, why } from Microsoft's billing API
     notes: {}, // section -> why it is missing or partial
     noteKinds: {}, // section -> 'licence' | 'permission' | 'error' | 'info'
   };
@@ -222,6 +223,7 @@ async function collect({ graph, exchange, dns = null }, { onProgress = () => {},
         next: toMs(s.nextLifecycleDateTime),
         seats: Number(s.totalLicenses) || 0,
         created: toMs(s.createdDateTime),
+        ids: [s.id, s.commerceSubscriptionId].filter(Boolean).map((x) => String(x).toLowerCase()),
       });
       bySku.set(code, list);
     }
@@ -230,7 +232,7 @@ async function collect({ graph, exchange, dns = null }, { onProgress = () => {},
       if (!list.length) continue;
       // Every subscription, for the report's list: often one per purchase, each with its own date.
       l.subs = list
-        .map((x) => ({ seats: x.seats, created: x.created, next: x.next, trial: x.trial, status: x.status, ended: /^(Suspended|Deleted|LockedOut|Disabled|Expired)$/i.test(x.status) }))
+        .map((x) => ({ seats: x.seats, created: x.created, next: x.next, trial: x.trial, status: x.status, ids: x.ids, ended: /^(Suspended|Deleted|LockedOut|Disabled|Expired)$/i.test(x.status) }))
         .sort((a, b) => Number(a.ended) - Number(b.ended) || (a.next || Infinity) - (b.next || Infinity));
       // A licence often has old subscriptions that ended (a previous term, a trial, one moved
       // from another supplier) next to the one in use. Microsoft keeps them, with the date they
@@ -713,6 +715,24 @@ async function collect({ graph, exchange, dns = null }, { onProgress = () => {},
     });
   }
 
+  // ---------------------------------------------------------- Billing
+  // Who's billed, how they pay and whether each subscription renews by itself. Optional:
+  // Microsoft only shares this for billing accounts on the Microsoft Customer Agreement, and
+  // only with admins who have a billing role, so it never makes the report look incomplete.
+  if (billing) {
+    step('billing', 'Billing', async () => {
+      try {
+        data.billing = await readBilling(billing);
+      } catch (e) {
+        if (e && e.code === 'NOT_RECORDED') throw e;
+        data.billing = { accounts: [], profiles: [], subs: [], why: billingWhy(e) };
+      }
+      matchBilling(data.licences, data.billing.subs);
+    });
+  } else if (billingError) {
+    note('billing', billingError, 'info');
+  }
+
   // ---------------------------------------------------------- run
   for (let i = 0; i < steps.length; i++) {
     const s = steps[i];
@@ -720,13 +740,142 @@ async function collect({ graph, exchange, dns = null }, { onProgress = () => {},
     try {
       await s.fn();
     } catch (e) {
-      note(s.key, friendlyError(e), errorKind(e, s.key));
+      note(s.key, friendlyError(e), s.key === 'billing' ? 'info' : errorKind(e, s.key));
     }
   }
   onProgress({ step: 'Building the report', done: steps.length, total: steps.length });
   markReplaced(data);
   data.checks = findings(data, now);
   return data;
+}
+
+// ---- billing
+
+const cardText = (c) => [c.brand || (/card/i.test(c.kind) ? 'Card' : c.kind), c.last4 ? `ending ${c.last4}` : ''].filter(Boolean).join(' ');
+
+function billingWhy(e) {
+  const status = e && e.status;
+  const msg = String((e && e.message) || '');
+  if (status === 401 || status === 403 || /authoriz|permission|forbidden|denied/i.test(msg))
+    return "This admin account can't see billing. In the Microsoft 365 admin centre, Billing, Billing accounts, give it a billing account role (Billing account reader is enough).";
+  if (status === 0) return 'Could not reach Microsoft billing.';
+  return msg ? `Microsoft billing replied: ${msg.slice(0, 160)}` : `Microsoft billing replied with an error (${status || 'unknown'}).`;
+}
+
+async function readBilling(billing) {
+  const out = { accounts: [], profiles: [], subs: [], why: '' };
+  const accounts = await billing.all('providers/Microsoft.Billing/billingAccounts');
+  for (const a of accounts) {
+    const p = a.properties || {};
+    out.accounts.push({ id: a.id || '', name: p.displayName || a.name || '', agreement: p.agreementType || '', type: p.accountType || '', status: p.accountStatus || '', soldTo: (p.soldTo && p.soldTo.companyName) || '' });
+  }
+  const mca = accounts.filter((a) => /MicrosoftCustomerAgreement/i.test((a.properties || {}).agreementType || ''));
+  if (!accounts.length) {
+    out.why = "Microsoft shows no billing account to this admin. Usually the licences are bought through a supplier (who bills the customer), or the admin has no billing role.";
+    return out;
+  }
+  if (!mca.length) {
+    const partner = out.accounts.some((a) => /Partner/i.test(a.agreement));
+    out.why = partner
+      ? 'Bought through a supplier: the supplier holds the billing details and sets auto-renew.'
+      : "This tenant's billing account is the older kind (Microsoft Online Services Program). Microsoft doesn't share who pays or auto-renew for those; check in the admin centre.";
+    return out;
+  }
+  const problems = [];
+  for (const a of mca) {
+    let profiles = [];
+    try {
+      profiles = await billing.all(`${a.id}/billingProfiles`);
+    } catch (e) {
+      if (e && e.code === 'NOT_RECORDED') throw e;
+      problems.push(billingWhy(e));
+    }
+    for (const bp of profiles) {
+      const p = bp.properties || {};
+      const to = p.billTo || {};
+      const profile = {
+        id: String(bp.id || '').toLowerCase(),
+        name: p.displayName || bp.name || '',
+        billTo: to.companyName || [to.firstName, to.lastName].filter(Boolean).join(' ') || '',
+        email: to.email || '',
+        status: p.status || '',
+        cards: [],
+        cardsWhy: '',
+      };
+      try {
+        for (const m of await billing.all(`${bp.id}/paymentMethodLinks`)) {
+          const q = { ...((m.properties && m.properties.paymentMethod) || {}), ...(m.properties || {}) };
+          profile.cards.push({
+            kind: q.family || '',
+            brand: q.paymentMethodType && !/^(none|unknown)$/i.test(q.paymentMethodType) ? String(q.paymentMethodType).replace(/^./, (c) => c.toUpperCase()) : q.displayName || '',
+            last4: String(q.lastFourDigits || '').replace(/\D/g, '').slice(-4),
+            expires: q.expiration || '',
+            holder: q.accountHolderName || '',
+            status: q.status || '',
+          });
+        }
+      } catch (e) {
+        if (e && e.code === 'NOT_RECORDED') throw e;
+        profile.cardsWhy = billingWhy(e);
+      }
+      out.profiles.push(profile);
+    }
+    try {
+      for (const bs of await billing.all(`${a.id}/billingSubscriptions`)) {
+        const p = bs.properties || {};
+        const ar = String(p.autoRenew || '');
+        out.subs.push({
+          id: String(bs.name || '').toLowerCase(),
+          name: p.displayName || p.skuDescription || p.productType || '',
+          sku: p.skuDescription || '',
+          seats: p.quantity != null ? Number(p.quantity) : null,
+          autoRenew: /^on$/i.test(ar) ? true : /^off$/i.test(ar) ? false : null,
+          status: p.status || '',
+          termEnd: toMs(p.termEndDate),
+          profileId: String(p.billingProfileId || '').toLowerCase(),
+          profile: p.billingProfileDisplayName || '',
+        });
+      }
+    } catch (e) {
+      if (e && e.code === 'NOT_RECORDED') throw e;
+      problems.push(billingWhy(e));
+    }
+  }
+  // The profile's name, where Microsoft only gave its ID on the subscription.
+  for (const x of out.subs) {
+    const p = !x.profile && out.profiles.find((y) => y.id && y.id === x.profileId);
+    if (p) x.profile = p.name;
+  }
+  out.why = problems[0] || '';
+  return out;
+}
+
+// Puts auto-renew and who pays on each of the tenant's subscriptions. Microsoft's billing
+// subscription is matched by its ID where it gives one, otherwise by licence name and end date.
+function matchBilling(licences, subs) {
+  if (!Array.isArray(subs) || !subs.length) return;
+  const left = new Set(subs);
+  const norm = (x) => String(x || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  const sameDay = (a, b) => a && b && Math.abs(a - b) <= 36 * 3600 * 1000;
+  const put = (x, b) => {
+    left.delete(b);
+    x.autoRenew = b.autoRenew;
+    x.billedTo = b.profile || '';
+    x.billingId = b.id;
+  };
+  const all = [];
+  for (const l of licences || []) for (const x of l.subs || []) all.push({ l, x });
+  for (const { x } of all) {
+    const b = [...left].find((y) => y.id && (x.ids || []).includes(y.id));
+    if (b) put(x, b);
+  }
+  for (const { l, x } of all) {
+    if (x.billingId || x.ended) continue;
+    const names = [norm(l.name), norm(l.code)].filter(Boolean);
+    const like = [...left].filter((y) => sameDay(y.termEnd, x.next) && names.some((n) => n && (norm(y.name).includes(n) || n.includes(norm(y.name)) || norm(y.sku) === n)));
+    const b = like.find((y) => y.seats === x.seats) || like[0];
+    if (b) put(x, b);
+  }
 }
 
 // A licence whose subscriptions all ended is only a problem if someone would be left without
@@ -843,4 +992,4 @@ function findings(d, now = Date.now()) {
   return out.sort((a, b) => rank[a.level] - rank[b.level]);
 }
 
-module.exports = { collect, findings, markReplaced, toMs, toBytes, friendlyError, errorKind, plainText };
+module.exports = { collect, findings, markReplaced, matchBilling, cardText, toMs, toBytes, friendlyError, errorKind, plainText };

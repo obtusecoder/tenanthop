@@ -227,7 +227,7 @@ ${
     ? `<div class="cols">${
         soon.length
           ? `<div><h2>Renewals and trials in the next 60 days</h2><table><thead><tr><th>Date</th><th>Customer</th><th>Licence</th></tr></thead><tbody>${soon
-              .map((x) => `<tr><td>${esc(date(x.at))}</td><td>${esc(x.tenant)}</td><td>${esc(x.name)}${x.total ? ` <span class="note">${x.total} seat${x.total === 1 ? '' : 's'}</span>` : ''}${x.trial ? ' (trial ends)' : ''}${x.state === 'expired' ? ' <span class="bad-t">expired</span>' : x.state === 'lapsing' ? ' <span class="bad-t">not renewed</span>' : ''}</td></tr>`)
+              .map((x) => `<tr><td>${esc(date(x.at))}</td><td>${esc(x.tenant)}</td><td>${esc(x.name)}${x.total ? ` <span class="note">${x.total} seat${x.total === 1 ? '' : 's'}</span>` : ''}${x.trial ? ' (trial ends)' : ''}${x.state === 'expired' ? ' <span class="bad-t">expired</span>' : x.state === 'lapsing' ? ' <span class="bad-t">not renewed</span>' : x.autoRenew === false ? ' <span class="bad-t">ends, auto-renew off</span>' : ''}</td></tr>`)
               .join('')}</tbody></table></div>`
           : '<div></div>'
       }${
@@ -269,6 +269,23 @@ const day = (ms) => (ms ? new Date(ms).toISOString().slice(0, 10) : '');
  * @param tenants  as for renderOverviewReport
  * @param kind     'security' | 'licences' | 'renewals' | 'changes'
  */
+// What happens on a renewal row's date.
+function renewWord(x) {
+  if (x.state === 'expired') return 'Expired';
+  if (x.state === 'lapsing') return 'Not renewed';
+  if (x.trial) return 'Trial ends';
+  if (x.autoRenew === false) return 'Ends';
+  if (x.autoRenew === true) return 'Renews';
+  return 'Renews or ends';
+}
+
+// Who's billed for a renewal row, and their cards (type and last 4 digits), from the billing summary.
+function payer(x, billing) {
+  const p = x.billedTo && billing && Array.isArray(billing.profiles) ? billing.profiles.find((y) => y.name === x.billedTo) : null;
+  if (!p) return { to: '', cards: '' };
+  return { to: p.billTo || p.name, cards: (p.cards || []).filter((c) => c.last4).map((c) => `${c.brand || 'Card'} ending ${c.last4}`).join(', ') };
+}
+
 function overviewCsv(tenants, kind, { now = Date.now(), prices = {}, leaveOut = {} } = {}) {
   const rows = [];
   const withMeta = tenants.filter((t) => t.meta).sort((a, b) => a.name.localeCompare(b.name));
@@ -299,9 +316,12 @@ function overviewCsv(tenants, kind, { now = Date.now(), prices = {}, leaveOut = 
         rows.push([t.name, l.name, l.total, l.used, l.spare, l.blocked, counted ? 'Yes' : leftOutWhy(l), p || '', p ? Math.round((l.spare + l.blocked) * p * 100) / 100 : '']);
       }
   } else if (kind === 'renewals') {
-    rows.push(['Tenant', 'Licence', 'Date', 'Seats', 'What happens']);
-    const list = withMeta.flatMap((t) => (t.meta.summary.renewals || []).map((x) => ({ ...x, tenant: t.name }))).sort((a, b) => a.at - b.at);
-    for (const x of list) rows.push([x.tenant, x.name, day(x.at), x.total || '', x.state === 'expired' ? 'Expired' : x.state === 'lapsing' ? 'Not renewed' : x.trial ? 'Trial ends' : 'Renews']);
+    rows.push(['Tenant', 'Licence', 'Date', 'Seats', 'What happens', 'Auto-renew', 'Billed to', 'Card']);
+    const list = withMeta.flatMap((t) => (t.meta.summary.renewals || []).map((x) => ({ ...x, tenant: t.name, billing: t.meta.summary.billing }))).sort((a, b) => a.at - b.at);
+    for (const x of list) {
+      const p = payer(x, x.billing);
+      rows.push([x.tenant, x.name, day(x.at), x.total || '', renewWord(x), x.autoRenew === true ? 'On' : x.autoRenew === false ? 'Off' : 'Not known', p.to, p.cards]);
+    }
   } else if (kind === 'changes') {
     rows.push(['Tenant', 'Since', 'Report date', 'What', 'Change']);
     for (const t of withMeta) {

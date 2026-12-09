@@ -12,7 +12,7 @@ const oauth = require('./oauth');
 const REVEAL_AFTER_MS = 2500;
 const GIVE_UP_MS = 10 * 60 * 1000;
 
-function attempt({ ses, parent, title, tenant, loginHint, client, redirectUri, allowPasskeys, job }) {
+function attempt({ ses, parent, title, tenant, loginHint, client, redirectUri, allowPasskeys, job, quiet }) {
   const { verifier, challenge } = oauth.pkcePair();
   const state = crypto.randomBytes(16).toString('hex');
   const url = oauth.authorizeUrl({ tenant, clientId: client.clientId, scope: client.scope, redirectUri, state, challenge, loginHint });
@@ -94,6 +94,7 @@ function attempt({ ses, parent, title, tenant, loginHint, client, redirectUri, a
       }
       if (!revealTimer) {
         revealTimer = setTimeout(() => {
+          if (quiet) return finish(reject, Object.assign(new Error('REPORT_SIGNIN_NEEDS_YOU'), { detail: 'Microsoft wanted you to sign in again for this part.' }));
           if (!done && !w.isDestroyed()) {
             w.show();
             w.focus();
@@ -110,15 +111,16 @@ function attempt({ ses, parent, title, tenant, loginHint, client, redirectUri, a
 }
 
 /**
- * @param {'graph'|'exchange'} which
+ * @param {'graph'|'exchange'|'billing'} which
+ * quiet: give up instead of showing the window when Microsoft needs you (for optional parts).
  * @returns {Promise<{accessToken, expiresAt, tid, upn}>}
  */
-async function getToken(which, { ses, parent, tenantName, tenant, loginHint, allowPasskeys, job }) {
+async function getToken(which, { ses, parent, tenantName, tenant, loginHint, allowPasskeys, job, quiet = false }) {
   const client = oauth.CLIENTS[which];
   const title = `Sign in to run the report for ${tenantName}`;
   for (const redirectUri of client.redirects) {
     if (job && job.cancelled) throw new Error('REPORT_CANCELLED');
-    const r = await attempt({ ses, parent, title, tenant, loginHint, client, redirectUri, allowPasskeys, job });
+    const r = await attempt({ ses, parent, title, tenant, loginHint, client, redirectUri, allowPasskeys, job, quiet });
     if (r.retry) continue;
     return oauth.redeemCode(
       { tenant, clientId: client.clientId, scope: client.scope, redirectUri: r.redirectUri, code: r.code, verifier: r.verifier },

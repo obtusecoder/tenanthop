@@ -276,7 +276,7 @@ The rest is in tabs:
 | **Security** | 17 checks for each tenant, grouped: *Sign-in* (MFA required, admins have MFA, old sign-in methods blocked), *Accounts* (2 to 4 Global Administrators, admin accounts not used for email, unused accounts, unused guests, who can approve apps, who can invite guests), *Mail* (SMTP AUTH off, SPF/DKIM/DMARC, DMARC enforced, no forwarding outside), *Logging* (mailbox auditing, the audit log) and *Other* (licences on blocked users, Secure Score 60% or more). Above the table: how many tenants have something to fix, how many problems can be fixed from TenantHop, and how many were fixed since reports 3 or more weeks before. |
 | **Licences** | Paid licences nobody is assigned to, and licences on blocked users, for every tenant. Click **Add licence prices…** to type what each costs you, a month or a year (for annual subscriptions paid up front), and it adds up the money spent on them each month and year. Free licences and nonprofit grants are listed, greyed out, but not added up; in the same window, untick **Count** to do the same for any other licence, or tick it for one you do pay for. |
 | **Changes** | Each tenant's changes since its report before. |
-| **Renewals** | Paid licences and trials that renew or end in the next 4 months, and licences that have expired or not been renewed, across every tenant, soonest first. |
+| **Renewals** | Paid licences and trials that renew or end in the next 4 months, and licences that have expired or not been renewed, across every tenant, soonest first. **Renews** and **Ends** mean auto-renew is on or off, read from Microsoft's billing; **Renews or ends** means billing couldn't be read for that tenant. **Billed to** shows who pays and the card's last 4 digits. For an expired licence, the date is when Microsoft turns it off or deletes it. |
 | **Mailboxes** | Mailboxes 80% full or more, across every tenant. |
 
 In the **Security** tab, green is fine, amber could be better, red needs fixing, a hollow circle means the report couldn't tell (no permission, or the tenant doesn't have that part) and a circle with a line is an accepted exception. Tick **Only tenants with something to look at** to hide the rest. Click any result for the details:
@@ -361,6 +361,17 @@ Good to know:
 - Parts that the tenant doesn't have are explained in the report instead of left blank: sign-in times and MFA methods for everyone need **Microsoft Entra ID P1** (without it, MFA is shown for admins only), Intune devices need Intune, and so on.
 - Saved reports are **encrypted** with the same key as your logins, in a `reports` folder in the data folder. A saved copy is a normal web page, so keep it somewhere safe; it lists the tenant's users.
 - Large tenants take longer, mostly for mailbox sizes. Group member counts are read 20 at a time, and up to 5,000 groups are counted.
+
+### Billing: who pays and auto-renew
+
+Reports also read Microsoft's billing, where Microsoft shares it: the billing profile, who it's billed to, the cards on file (type, last 4 digits and expiry, never the full number) and whether each subscription renews by itself. It's in the report's **Licences** tab under **Billing**, on the tenant page under **Renewals**, and on the Overview's **Renewals** tab. **What changed** notes when auto-renew is turned off or the card changes.
+
+Microsoft only shares billing when:
+
+- the tenant buys from Microsoft directly on the newer billing account (Microsoft Customer Agreement). Licences bought through a supplier are billed by the supplier, who also sets auto-renew; tenants on the older billing account (Microsoft Online Services Program) don't share it either.
+- the admin account has a billing role on that billing account. If it doesn't, the report says so: in the admin centre go to **Billing → Billing accounts**, open the account and give it **Billing account reader** (or higher) under **Roles**.
+
+Billing never asks you to sign in again: if Microsoft wants you to, it's left out of that report and the rest carries on. It doesn't make a report count as incomplete.
 
 ### Old reports get the newer checks
 

@@ -7,11 +7,14 @@
 //  - Microsoft Graph Command Line Tools: users, groups, licences, roles, devices.
 //    The first time, an admin accepts its permissions once for the tenant.
 //  - Microsoft Exchange REST API Based PowerShell: mailboxes and mail settings.
+//  - Microsoft Azure PowerShell: billing (who's billed, the card, auto-renew). It's one of
+//    Microsoft's own apps that every tenant already trusts, so there's no permissions screen.
 
 const crypto = require('crypto');
 
 const GRAPH_CLIENT_ID = '14d82eec-204b-4c2f-b7e8-296a70dab67e';
 const EXO_CLIENT_ID = 'fb78d390-0c51-40cd-8e17-fdbfab77341b';
+const AZURE_CLIENT_ID = '1950a258-227b-4e31-a9cf-717495945fc2';
 
 // Read-only permissions the report needs, asked for together so consent is a single click.
 const GRAPH_SCOPES = [
@@ -26,6 +29,7 @@ const GRAPH_SCOPES = [
   'profile',
 ];
 const EXO_SCOPES = ['https://outlook.office365.com/.default', 'openid', 'profile'];
+const BILLING_SCOPES = ['https://management.azure.com/.default', 'openid', 'profile'];
 
 const NATIVE_REDIRECT = 'https://login.microsoftonline.com/common/oauth2/nativeclient';
 const LOCAL_REDIRECT = 'http://localhost';
@@ -33,6 +37,7 @@ const LOCAL_REDIRECT = 'http://localhost';
 const CLIENTS = {
   graph: { clientId: GRAPH_CLIENT_ID, scope: GRAPH_SCOPES.join(' '), redirects: [LOCAL_REDIRECT, NATIVE_REDIRECT] },
   exchange: { clientId: EXO_CLIENT_ID, scope: EXO_SCOPES.join(' '), redirects: [NATIVE_REDIRECT, LOCAL_REDIRECT] },
+  billing: { clientId: AZURE_CLIENT_ID, scope: BILLING_SCOPES.join(' '), redirects: [LOCAL_REDIRECT, NATIVE_REDIRECT] },
 };
 
 const b64url = (buf) => buf.toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');

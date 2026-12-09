@@ -205,7 +205,9 @@ function mailboxUse(d) {
     .slice(0, 20);
 }
 
-// Paid licences and trials with a renewal or end date: [{ name, at, trial, total, state }]
+// Paid licences and trials with a renewal or end date: [{ name, at, trial, total, state, autoRenew, billedTo }]
+// autoRenew: true / false from Microsoft's billing, or null when it isn't known.
+// For an expired licence, `at` is Microsoft's next step for it (turned off, then deleted).
 // One line per subscription in use (a licence bought several times renews on several dates),
 // or per licence when Microsoft gave no subscriptions.
 function renewals(d) {
@@ -220,10 +222,11 @@ function renewals(d) {
       const byDay = new Map();
       for (const x of live) {
         if (x.next < now - 60 * DAY) continue;
-        const k = `${new Date(x.next).toDateString()}|${x.trial ? 1 : 0}|${/warning/i.test(x.status) ? 1 : 0}`;
+        const ar = x.autoRenew == null ? null : !!x.autoRenew;
+        const k = `${new Date(x.next).toDateString()}|${x.trial ? 1 : 0}|${/warning/i.test(x.status) ? 1 : 0}|${ar}`;
         const e = byDay.get(k);
         if (e) e.total += x.seats;
-        else byDay.set(k, { name: l.name, at: x.next, trial: !!x.trial, total: x.seats, state: /warning/i.test(x.status) ? 'lapsing' : '' });
+        else byDay.set(k, { name: l.name, at: x.next, trial: !!x.trial, total: x.seats, state: /warning/i.test(x.status) ? 'lapsing' : '', autoRenew: ar, billedTo: x.billedTo || '' });
       }
       out.push(...byDay.values());
     } else if (l.nextDate && l.nextDate >= now - 60 * DAY) {

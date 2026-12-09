@@ -78,11 +78,12 @@ const PART_NAMES = {
   mailSettings: 'Exchange settings',
   mailChecks: 'Mail domain checks',
   recentMail: 'Recent mail',
+  billing: 'Billing',
 };
 const TAB_OF = {
   org: 'overview', security: 'overview', ca: 'overview', secureScore: 'overview', licences: 'licences', renewals: 'licences', users: 'users', signins: 'users', roles: 'admins', mfa: 'admins',
   groups: 'groups', devices: 'devices', intune: 'devices', mobile: 'devices', exchange: 'mailboxes', mailboxes: 'mailboxes', mailboxSizes: 'mailboxes',
-  protocols: 'mailboxes', permissions: 'mailboxes', contacts: 'contacts', mailflow: 'mail', mailChecks: 'mail', dkim: 'mail', mailSettings: 'mail', recentMail: 'recent',
+  protocols: 'mailboxes', permissions: 'mailboxes', contacts: 'contacts', billing: 'licences', mailflow: 'mail', mailChecks: 'mail', dkim: 'mail', mailSettings: 'mail', recentMail: 'recent',
 };
 const P1 = 'Microsoft Entra ID P1, which comes with Microsoft 365 Business Premium, E3 and E5';
 
@@ -364,7 +365,51 @@ function groups(d) {
 function licences(d) {
   return `${note(d, 'licences', 'renewals')}${licenceTable(d.licences, 'lic', true, d.generatedAt)}
     <p class="lead small">Renews or ends: the date each licence's subscriptions in use renew (or end, for a trial or one set not to renew), with how many seats renew that day. Every subscription, including ones that ended, is listed below.</p>
-    ${subscriptionTable(d)}`;
+    ${subscriptionTable(d)}
+    ${billingPart(d)}`;
+}
+
+const cardLine = (c) => {
+  const name = [c.brand || (/card/i.test(c.kind) ? 'Card' : c.kind || 'Payment method'), c.last4 ? `ending ${c.last4}` : ''].filter(Boolean).join(' ');
+  return `${esc(name)}${c.expires ? ` <span class="dim">expires ${esc(c.expires)}</span>` : ''}${c.holder ? ` <span class="dim">${esc(c.holder)}</span>` : ''}`;
+};
+
+// Who's billed, how they pay and whether each subscription renews by itself.
+function billingPart(d) {
+  const b = d.billing;
+  if (!b) return d.notes.billing ? `<h3 class="subhead">Billing</h3>${note(d, 'billing')}` : '';
+  const now = d.generatedAt || Date.now();
+  const profiles = b.profiles || [];
+  const subs = (b.subs || []).filter((x) => !/^(deleted|cancelled)$/i.test(x.status));
+  const renew = (x) => (x.autoRenew === true ? '<span class="mute">On</span>' : x.autoRenew === false ? tag('Off: ends on this date', 'warn') : '<span class="dim">Not given</span>');
+  return `<h3 class="subhead">Billing</h3>
+    ${b.why ? `<p class="note">${esc(b.why)}</p>` : ''}
+    ${profiles.length
+      ? table(
+          'billto',
+          [{ label: 'Billing profile', wide: true }, { label: 'Billed to' }, { label: 'Pays with' }],
+          profiles.map((p) => [
+            cell(esc(p.name), p.name.toLowerCase()),
+            cell(`${esc(p.billTo || '')}${p.email ? `<br><span class="dim">${esc(p.email)}</span>` : ''}`, (p.billTo || '').toLowerCase()),
+            cell(p.cards.length ? p.cards.map(cardLine).join('<br>') : `<span class="dim">${esc(p.cardsWhy || 'No card saved (pays by invoice or bank transfer)')}</span>`, p.cards.map((c) => c.last4).join(',')),
+          ]),
+          { filter: false }
+        )
+      : ''}
+    ${subs.length
+      ? table(
+          'billsubs',
+          [{ label: 'Subscription', wide: true }, { label: 'Seats', num: true }, { label: 'Term ends' }, { label: 'Auto-renew' }, { label: 'Billing profile' }],
+          subs.map((x) => [
+            cell(esc(x.name), x.name.toLowerCase()),
+            cell(x.seats == null ? '' : num(x.seats), x.seats || 0),
+            cell(x.termEnd ? `<span class="nw${x.termEnd - now <= 30 * DAY ? ' warn-t' : ''}">${esc(date(x.termEnd))}</span>` : '<span class="dim">Not given</span>', x.termEnd || 0),
+            cell(renew(x), x.autoRenew === false ? 'a' : x.autoRenew ? 'b' : 'c'),
+            cell(esc(x.profile || ''), (x.profile || '').toLowerCase()),
+          ]),
+          { filter: subs.length > 8 }
+        )
+      : ''}`;
 }
 
 // Every subscription behind each licence. Buying a seat often makes a new subscription with its
@@ -378,6 +423,7 @@ function subscriptionTable(d) {
   }
   if (!rows.length) return '';
   const many = (d.licences || []).filter((l) => (l.subs || []).filter((x) => !x.ended).length > 1).length;
+  const known = rows.some(({ x }) => x.autoRenew != null);
   const state = (x) => {
     if (x.ended) return `<span class="mute" title="Microsoft says: ${esc(x.status)}. Not renewed or cancelled; Microsoft deletes it in time.">Ended</span>`;
     if (/warning/i.test(x.status)) return tag('Not renewed, still working for now', 'warn');
@@ -388,13 +434,14 @@ function subscriptionTable(d) {
     ${many ? `<p class="lead small">${many} licence${many === 1 ? ' is' : 's are'} split over several subscriptions, each renewing on its own date. Adding seats to one subscription (Billing, Your products, the licence, Buy licenses), not buying the licence again, keeps them renewing together.</p>` : ''}
     ${table(
       'subs',
-      [{ label: 'Licence', wide: true }, { label: 'Seats', num: true }, { label: 'Bought' }, { label: 'Renews or ends' }, { label: 'Status' }],
+      [{ label: 'Licence', wide: true }, { label: 'Seats', num: true }, { label: 'Bought' }, { label: 'Renews or ends' }, { label: 'Status' }, ...(known ? [{ label: 'Auto-renew' }] : [])],
       rows.map(({ l, x }) => [
         cell(esc(l.name), `${l.name.toLowerCase()}|${x.ended ? 1 : 0}|${x.next || 0}`),
         cell(num(x.seats), x.seats),
         cell(x.created ? esc(date(x.created)) : '<span class="dim">Not given</span>', x.created || 0),
         cell(x.next ? `<span class="nw${!x.ended && x.next - now <= 30 * DAY ? ' warn-t' : ''}">${esc(date(x.next))}</span>` : '<span class="dim">Not given</span>', x.next || 0),
         cell(state(x), x.ended ? 'b' : 'a'),
+        ...(known ? [cell(x.ended ? '' : x.autoRenew === true ? '<span class="mute">On</span>' : x.autoRenew === false ? tag('Off', 'warn') : '<span class="dim">Not known</span>', x.autoRenew === false ? 'a' : 'b')] : []),
       ]),
       { filter: rows.length > 8 }
     )}`;
@@ -925,13 +972,26 @@ function summary(d) {
     // Licences bought as several subscriptions (for the tidy-up plan): those in use, soonest first.
     licenceSubs: (d.licences || [])
       .filter((l) => !l.free && Array.isArray(l.subs) && l.subs.filter((x) => !x.ended).length > 1)
-      .map((l) => ({ name: l.name, subs: l.subs.filter((x) => !x.ended).map((x) => ({ seats: x.seats, next: x.next || null, created: x.created || null, trial: !!x.trial })) })),
+      .map((l) => ({ name: l.name, subs: l.subs.filter((x) => !x.ended).map((x) => ({ seats: x.seats, next: x.next || null, created: x.created || null, trial: !!x.trial, autoRenew: x.autoRenew == null ? null : x.autoRenew })) })),
+    // Who's billed and how they pay (cards by type and last 4 digits only).
+    billing: billingSummary(d),
     renewals: renewals(d),
     users: d.users.filter((u) => !u.guest).length,
     mailboxes: d.notes.exchange || d.notes.mailboxes ? null : d.mailboxes.length,
     issues: d.checks.filter((c) => c.level !== 'info').length,
     partial: missing.length > 0,
     missing: missing.map((p) => ({ name: p.name, kind: p.kind })),
+  };
+}
+
+function billingSummary(d) {
+  const b = d.billing;
+  if (!b) return { read: false, why: d.notes.billing || '' };
+  return {
+    read: true,
+    why: b.why || '',
+    profiles: (b.profiles || []).map((p) => ({ name: p.name, billTo: p.billTo, cards: p.cards.map((c) => ({ brand: c.brand, kind: c.kind, last4: c.last4, expires: c.expires })) })),
+    autoRenewOff: (b.subs || []).filter((x) => x.autoRenew === false && !/^(deleted|cancelled|expired|disabled)$/i.test(x.status)).map((x) => ({ name: x.name, at: x.termEnd, seats: x.seats })),
   };
 }
 

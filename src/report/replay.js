@@ -16,7 +16,7 @@ function errIn(x) {
 }
 
 /** Wraps the clients a report uses; tape.calls fills in as they're called. */
-function recorder({ graph, exchange, dns }) {
+function recorder({ graph, exchange, dns, billing = null }) {
   const tape = { v: TAPE_VERSION, calls: {} };
   const wrap = (kind, client, methods) => {
     if (!client) return client;
@@ -43,6 +43,7 @@ function recorder({ graph, exchange, dns }) {
       graph: wrap('graph', graph, ['get', 'all', 'batch']),
       exchange: wrap('exchange', exchange, ['run']),
       dns: wrap('dns', dns, ['txt', 'mx', 'cname']),
+      billing: wrap('billing', billing, ['get', 'all']),
     },
   };
 }
@@ -66,6 +67,7 @@ function replay(tape) {
     graph: make('graph', ['get', 'all', 'batch']),
     exchange: tape.exchange === false || !had('exchange') ? null : make('exchange', ['run']),
     dns: had('dns') ? make('dns', ['txt', 'mx', 'cname']) : null,
+    billing: had('billing') ? make('billing', ['get', 'all']) : null,
   };
 }
 
