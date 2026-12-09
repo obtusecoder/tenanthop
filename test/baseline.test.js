@@ -334,3 +334,19 @@ test('licences: several subscriptions for one licence, one of them ended, is act
   const d2 = await collect(c, { now: fx.NOW });
   assert.equal(d2.licences.find((l) => l.code === 'SPB').subStatus, 'Enabled');
 });
+
+test('changes: fixed security checks and Secure Score show in What changed', () => {
+  const { diff, SNAP_VERSION } = require('../src/report/changes');
+  const base = { v: SNAP_VERSION, at: 1, users: [], admins: [], licences: [], mailboxes: null, contacts: null, groups: null, devices: null, mailDomains: [], dkim: [] };
+  const prev = { ...base, checks: [{ id: 'unifiedAudit', label: 'Audit log on', status: 'bad' }, { id: 'smtpAuth', label: 'SMTP AUTH off', status: 'ok' }, { id: 'dmarc', label: 'DMARC enforced', status: 'unknown' }], score: 36 };
+  const cur = { ...base, at: 2, checks: [{ id: 'unifiedAudit', label: 'Audit log on', status: 'ok' }, { id: 'smtpAuth', label: 'SMTP AUTH off', status: 'warn' }, { id: 'dmarc', label: 'DMARC enforced', status: 'bad' }], score: 41.5 };
+  const r = diff(prev, cur);
+  const g = Object.fromEntries(r.groups.map((x) => [x.title, x.items]));
+  assert.deepEqual(g['Security checks fixed'], ['Audit log on: was needs fixing, now fine']);
+  assert.deepEqual(g['New or worse security problems'], ['SMTP AUTH off: was fine, now could be better']);
+  assert.ok(!JSON.stringify(g).includes('DMARC'), "a result the report couldn't read before isn't a change");
+  assert.match(g['Secure Score'][0], /36% → 41.5% \(up 5.5 points\)/);
+  // An older previous report (no checks in its snapshot): the summary's checks are used instead.
+  const old = diff({ ...base }, cur, { checks: prev.checks, score: 36 });
+  assert.ok(old.groups.some((x) => x.title === 'Security checks fixed'));
+});

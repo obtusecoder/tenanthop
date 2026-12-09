@@ -3,6 +3,7 @@
 // so the next report can say what changed, and reports can be searched for a person.
 
 const SNAP_VERSION = 1;
+const { baseline } = require('./baseline');
 
 function snapshotOf(d) {
   const exchange = !d.notes.exchange && !d.notes.mailboxes;
@@ -19,6 +20,9 @@ function snapshotOf(d) {
     devices: d.notes.devices ? null : d.devices.map((x) => x.name),
     mailDomains: d.domains.filter((x) => x.verified && x.services.includes('Email') && !x.isInitial).map((x) => x.name),
     dkim: d.dkim.map((k) => ({ domain: k.domain, enabled: k.on, selector1: k.selector1 || '', selector2: k.selector2 || '' })),
+    // The security checks and Secure Score, so settings changes (fixed or new problems) show too.
+    checks: baseline(d).map((b) => ({ id: b.id, label: b.label, status: b.status })),
+    score: d.secureScore && d.secureScore.max > 0 ? Math.round((d.secureScore.current / d.secureScore.max) * 1000) / 10 : null,
   };
 }
 
@@ -33,7 +37,9 @@ function added(before, after, k) {
  * What changed between two snapshots, as groups of plain-English lines.
  * @returns {null | {since, groups: [{title, items: string[]}], count}}
  */
-function diff(prev, cur) {
+// before: { checks, score } from the previous report's summary, for reports made before the
+// snapshot kept them.
+function diff(prev, cur, before = {}) {
   if (!prev || prev.v !== SNAP_VERSION || !cur) return null;
   const groups = [];
   // Changes that are often the sign of an account someone else got into: worth looking at today.
@@ -120,6 +126,29 @@ function diff(prev, cur) {
   if (prev.devices && cur.devices) {
     push('New devices', added(prev.devices, cur.devices, key));
     push('Devices removed', added(cur.devices, prev.devices, key));
+  }
+
+  // Security checks: fixed, better, worse or new problems (results the report couldn't read are skipped).
+  const RANK = { ok: 0, warn: 1, bad: 2 };
+  const WORD = { ok: 'fine', warn: 'could be better', bad: 'needs fixing' };
+  const was = new Map((prev.checks || before.checks || []).filter((c) => c.status in RANK).map((c) => [c.id, c]));
+  const fixed = [];
+  const better = [];
+  const worse = [];
+  for (const c of cur.checks || []) {
+    const p = was.get(c.id);
+    if (!p || !(c.status in RANK) || p.status === c.status) continue;
+    const line = `${c.label}: was ${WORD[p.status]}, now ${WORD[c.status]}`;
+    if (c.status === 'ok') fixed.push(line);
+    else if (RANK[c.status] < RANK[p.status]) better.push(line);
+    else worse.push(line);
+  }
+  push('Security checks fixed', fixed);
+  push('Security checks better', better);
+  push('New or worse security problems', worse);
+  const before2 = prev.score != null ? prev.score : before.score;
+  if (before2 != null && cur.score != null && Math.abs(cur.score - before2) >= 1) {
+    push('Secure Score', [`${before2}% → ${cur.score}% (${cur.score > before2 ? 'up' : 'down'} ${Math.round(Math.abs(cur.score - before2) * 10) / 10} points)`]);
   }
 
   return { since: prev.at, groups, urgent, count: groups.reduce((n, g) => n + g.items.length, 0) };

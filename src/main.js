@@ -1515,7 +1515,8 @@ async function collectReport(job, tenant, { graphToken, exoToken, exchangeError,
   let changes = null;
   try {
     const prev = reports.latestSnapshot(tenant.id);
-    changes = prev ? reportDiff(prev.snap, snapshot) : null;
+    const ps = (prev && prev.meta && prev.meta.summary) || {};
+    changes = prev ? reportDiff(prev.snap, snapshot, { checks: ps.baseline, score: ps.score ? ps.score.pct : null }) : null;
   } catch {
     /* no comparison this time */
   }
