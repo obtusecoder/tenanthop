@@ -216,7 +216,16 @@ function renewals(d) {
     const state = l.subStatus === 'Expired' || /suspended/i.test(l.status || '') ? 'expired' : l.subStatus === 'Warning' || /warning/i.test(l.status || '') ? 'lapsing' : '';
     const live = (l.subs || []).filter((x) => !x.ended && x.next);
     if (live.length && !state) {
-      for (const x of live) if (x.next >= now - 60 * DAY) out.push({ name: l.name, at: x.next, trial: !!x.trial, total: x.seats, state: /warning/i.test(x.status) ? 'lapsing' : '' });
+      // Subscriptions renewing the same day are one line, with their seats added up.
+      const byDay = new Map();
+      for (const x of live) {
+        if (x.next < now - 60 * DAY) continue;
+        const k = `${new Date(x.next).toDateString()}|${x.trial ? 1 : 0}|${/warning/i.test(x.status) ? 1 : 0}`;
+        const e = byDay.get(k);
+        if (e) e.total += x.seats;
+        else byDay.set(k, { name: l.name, at: x.next, trial: !!x.trial, total: x.seats, state: /warning/i.test(x.status) ? 'lapsing' : '' });
+      }
+      out.push(...byDay.values());
     } else if (l.nextDate && l.nextDate >= now - 60 * DAY) {
       out.push({ name: l.name, at: l.nextDate, trial: !!l.trial, total: l.total || 0, state });
     }

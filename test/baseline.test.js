@@ -320,12 +320,15 @@ test('licences: several subscriptions for one licence, one of them ended, is act
   // The report lists every subscription, and the licence row says there are more dates.
   const html = require('../src/report/render').render(d, { tenantName: 'X', adminUpn: 'a', appVersion: '9.9.9' });
   assert.match(html, /Subscriptions and their dates/);
-  assert.match(html, /and 1 more date, see below/);
+  // The licence row lists each renewal date with its seats: 2 seats on the soonest, 20 on the other.
+  const row = html.slice(html.indexOf('id="lic"'), html.indexOf('</table>', html.indexOf('id="lic"')));
+  assert.match(row, /class="dates"/);
+  assert.match(row, /2 seats/);
+  assert.match(row, /20 seats/);
   assert.match(html, /TenantHop 9\.9\.9/);
-  // Renewals list each subscription in use: 8 of them (the ended one isn't a renewal).
+  // Renewals: a line per renewal date (the ended subscription isn't a renewal), seats added up.
   const r = require('../src/report/baseline').renewals(d).filter((x) => x.name === spb.name);
-  assert.equal(r.length, 8);
-  assert.equal(r.reduce((n, x) => n + x.total, 0), 22);
+  assert.deepEqual(r.map((x) => x.total), [2, 20]);
   // And when Microsoft uses a word we don't know for the active ones, they still count.
   subs.forEach((x) => x.status === 'Enabled' && (x.status = 'Active'));
   const d2 = await collect(c, { now: fx.NOW });

@@ -239,14 +239,25 @@ function licenceTable(list, id, filter = true, now = Date.now()) {
     if (l.warning) return tag(`${l.warning} expiring`, 'warn');
     if (l.suspended) return tag(`${l.suspended} suspended`, 'bad');
     if (l.trial) return tag('Trial');
-    if (l.oldSeats) return `<span class="mute" title="Microsoft keeps a subscription that ended for a while before deleting it. These seats were on it: they aren't the ones in use, and aren't charged.">Active (${l.oldSeats} on an old subscription that ended)</span>`;
+    const over = l.used > l.total && l.total > 0 ? tag(`${l.used - l.total} more assigned than owned`, 'warn') : '';
+    if (l.oldSeats) return `<span class="mute" title="Microsoft keeps a subscription that ended for a while before deleting it. These seats were on it: they aren't the ones in use, and aren't charged.">Active (${plural(l.oldSeats, 'seat')} on a subscription that ended)</span>${over ? `<br>${over}` : ''}`;
+    if (over) return over;
     return /Enabled/i.test(l.status) || !l.status ? '' : tag(l.status, 'warn');
   };
+  // Every date the licence renews on (subscriptions in use), with the seats renewing that day.
   const renews = (l) => {
     if (!l.nextDate || l.subStatus === 'Replaced') return cell('', 0);
-    const soon = l.nextDate - now <= 30 * DAY;
-    const dates = new Set((l.subs || []).filter((x) => !x.ended && x.next).map((x) => new Date(x.next).toDateString())).size;
-    return cell(`<span class="nw${soon ? ' warn-t' : ''}">${esc(date(l.nextDate))}</span>${dates > 1 ? `<span class="sub">and ${dates - 1} more date${dates === 2 ? '' : 's'}, see below</span>` : ''}`, l.nextDate);
+    const byDay = new Map();
+    for (const x of (l.subs || []).filter((y) => !y.ended && y.next)) {
+      const k = new Date(x.next).toDateString();
+      const e = byDay.get(k) || { at: x.next, seats: 0 };
+      e.seats += x.seats;
+      byDay.set(k, e);
+    }
+    const days = [...byDay.values()].sort((a, b) => a.at - b.at);
+    const line = (at, seats) => `<span class="nw${at - now <= 30 * DAY ? ' warn-t' : ''}">${esc(date(at))}</span>${seats != null ? ` <span class="dim">${plural(seats, 'seat')}</span>` : ''}`;
+    if (days.length <= 1) return cell(line(l.nextDate, null), l.nextDate);
+    return cell(`<span class="dates">${days.map((x) => line(x.at, x.seats)).join('<br>')}</span>`, l.nextDate);
   };
   return table(
     id,
@@ -352,7 +363,7 @@ function groups(d) {
 
 function licences(d) {
   return `${note(d, 'licences', 'renewals')}${licenceTable(d.licences, 'lic', true, d.generatedAt)}
-    <p class="lead small">Renews or ends shows the soonest date of the licence's subscriptions in use: the renewal date for one that renews, or the end date for a trial or one set not to renew. Every subscription is listed below.</p>
+    <p class="lead small">Renews or ends: the date each licence's subscriptions in use renew (or end, for a trial or one set not to renew), with how many seats renew that day. Every subscription, including ones that ended, is listed below.</p>
     ${subscriptionTable(d)}`;
 }
 

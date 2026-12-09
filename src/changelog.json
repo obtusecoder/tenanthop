@@ -1,5 +1,13 @@
 [
   {
+    "version": "2.1.0",
+    "changes": [
+      "Licences: the report lists every date a licence renews on, with how many seats renew that day, on both the Overview and Licences tabs (instead of the soonest date and a count of others).",
+      "The licence's status says when more are assigned than owned.",
+      "Renewals on the Overview, the tenant page and the overview PDF have one line per renewal date, with the seats added up."
+    ]
+  },
+  {
     "version": "2.0.3",
     "changes": [
       "The report's Licences tab lists every subscription behind each licence, with its seats, when it was bought and when it renews or ends. A licence bought several times often renews on several dates.",
