@@ -1,5 +1,11 @@
 [
   {
+    "version": "2.0.1",
+    "changes": [
+      "Licences: when a customer has moved to another licence, the old one (whose subscription ended) shows as \"Ended, users have another licence\" and no longer counts as expired. It stays Expired, naming the users, only when someone would be left without a paid licence. Run reports again to update older ones."
+    ]
+  },
+  {
     "version": "2.0.0",
     "changes": [
       "A page for each tenant: everything about it in one place. Security checks with why they matter and Fix buttons, what changed, licences, Secure Score, common jobs (reset a password, new starter, leaver, hacked account, find an email and more), renewals, nearly full mailboxes, accounts, reports and notes. Open it from the details panel, by clicking a tenant on the Overview, from its right-click menu or with \"contoso page\" in Ctrl+K.",
