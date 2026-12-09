@@ -364,8 +364,8 @@ function groups(d) {
 
 function licences(d) {
   return `${note(d, 'licences', 'renewals')}${licenceTable(d.licences, 'lic', true, d.generatedAt)}
-    <p class="lead small">Renews or ends: the date each licence's subscriptions in use renew (or end, for a trial or one set not to renew), with how many seats renew that day. Every subscription, including ones that ended, is listed below.</p>
-    ${subscriptionTable(d)}
+    <p class="lead small">Renews or ends: the date each licence's subscriptions in use renew (or end, for a trial or one set not to renew), with how many seats renew that day. ${billingHasSubs(d) ? 'Each active subscription, with its auto-renew setting, is listed under Billing below.' : 'Every subscription, including ones that ended, is listed below.'}</p>
+    ${billingHasSubs(d) ? '' : subscriptionTable(d)}
     ${billingPart(d)}`;
 }
 
@@ -375,41 +375,55 @@ const cardLine = (c) => {
 };
 
 // Who's billed, how they pay and whether each subscription renews by itself.
+const ACTIVE_BILLING = (x) => !/^(deleted|cancelled|canceled|expired|disabled|suspended|failed)$/i.test(x.status || '');
+
+// When billing was read, its list of active subscriptions replaces the one from the directory.
+const billingHasSubs = (d) => !!(d.billing && !d.billing.why && (d.billing.subs || []).some(ACTIVE_BILLING));
+
 function billingPart(d) {
   const b = d.billing;
   if (!b) return d.notes.billing ? `<h3 class="subhead">Billing</h3>${note(d, 'billing')}` : '';
   const now = d.generatedAt || Date.now();
   const profiles = b.profiles || [];
-  const subs = (b.subs || []).filter((x) => !/^(deleted|cancelled)$/i.test(x.status));
-  const renew = (x) => (x.autoRenew === true ? '<span class="mute">On</span>' : x.autoRenew === false ? tag('Off: ends on this date', 'warn') : '<span class="dim">Not given</span>');
+  const accounts = (b.accounts || []).filter((a) => /MicrosoftCustomerAgreement/i.test(a.agreement));
+  const subs = (b.subs || []).filter(ACTIVE_BILLING).sort((x, y) => (x.termEnd || Infinity) - (y.termEnd || Infinity));
+  const cardsOf = (p) => (p && p.cards.length ? p.cards.map(cardLine).join('<br>') : `<span class="dim">${esc((p && p.cardsWhy) || 'No card saved (pays by invoice or bank transfer)')}</span>`);
+  const profileOf = (x) => profiles.find((p) => p.id && p.id === x.profileId) || profiles.find((p) => p.name === x.profile) || (profiles.length === 1 ? profiles[0] : null);
+  const renew = (x) => (x.autoRenew === true ? 'On' : x.autoRenew === false ? tag('Off: ends on this date', 'warn') : '<span class="dim">Not given</span>');
+  // One account and one billing profile (the usual case): its details once, above the list.
+  const one = profiles.length <= 1 ? profiles[0] : null;
+  const head = one
+    ? facts([
+        ['Billing account', esc((accounts[0] && (accounts[0].name || accounts[0].soldTo)) || one.name)],
+        ['Billed to', `${esc(one.billTo || '')}${one.email ? ` <span class="dim">${esc(one.email)}</span>` : ''}`],
+        ['Pays with', cardsOf(one)],
+      ])
+    : accounts.length
+      ? facts([['Billing account', esc(accounts.map((a) => a.name || a.soldTo).join(', '))]])
+      : '';
+  const many = !one && profiles.length > 1;
   return `<h3 class="subhead">Billing</h3>
     ${b.why ? `<p class="note">${esc(b.why)}</p>` : ''}
-    ${profiles.length
-      ? table(
-          'billto',
-          [{ label: 'Billing profile', wide: true }, { label: 'Billed to' }, { label: 'Pays with' }],
-          profiles.map((p) => [
-            cell(esc(p.name), p.name.toLowerCase()),
-            cell(`${esc(p.billTo || '')}${p.email ? `<br><span class="dim">${esc(p.email)}</span>` : ''}`, (p.billTo || '').toLowerCase()),
-            cell(p.cards.length ? p.cards.map(cardLine).join('<br>') : `<span class="dim">${esc(p.cardsWhy || 'No card saved (pays by invoice or bank transfer)')}</span>`, p.cards.map((c) => c.last4).join(',')),
-          ]),
-          { filter: false }
-        )
-      : ''}
+    ${head}
     ${subs.length
       ? table(
           'billsubs',
-          [{ label: 'Subscription', wide: true }, { label: 'Seats', num: true }, { label: 'Term ends' }, { label: 'Auto-renew' }, { label: 'Billing profile' }],
-          subs.map((x) => [
-            cell(esc(x.name), x.name.toLowerCase()),
-            cell(x.seats == null ? '' : num(x.seats), x.seats || 0),
-            cell(x.termEnd ? `<span class="nw${x.termEnd - now <= 30 * DAY ? ' warn-t' : ''}">${esc(date(x.termEnd))}</span>` : '<span class="dim">Not given</span>', x.termEnd || 0),
-            cell(renew(x), x.autoRenew === false ? 'a' : x.autoRenew ? 'b' : 'c'),
-            cell(esc(x.profile || ''), (x.profile || '').toLowerCase()),
-          ]),
+          [{ label: 'Subscription', wide: true }, { label: 'Seats', num: true }, { label: 'Renews or ends' }, { label: 'Auto-renew' }, ...(many ? [{ label: 'Billed to' }, { label: 'Pays with' }] : [])],
+          subs.map((x) => {
+            const p = many ? profileOf(x) : null;
+            return [
+              cell(esc(x.name), x.name.toLowerCase()),
+              cell(x.seats == null ? '' : num(x.seats), x.seats || 0),
+              cell(x.termEnd ? `<span class="nw${x.termEnd - now <= 30 * DAY ? ' warn-t' : ''}">${esc(date(x.termEnd))}</span>` : '<span class="dim">Not given</span>', x.termEnd || 0),
+              cell(renew(x), x.autoRenew === false ? 'a' : x.autoRenew ? 'b' : 'c'),
+              ...(many ? [cell(esc((p && (p.billTo || p.name)) || x.profile || ''), ((p && p.billTo) || x.profile || '').toLowerCase()), cell(cardsOf(p), p ? p.cards.map((c) => c.last4).join(',') : '')] : []),
+            ];
+          }),
           { filter: subs.length > 8 }
         )
-      : ''}`;
+      : !b.why
+        ? '<p class="note">No active subscriptions on this billing account.</p>'
+        : ''}`;
 }
 
 // Every subscription behind each licence. Buying a seat often makes a new subscription with its
@@ -423,7 +437,6 @@ function subscriptionTable(d) {
   }
   if (!rows.length) return '';
   const many = (d.licences || []).filter((l) => (l.subs || []).filter((x) => !x.ended).length > 1).length;
-  const known = rows.some(({ x }) => x.autoRenew != null);
   const state = (x) => {
     if (x.ended) return `<span class="mute" title="Microsoft says: ${esc(x.status)}. Not renewed or cancelled; Microsoft deletes it in time.">Ended</span>`;
     if (/warning/i.test(x.status)) return tag('Not renewed, still working for now', 'warn');
@@ -434,14 +447,13 @@ function subscriptionTable(d) {
     ${many ? `<p class="lead small">${many} licence${many === 1 ? ' is' : 's are'} split over several subscriptions, each renewing on its own date. Adding seats to one subscription (Billing, Your products, the licence, Buy licenses), not buying the licence again, keeps them renewing together.</p>` : ''}
     ${table(
       'subs',
-      [{ label: 'Licence', wide: true }, { label: 'Seats', num: true }, { label: 'Bought' }, { label: 'Renews or ends' }, { label: 'Status' }, ...(known ? [{ label: 'Auto-renew' }] : [])],
+      [{ label: 'Licence', wide: true }, { label: 'Seats', num: true }, { label: 'Bought' }, { label: 'Renews or ends' }, { label: 'Status' }],
       rows.map(({ l, x }) => [
         cell(esc(l.name), `${l.name.toLowerCase()}|${x.ended ? 1 : 0}|${x.next || 0}`),
         cell(num(x.seats), x.seats),
         cell(x.created ? esc(date(x.created)) : '<span class="dim">Not given</span>', x.created || 0),
         cell(x.next ? `<span class="nw${!x.ended && x.next - now <= 30 * DAY ? ' warn-t' : ''}">${esc(date(x.next))}</span>` : '<span class="dim">Not given</span>', x.next || 0),
         cell(state(x), x.ended ? 'b' : 'a'),
-        ...(known ? [cell(x.ended ? '' : x.autoRenew === true ? '<span class="mute">On</span>' : x.autoRenew === false ? tag('Off', 'warn') : '<span class="dim">Not known</span>', x.autoRenew === false ? 'a' : 'b')] : []),
       ]),
       { filter: rows.length > 8 }
     )}`;
@@ -792,6 +804,7 @@ h2 .dim{font-weight:400}
 .checks li.bad::before{background:var(--bad)}.checks li.warn::before{background:var(--warn)}
 .checks a{color:inherit;text-decoration:none}.checks a:hover{text-decoration:underline}
 .facts{margin:0}
+.facts{margin:0 0 14px}
 .facts div{display:grid;grid-template-columns:190px 1fr;gap:12px;padding:6px 0;border-bottom:1px solid var(--line)}
 .facts dt{color:var(--mute)}.facts dd{margin:0;overflow-wrap:anywhere}
 #missing{scroll-margin-top:60px}

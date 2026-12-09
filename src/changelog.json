@@ -1,5 +1,11 @@
 [
   {
+    "version": "2.3.1",
+    "changes": [
+      "Billing in a report is simpler: the billing account, who it's billed to and the card once, then each active subscription with its seats, renewal date and auto-renew. It replaces the list of subscriptions from the directory when billing could be read."
+    ]
+  },
+  {
     "version": "2.3.0",
     "changes": [
       "Reports read Microsoft's billing where it's shared: who each tenant's licences are billed to, the card on file (type and last 4 digits) and whether each subscription has auto-renew on. Needs the tenant to buy from Microsoft directly, and the admin to have a billing role.",
