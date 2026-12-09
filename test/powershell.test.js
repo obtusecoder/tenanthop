@@ -139,3 +139,20 @@ test('ticks arrive as yes/no; anything else is no', () => {
   const task = require('../src/powershell').taskById('user-pwreset');
   assert.deepEqual(cleanValues(task, { mailbox: 'a@b.com', mustChange: true, revoke: 'maybe' }), { mailbox: 'a@b.com', mustChange: 'yes', revoke: 'no' });
 });
+
+test('Exchange jobs check organisation customisation first, asking before turning it on', () => {
+  const ps = require('../src/powershell');
+  const conn = { upn: 'a@contoso.com', tenant: 'contoso.com' };
+  const change = ps.buildScript({ tenantName: 'C', conn, taskId: 'org-audit', values: {} });
+  assert.match(change, /function Confirm-THCustomization/);
+  assert.match(change, /Confirm-THCustomization \$true/);
+  assert.ok(change.indexOf('Confirm-THCustomization $true') < change.indexOf('Set-AdminAuditLogConfig'), 'before the job');
+  const look = ps.buildScript({ tenantName: 'C', conn, taskId: 'mbx-rules', values: { mailbox: 'sam@contoso.com' } });
+  assert.match(look, /Confirm-THCustomization \$false/);
+  assert.doesNotMatch(ps.buildScript({ tenantName: 'C', conn, taskId: 'org-customise', values: {} }), /Confirm-THCustomization \$/);
+  assert.doesNotMatch(ps.buildScript({ tenantName: 'C', conn, taskId: 'user-stale', values: { days: '90' } }), /Confirm-THCustomization/, 'Graph only');
+  const manual = ps.buildScript({ tenantName: 'C', conn, services: ['exchange'] });
+  assert.match(manual, /Confirm-THCustomization \$true/);
+  const many = ps.buildBulkScript({ targets: [{ tenantName: 'A', conn }, { tenantName: 'B', conn }], taskId: 'org-mbxaudit', values: {} });
+  assert.equal((many.match(/Confirm-THCustomization \$true/g) || []).length, 2);
+});

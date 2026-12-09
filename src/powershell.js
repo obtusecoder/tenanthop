@@ -906,6 +906,7 @@ ${indent(connectLines(s, conn, scopes), 4)}
   } catch { Write-Host "${svc.name}: $($_.Exception.Message)" -ForegroundColor Red }
 }`);
   }
+  L.push(...customiseLines(task, list));
   if (task) L.push(...taskLines(task, v, list, tenantName));
   L.push(`Write-Host ''
 Write-Host 'Still connected: type more commands here, or close the window when you are done.' -ForegroundColor DarkGray`);
@@ -914,6 +915,32 @@ Write-Host 'Still connected: type more commands here, or close the window when y
   function c2(c) {
     return c.partner && c.org ? ` (through your partner account, as ${c.org})` : c.tenant ? ` (${c.tenant})` : '';
   }
+}
+
+// Exchange in some tenants is "dehydrated" (compacted by Microsoft until someone changes it),
+// and many settings can't be changed until organisation customisation is turned on. Checked
+// after connecting, before anything runs; it asks before turning it on (once per tenant).
+const CUSTOMISE_HELPER = `function Confirm-THCustomization([bool]$Changes) {
+  try { $oc = Get-OrganizationConfig -ErrorAction Stop } catch { return }
+  if (-not $oc.IsDehydrated) { return }
+  Write-Host ''
+  Write-Host 'Organisation customisation is off in this tenant, so Exchange won''t allow some settings to be changed (Microsoft keeps unchanged tenants compacted).' -ForegroundColor Yellow
+  if (-not $Changes) { Write-Host 'This job only looks, so it can carry on without it.' -ForegroundColor DarkGray; return }
+  if ((Read-Host 'Turn it on now? It is a one-off for the tenant and cannot be undone. (Y/N)') -notmatch '^[Yy]') { Write-Host 'Left off. Changes that need it will fail.' -ForegroundColor DarkGray; return }
+  try {
+    Enable-OrganizationCustomization -ErrorAction Stop
+    Write-Host 'Turned on. Microsoft can take a few minutes to apply it: if a change below still fails, wait and run it again.' -ForegroundColor Green
+  } catch {
+    if ($_.Exception.Message -match 'already') { Write-Host 'It is already on (Microsoft is still applying it). If a change fails, wait a few minutes and run it again.' -ForegroundColor Green }
+    else { Write-Host "Couldn't turn it on: $($_.Exception.Message)" -ForegroundColor Red }
+  }
+}`;
+
+// Run after connecting: checks customisation when Exchange is connected (not for the job that turns it on).
+function customiseLines(task, list) {
+  if (!list.includes('exchange') || (task && task.id === 'org-customise')) return [];
+  const changes = !task || task.change || task.steps;
+  return [CUSTOMISE_HELPER, `if ($THConnected['exchange']) { Confirm-THCustomization $${changes ? 'true' : 'false'} }`];
 }
 
 // A job can run for several tenants in one window when it needs no names typed in (only
@@ -958,6 +985,7 @@ ${indent(connectLines(x, t.conn, scopes), 2)}
   $THConnected[${q(x)}] = $true
 } catch { Write-Host "${SERVICES[x].name}: $($_.Exception.Message)" -ForegroundColor Red }`);
     }
+    L.push(...customiseLines(task, list));
     L.push(...taskLines(task, v, list, t.tenantName, true));
     L.push(`$THDone += ${q(`Went through: ${t.tenantName}`)}`);
     L.push(list.map((x) => DISCONNECT[x]).join('\n'));
