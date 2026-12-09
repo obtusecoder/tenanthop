@@ -1,5 +1,11 @@
 [
   {
+    "version": "2.1.2",
+    "changes": [
+      "Tenant page: Recommended jobs, from the newest report. The PowerShell jobs that deal with what it found, worst first, each with what was found and the details filled in. Accepted exceptions are left out. The everyday jobs are underneath, as Other jobs."
+    ]
+  },
+  {
     "version": "2.1.1",
     "changes": [
       "A report only opens by itself when you ran it on its own. When several run (or weekly reports), they appear on the Reports page instead of the last one popping up."
