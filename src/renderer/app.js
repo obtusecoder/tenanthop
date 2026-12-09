@@ -3807,13 +3807,45 @@
   const MC_STATUS = { OK: ['All good', 'ok'], WARN: ['Changes recommended', 'warn'], FIX: ['Must fix', 'bad'], ERROR: ["Couldn't check", 'warn'] };
   const MC_LEVEL = { fix: ['Must fix', 'bad'], recommended: ['Recommended', 'warn'], note: ['Note', ''] };
 
-  // "Add a TXT record named _dmarc.contoso.com" etc.
-  function changeWords(c, domain) {
-    const name = c.host === '@' ? domain : `${c.host}.${domain}`;
-    const what = `<b>${esc(c.type)}</b> record <code>${esc(name)}</code>`;
-    if (c.action === 'ADD') return `Add a ${what} with this value:`;
-    if (c.action === 'REPLACE') return `Change the ${what} to:`;
-    return `Edit the ${what}, starting from:`;
+  // The record to add or change, laid out the way DNS hosts ask for it: type, name, value.
+  // Name and value each have their own Copy. Most DNS hosts add the domain to the name
+  // themselves, so the short name comes first; the full one is there for hosts that want it.
+  function changeBlock(c, domain) {
+    const full = c.host === '@' ? domain : `${c.host}.${domain}`;
+    const verb = c.action === 'ADD' ? `Add a new ${esc(c.type)} record:` : c.action === 'REPLACE' ? `Change the existing ${esc(c.type)} record to:` : `Edit the ${esc(c.type)} record, starting from:`;
+    const copy = (v, what) => `<button class="btn small" data-copy-text="${esc(v)}" data-copy-what="${esc(what)}">Copy</button>`;
+    const nameHint =
+      c.host === '@'
+        ? `The domain itself. Some DNS hosts want <code>@</code>, others want the name left blank.`
+        : `Most DNS hosts add the domain on the end themselves, so enter just this; the full name there would become <code>${esc(full)}.${esc(domain)}</code>. Only if the host asks for the full name: <code>${esc(full)}</code> ${copy(full, 'Full name')}`;
+    return `<div class="mc-where">${verb}</div>
+      <dl class="mc-rec">
+        <dt>Type</dt><dd><code>${esc(c.type)}</code></dd>
+        <dt>Name</dt><dd><div class="mc-fix-value"><code class="wrap">${esc(c.host)}</code>${copy(c.host, 'Name')}</div><span class="muted small">${nameHint}</span></dd>
+        <dt>${c.type === 'CNAME' ? 'Value (points to)' : 'Value'}</dt><dd><div class="mc-fix-value"><code class="wrap">${esc(c.value)}</code>${copy(c.value, 'Value')}</div></dd>
+        <dt>TTL</dt><dd><span class="muted">Leave as it is, or 1 hour (3600)</span></dd>
+      </dl>`;
+  }
+
+  // The tenant a domain belongs to, for "Open DKIM settings" in the right session.
+  function tenantForDomain(domain, r) {
+    if (r && r.source && r.source.tenantId) return state.tenants.find((t) => t.id === r.source.tenantId) || null;
+    const d = String(domain || '').toLowerCase();
+    return state.tenants.find((t) => [t.domain, ...(t.otherDomains || [])].some((x) => String(x || '').toLowerCase() === d)) || null;
+  }
+
+  const MC_PAGES = { dkim: ['Open DKIM settings', 'https://security.microsoft.com/authentication?viewid=DKIM'], domains: ['Open Domains', 'https://admin.microsoft.com/#/Domains'] };
+
+  function stepsBlock(a, domain, r) {
+    if (!a.steps || !a.steps.length) return '';
+    const page = MC_PAGES[a.portal];
+    const t = page ? tenantForDomain(domain, r) : null;
+    const open = page
+      ? t
+        ? `<button class="btn small primary" data-mc-open="${esc(a.portal)}" data-tenant="${esc(t.id)}">${esc(page[0])} for ${esc(t.name)}</button>`
+        : `<span class="muted small">${esc(page[1])}</span> <button class="btn small" data-copy-text="${esc(page[1])}" data-copy-what="Link">Copy link</button>`
+      : '';
+    return `<ol class="mc-steps">${a.steps.map((x) => `<li>${esc(x)}</li>`).join('')}</ol>${open ? `<div class="mc-open">${open}</div>` : ''}`;
   }
 
   function mailSummary(m) {
@@ -3827,7 +3859,7 @@
     return `${parts.join(' and ')}. Do them in this order:`;
   }
 
-  function mailCard(m) {
+  function mailCard(m, r) {
     const [label, kind] = MC_STATUS[m.status] || [m.status, ''];
     const head = `<div class="mc-head"><b>${esc(m.domain)}</b><span class="pill ${kind}">${label}</span></div>`;
     if (m.status === 'ERROR') return `<div class="mc">${head}<p class="error">${esc(m.error)}</p></div>`;
@@ -3855,13 +3887,9 @@
         <div class="mc-act-head"><span class="mc-num">${i + 1}</span><span class="pill ${lk}">${lv}</span></div>
         <div class="mc-act-body">
           <p class="mc-problem">${esc(a.problem)}</p>
-          ${
-            a.change
-              ? `<div class="mc-change"><div class="mc-where">${changeWords(a.change, m.domain)}</div>
-                 <div class="mc-fix-value"><code class="wrap">${esc(a.change.value)}</code><button class="btn small" data-copy-text="${esc(a.change.value)}">Copy</button></div></div>`
-              : ''
-          }
+          ${a.change ? `<div class="mc-change">${changeBlock(a.change, m.domain)}</div>` : ''}
           ${a.how ? `<p class="mc-how">${esc(a.how)}</p>` : ''}
+          ${stepsBlock(a, m.domain, r)}
         </div></li>`;
     });
     return `<div class="mc">${head}
@@ -3890,13 +3918,17 @@
     box.innerHTML = `
       <div class="mc-summary"><span>Checked ${n} domain${n === 1 ? '' : 's'} at ${esc(fmtTime(r.checkedAt))}${src}: ${counts.map(([k, c]) => `${c} ${{ FIX: c === 1 ? 'has something to fix' : 'have something to fix', WARN: c === 1 ? 'has recommended changes' : 'have recommended changes', OK: 'all good', ERROR: "couldn't be checked" }[k]}`).join(', ')}.</span>
         ${r.fixesText ? '<button class="btn" data-copy-all>Copy all changes</button>' : ''}</div>
-      ${r.results.map(mailCard).join('')}`;
+      ${r.results.map((m) => mailCard(m, r)).join('')}`;
     $$('[data-copy-text]', box).forEach(
       (b) =>
         (b.onclick = () =>
           call('clip:text', b.dataset.copyText)
-            .then(() => toast('Copied.'))
+            .then(() => toast(b.dataset.copyWhat ? `${b.dataset.copyWhat} copied.` : 'Copied.'))
             .catch(showError))
+    );
+    $$('[data-mc-open]', box).forEach(
+      (b) =>
+        (b.onclick = () => openTenantAt(b.dataset.tenant, b.dataset.mcOpen))
     );
     const all = $('[data-copy-all]', box);
     if (all)

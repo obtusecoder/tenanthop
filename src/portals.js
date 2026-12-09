@@ -24,8 +24,14 @@ function portalLinks(domain) {
   ];
 }
 
+// Pages deeper inside an admin centre that the mail check sends you to. Not in the menus.
+const PAGES = [
+  { key: 'dkim', short: 'DKIM settings', label: 'Defender: email authentication settings, DKIM', url: 'https://security.microsoft.com/authentication?viewid=DKIM' },
+  { key: 'domains', short: 'Domains', label: 'Microsoft 365 admin centre: Settings, Domains', url: 'https://admin.microsoft.com/#/Domains' },
+];
+
 function portalByKey(key, domain) {
-  return portalLinks(domain).find((p) => p.key === key) || null;
+  return portalLinks(domain).find((p) => p.key === key) || PAGES.find((p) => p.key === key) || null;
 }
 
 const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -40,5 +46,5 @@ function userPageFor({ kind, id }) {
   return { url: 'https://entra.microsoft.com/#view/Microsoft_AAD_UsersAndTenants/UserManagementMenuBlade/~/AllUsers', copy: true, where: 'Entra users' };
 }
 
-module.exports = { portalLinks, portalByKey, sharePointAdminUrl, userPageFor };
+module.exports = { PAGES, portalLinks, portalByKey, sharePointAdminUrl, userPageFor };
 

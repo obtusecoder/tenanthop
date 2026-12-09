@@ -33,9 +33,11 @@ test('over the SPF limit, no DMARC, no DKIM (the Outlook.com rejections)', async
   const dmarc = r.actions.find((a) => a.change && a.change.host === '_dmarc');
   assert.deepEqual([dmarc.change.action, dmarc.change.value], ['ADD', 'v=DMARC1; p=none; rua=mailto:dmarc-reports@doors.co.uk']);
   assert.match(dmarc.how, /create that address/);
-  const dk = r.actions.filter((a) => /DKIM selector\d record is missing/.test(a.problem));
-  assert.equal(dk.length, 2);
-  assert.ok(dk.every((a) => a.change === null && /Defender portal/.test(a.how)), 'no made-up record value without a report');
+  const dk = r.actions.filter((a) => /two DKIM records are missing/.test(a.problem));
+  assert.equal(dk.length, 1, 'one action for both missing records');
+  assert.ok(dk[0].change === null, 'no made-up record value without a report');
+  assert.equal(dk[0].portal, 'dkim');
+  assert.match(dk[0].steps.join(' '), /Create DKIM keys/);
 });
 
 test('two SPF records, SPF without Microsoft, wrong DKIM, DMARC monitor-only', async () => {
@@ -72,8 +74,10 @@ test('only recommended changes: status WARN, and each one says exactly what to c
   const get = (kind) => async (n) => (extra[n] && extra[n][kind] ? { ok: true, records: extra[n][kind] } : dns[kind](n));
   const r = await mc.checkDomain('warn.com', { txt: get('txt'), mx: get('mx'), cname: get('cname') });
   assert.equal(r.status, 'WARN');
-  assert.ok(r.actions.every((a) => a.level === 'recommended' && a.change), 'every recommendation has a record');
-  assert.deepEqual(r.actions.map((a) => a.change.value), ['v=spf1 include:spf.protection.outlook.com ~all', 'v=DMARC1; p=quarantine; rua=mailto:x@warn.com']);
+  const recs = r.actions.filter((a) => a.level !== 'note');
+  assert.ok(recs.every((a) => a.level === 'recommended' && a.change), 'every recommendation has a record');
+  assert.ok(r.actions.some((a) => a.level === 'note' && a.portal === 'dkim'), 'says where to check DKIM signing without a report');
+  assert.deepEqual(recs.map((a) => a.change.value), ['v=spf1 include:spf.protection.outlook.com ~all', 'v=DMARC1; p=quarantine; rua=mailto:x@warn.com']);
 });
 
 test('DKIM on/off known but not the exact values: records present means just turn signing on', async () => {

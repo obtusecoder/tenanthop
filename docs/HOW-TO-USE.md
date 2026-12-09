@@ -394,7 +394,9 @@ Each domain is marked **All good**, **Changes recommended**, **Must fix** or **C
 - **Recommended:** nothing is failing yet, but it should be changed (SPF ending ?all, DMARC without a reporting address, DMARC still in monitor-only mode).
 - **Note:** nothing to change, just good to know.
 
-Each point says what's wrong, then exactly what to do: *Add a TXT record \_dmarc.contoso.com with this value*, or *Change the TXT record contoso.com to*, with the value and a **Copy** button, and any extra steps (such as turning DKIM on in the Defender portal). DMARC is tightened in two steps: first add a reporting address, then, once the reports show your real mail passing, move to p=quarantine. **Current records** shows what's in DNS now. **Copy all changes** copies the whole list as text for an email or ticket.
+Each point says what's wrong, then exactly what to do. A DNS record to add or change is laid out the way DNS hosts ask for it: **Type**, **Name** and **Value**, each name and value with its own **Copy**. The name is the short one (*\_dmarc*, *selector1.\_domainkey*), which is what most DNS hosts want, because they add the domain on the end themselves; the full name is underneath for hosts that ask for it.
+
+Anything done in an admin centre, such as creating the DKIM keys or turning DKIM signing on, comes as numbered steps saying where to click. When the domain belongs to one of your tenants, **Open DKIM settings for *tenant*** opens the right page in that tenant, already signed in. DMARC is tightened in two steps: first add a reporting address, then, once the reports show your real mail passing, move to p=quarantine. **Current records** shows what's in DNS now. **Copy all changes** copies the whole list as text for an email or ticket.
 
 - Type one or more domains (or email addresses) and click **Check**.
 - Or pick a **tenant** in the first dropdown and a **domain** in the second (or **All domains**) and click **Check**. Right-clicking a tenant and choosing **Check mail domains** checks all of its domains.

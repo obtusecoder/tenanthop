@@ -145,9 +145,12 @@ function parseDmarc(record) {
 //            'note'        nothing to change, just good to know
 //     problem: what's wrong, in one sentence
 //     change:  the DNS record to add or change { action: 'ADD'|'REPLACE'|'REVIEW', type, host, value } or null
-//     how:     what to do, in plain words }
+//     how:     what to do, in plain words
+//     steps:   where to click in an admin centre, in order (optional)
+//     portal:  the admin centre page the steps start on, for an "Open" button (optional) }
 
 const DKIM_PORTAL = 'In the Defender portal (security.microsoft.com) go to Email & collaboration, Policies & rules, Threat policies, Email authentication settings, DKIM, and select the domain.';
+const DKIM_WHERE = 'Open the DKIM settings: in the Defender portal (security.microsoft.com), Email & collaboration, Policies & rules, Threat policies, Email authentication settings, then the DKIM tab.';
 
 // SPF with its ending set to `q` (e.g. "~all"), replacing any ending it had.
 function spfWithAll(record, q) {
@@ -193,7 +196,7 @@ async function checkDomain(domain, dns, { dkim = null } = {}) {
     fixes: [], // older shape: { action, type, host, value, why }
     error: '',
   };
-  const act = (level, problem, change, how) => result.actions.push({ level, problem, change: change || null, how: how || '' });
+  const act = (level, problem, change, how, extra = {}) => result.actions.push({ level, problem, change: change || null, how: how || '', steps: extra.steps || [], portal: extra.portal || '' });
   const rec = (action, type, host, value) => ({ action, type, host, value });
 
   try {
@@ -202,7 +205,10 @@ async function checkDomain(domain, dns, { dkim = null } = {}) {
     result.mx.hosts = mx.sort((a, b) => a.priority - b.priority).map((m) => String(m.exchange || '').toLowerCase());
     result.mx.microsoft = result.mx.hosts.some((h) => /\.mail\.protection\.outlook\.com$|\.mx\.microsoft$/.test(h));
     if (!mx.length) {
-      act('note', "This domain has no MX record, so it can't receive mail.", null, "Nothing to change if the domain is only used for sending, or not used for mail at all. If it should receive mail through Microsoft 365, add the MX record shown in the Microsoft 365 admin centre under Settings, Domains.");
+      act('note', "This domain has no MX record, so it can't receive mail.", null, 'Nothing to change if the domain is only used for sending, or not used for mail at all. If it should receive mail through Microsoft 365:', {
+        portal: 'domains',
+        steps: ['Open the Microsoft 365 admin centre, Settings, Domains.', `Select ${domain}, then DNS records.`, 'Add the MX record it shows at the DNS host.'],
+      });
     }
 
     // ---- SPF
@@ -328,6 +334,7 @@ async function checkDomain(domain, dns, { dkim = null } = {}) {
     result.dkim = { selector1: sel.selector1, selector2: sel.selector2, enabled: dkim ? !!dkim.enabled : null, expected };
     const usesM365 = result.mx.microsoft || (result.spf && /spf\.protection\.outlook\.com/i.test(result.spf.record));
     if (usesM365 || dkim) {
+      const unknownMissing = [];
       for (const s of ['selector1', 'selector2']) {
         const want = expected && expected[s];
         if (want && sel[s] !== want) {
@@ -335,27 +342,45 @@ async function checkDomain(domain, dns, { dkim = null } = {}) {
             'fix',
             sel[s] ? `The DKIM ${s} record points to the wrong place, so Microsoft 365 can't sign mail for this domain.` : `The DKIM ${s} record is missing, so Microsoft 365 can't sign mail for this domain.`,
             rec(sel[s] ? 'REPLACE' : 'ADD', 'CNAME', `${s}._domainkey`, want),
-            sel[s] ? 'Change this CNAME record to point here.' : 'Add this CNAME record.'
+            `${sel[s] ? 'Change this CNAME record at the DNS host to point here.' : 'Add this CNAME record at the DNS host.'} On Cloudflare, set it to DNS only (grey cloud).`
           );
-        } else if (!want && !sel[s]) {
-          act(
-            'fix',
-            `The DKIM ${s} record is missing, so Microsoft 365 can't sign mail for this domain.`,
-            null,
-            `Microsoft gives each domain its own value, so it can't be shown here without a report. ${DKIM_PORTAL} Copy the CNAME values it shows and add them at the DNS host. (Running a report for the tenant shows the exact values here.)`
-          );
-        }
+        } else if (!want && !sel[s]) unknownMissing.push(s);
+      }
+      if (unknownMissing.length) {
+        const both = unknownMissing.length === 2;
+        act(
+          'fix',
+          both ? "The two DKIM records are missing, so Microsoft 365 can't sign mail for this domain." : `The DKIM ${unknownMissing[0]} record is missing, so Microsoft 365 can't sign mail for this domain.`,
+          null,
+          'Microsoft gives each domain its own DKIM values. Get them from the Defender portal (or run a report for the tenant and check again, which shows them here):',
+          {
+            portal: 'dkim',
+            steps: [
+              DKIM_WHERE,
+              `In the row for ${domain}, slide the toggle to Enabled. A message opens with the two CNAME values; select OK. (If the domain says No DKIM keys saved, click its row and select Create DKIM keys instead.)`,
+              `Click the ${domain} row (not the toggle) to open its details. Under Publish CNAMEs, copy each value into a new CNAME record at the DNS host, named selector1._domainkey and selector2._domainkey.`,
+              'Wait for DNS to update (a few minutes, up to an hour), then come back to the same details and turn on "Sign messages for this domain with DKIM signatures". It shows "Signing DKIM signatures for this domain" once it works.',
+            ],
+          }
+        );
       }
       const cnamesOk = expected ? sel.selector1 === expected.selector1 && sel.selector2 === expected.selector2 : sel.selector1 && sel.selector2;
+      const turnOn = [
+        DKIM_WHERE,
+        `Click the ${domain} row (not the toggle) to open its details.`,
+        'Turn on "Sign messages for this domain with DKIM signatures" and select OK. It shows "Signing DKIM signatures for this domain" once it works.',
+        "If it says the CNAME records are missing, DNS hasn't updated yet: wait and try again (up to an hour).",
+      ];
       if (dkim && !dkim.enabled) {
         act(
           'fix',
-          'DKIM signing is turned off in Microsoft 365, so mail from this domain isn\'t signed.',
+          "DKIM signing is turned off in Microsoft 365, so mail from this domain isn't signed.",
           null,
-          cnamesOk
-            ? `The DNS records are already in place. ${DKIM_PORTAL} Turn on "Sign messages for this domain with DKIM signatures".`
-            : `First add the DKIM records above and wait for DNS to update (up to an hour). Then: ${DKIM_PORTAL} Turn on "Sign messages for this domain with DKIM signatures".`
+          cnamesOk ? 'The DNS records are already in place, so it only needs turning on:' : 'First add the DKIM records above. Then turn it on:',
+          { portal: 'dkim', steps: turnOn }
         );
+      } else if (!dkim && cnamesOk) {
+        act('note', "Both DKIM records are in place. Whether signing is turned on can only be seen with a report for the tenant, or in the Defender portal:", null, '', { portal: 'dkim', steps: turnOn.slice(0, 3) });
       }
     }
   } catch (e) {
@@ -390,6 +415,7 @@ function fixesText(results) {
         lines.push(`     ${a.change.value}`);
       }
       if (a.how) lines.push(`     ${a.how}`);
+      (a.steps || []).forEach((t, k) => lines.push(`       ${String.fromCharCode(97 + k)}) ${t}`));
     });
     lines.push('');
   }

@@ -12,9 +12,23 @@ const ROOT = path.join(__dirname, '..', '..');
 const PAGE = `file://${path.join(ROOT, 'src', 'renderer', 'index.html')}`;
 const shots = process.argv[2] || '';
 
+// A real mail check result for a made-up domain with no DMARC and no DKIM.
+async function mailResult() {
+  const { checkDomain, fixesText } = require('../../src/mailcheck');
+  const recs = {
+    'contoso.com': { mx: [{ exchange: 'contoso-com.mail.protection.outlook.com', priority: 0 }], txt: [['v=spf1 include:spf.protection.outlook.com -all']] },
+  };
+  const get = (kind) => async (n) => (recs[n] && recs[n][kind] ? { ok: true, records: recs[n][kind] } : { ok: false, missing: true });
+  const dns = { txt: get('txt'), mx: get('mx'), cname: get('cname') };
+  const results = [await checkDomain('contoso.com', dns, { dkim: { enabled: false, selector1: 'selector1-contoso-com._domainkey.contoso.onmicrosoft.com', selector2: 'selector2-contoso-com._domainkey.contoso.onmicrosoft.com' } }), await checkDomain('contoso.com', dns)];
+  results[1].domain = 'contoso.co.uk';
+  return { results, checkedAt: Date.now(), source: { from: 'tenant', tenantId: 't1', name: 'Contoso Ltd' }, fixesText: fixesText(results) };
+}
+
 (async () => {
   const ps = { ...menu(), available: true, platform: 'win32' };
   const stub = fs.readFileSync(path.join(__dirname, 'stub.js'), 'utf8');
+  const mail = await mailResult();
   const browser = await chromium.launch();
   const problems = [];
   for (const scheme of ['light', 'dark']) {
@@ -22,7 +36,7 @@ const shots = process.argv[2] || '';
     const where = { step: 'start' };
     page.on('pageerror', (e) => problems.push(`${scheme} / ${where.step}: ${e.message}`));
     page.on('console', (m) => m.type() === 'error' && problems.push(`${scheme} / ${where.step}: ${m.text()}`));
-    await page.addInitScript(`window.__TH_PSMENU__ = ${JSON.stringify(ps)}; window.__TH_WHY__ = ${JSON.stringify(WHY)};\n${stub}`);
+    await page.addInitScript(`window.__TH_PSMENU__ = ${JSON.stringify(ps)}; window.__TH_WHY__ = ${JSON.stringify(WHY)}; window.__TH_MAIL__ = ${JSON.stringify(mail)};\n${stub}`);
     const step = async (name, fn) => {
       where.step = name;
       try {
@@ -75,6 +89,11 @@ const shots = process.argv[2] || '';
     await step('powershell-job', () => page.click('[data-task=user-leaver]'));
     await closeModal();
     for (const p of ['tenants', 'reports', 'mail', 'activity', 'settings']) await step(`page-${p}`, () => page.click(`.menu [data-go=${p}]`));
+    await step('mail-check', async () => {
+      await page.click('.menu [data-go=mail]');
+      await page.click('#mc-tenant button');
+      await page.waitForSelector('.mc-rec');
+    });
     await step('tenant-details', async () => {
       await page.click('.menu [data-go=tenants]');
       await page.click('.trow td:nth-child(2)');
