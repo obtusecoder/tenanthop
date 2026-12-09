@@ -64,6 +64,8 @@ const shots = process.argv[2] || '';
       await page.$eval('[data-tp-since]', (x) => x.dispatchEvent(new Event('change')));
       await page.waitForSelector('[data-tp-changes] details');
     });
+    await step('tidy-plan', () => page.click('[data-tidy]'));
+    await closeModal();
     await step('powershell', () => page.click('[data-tp-ps]'));
     await step('powershell-search', () => page.fill('[data-ps-search]', 'leaver'));
     await step('powershell-by-type', async () => {

@@ -922,6 +922,10 @@ function summary(d) {
     licenceUse: licenceUse(d),
     scoreHistory: d.secureScore ? weeklyScores(d.secureScore.history) : [],
     mailboxFull: mailboxUse(d),
+    // Licences bought as several subscriptions (for the tidy-up plan): those in use, soonest first.
+    licenceSubs: (d.licences || [])
+      .filter((l) => !l.free && Array.isArray(l.subs) && l.subs.filter((x) => !x.ended).length > 1)
+      .map((l) => ({ name: l.name, subs: l.subs.filter((x) => !x.ended).map((x) => ({ seats: x.seats, next: x.next || null, created: x.created || null, trial: !!x.trial })) })),
     renewals: renewals(d),
     users: d.users.filter((u) => !u.guest).length,
     mailboxes: d.notes.exchange || d.notes.mailboxes ? null : d.mailboxes.length,

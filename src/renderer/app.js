@@ -1060,12 +1060,14 @@
     const lower = (g) => g.toLowerCase();
     const rmSet = new Set(change.rm.map(lower));
     let changed = 0;
+    const before = []; // for Undo
     try {
       for (const t of list) {
         const kept = t.tags.filter((g) => !rmSet.has(lower(g)));
         const have = new Set(kept.map(lower));
         const tags = [...kept, ...change.add.filter((g) => !have.has(lower(g)) && have.add(lower(g)))];
         if (tags.length === t.tags.length && tags.every((g, i) => g === t.tags[i])) continue;
+        before.push({ id: t.id, tags: [...t.tags] });
         await call('tenants:update', { id: t.id, data: { tags } });
         changed++;
       }
@@ -1074,7 +1076,19 @@
     }
     await loadTenants();
     renderAll();
-    toast(changed ? `Updated the tags of ${changed} tenant${changed === 1 ? '' : 's'}.` : 'No tags changed.');
+    if (!changed) return toast('No tags changed.');
+    toast(`Updated the tags of ${changed} tenant${changed === 1 ? '' : 's'}.`, {
+      ms: 10000,
+      action: {
+        label: 'Undo',
+        run: async () => {
+          for (const b of before) await call('tenants:update', { id: b.id, data: { tags: b.tags } }).catch(showError);
+          await loadTenants();
+          renderAll();
+          toast('Tags put back.');
+        },
+      },
+    });
   }
 
   // An admin email's domain used by several saved tenants (an MSP's own account used for
@@ -1603,20 +1617,13 @@
   async function deleteTenant(id) {
     const t = tenantById(id);
     if (!t) return;
-    const n = accountsOf(t).length;
-    const ok = await confirmBox(
-      `Delete ${t.name}?`,
-      `${n > 1 ? `All ${n} of its saved accounts go with it. ` : ''}It moves to the recycle bin, where you can restore it for 30 days.`,
-      'Delete',
-      true
-    );
-    if (!ok) return;
+    // No "are you sure": it goes to the recycle bin, with Undo straight away (and 30 days to restore).
     try {
       await call('tenants:remove', id);
       await loadTenants();
       renderAll();
       toast(`${t.name} moved to the recycle bin.`, {
-        ms: 9000,
+        ms: 12000,
         action: {
           label: 'Undo',
           run: async () => {
@@ -2549,6 +2556,48 @@
     return PAGE_TITLES[state.page] || '';
   }
 
+  // How to put a licence bought as several subscriptions onto one, so it all renews on one day.
+  // Keep the subscription with the most seats; fold each other one in just before it renews,
+  // so nothing is paid twice for long and nobody is left without a licence.
+  function tidyPlanSteps(subs, now = Date.now()) {
+    const live = subs.filter((x) => !x.trial);
+    if (live.length < 2) return null;
+    const keep = [...live].sort((a, b) => b.seats - a.seats || (b.next || 0) - (a.next || 0))[0];
+    const others = live.filter((x) => x !== keep).sort((a, b) => (a.next || Infinity) - (b.next || Infinity));
+    const steps = others.map((x) => {
+      const by = x.next ? x.next - 7 * 864e5 : null;
+      return { by: by && by > now ? by : null, now: !by || by <= now, seats: x.seats, renews: x.next, bought: x.created };
+    });
+    const total = live.reduce((n, x) => n + x.seats, 0);
+    return { keep, steps, total, trials: subs.filter((x) => x.trial) };
+  }
+
+  async function tidyPlan(t, lic, r) {
+    const plan = tidyPlanSteps(lic.subs);
+    if (!plan) return;
+    const seat = (n) => `${n} seat${n === 1 ? '' : 's'}`;
+    await modal(
+      `<div><h2>Tidy-up plan: ${esc(lic.name)}</h2>
+        <p class="muted">${esc(t.name)}, from the report ${esc(fmtWhen(r.createdAt))}. ${lic.subs.length} subscriptions, ${seat(plan.total)} in all.</p>
+        <p><b>Keep</b> the ${seat(plan.keep.seats)} subscription${plan.keep.created ? ` bought ${esc(shortDate(plan.keep.created))}` : ''}, renewing ${plan.keep.next ? esc(shortDate(plan.keep.next)) : '(date not given)'}. Fold the others into it as each comes up for renewal:</p>
+        <ol class="tidy-steps">${plan.steps
+          .map(
+            (x) => `<li><b>${x.now ? 'Now' : `By ${esc(shortDate(x.by))}`}:</b> add ${seat(x.seats)} to the one you keep, then turn off recurring billing on the ${seat(x.seats)} subscription${x.bought ? ` bought ${esc(shortDate(x.bought))}` : ''}${x.renews ? ` (renews ${esc(shortDate(x.renews))})` : ''}.</li>`
+          )
+          .join('')}</ol>
+        ${plan.trials.length ? `<p class="hint">${plan.trials.length} trial subscription${plan.trials.length === 1 ? ' is' : 's are'} left out: decide whether to buy before ${plan.trials.length === 1 ? 'it ends' : 'they end'}.</p>` : ''}
+        <p class="hint">Add the seats first, then turn off renewal, so nobody loses a licence. Seats added to the kept subscription are charged for the rest of its term; doing it in the week before each renewal keeps the overlap short. In the admin centre: Billing, Your products, ${esc(lic.name)}, then the subscription to keep, Buy licenses (or Add licenses); and the other subscription, Recurring billing, Off. If a supplier bills them, ask them to do the same, or to co-term.</p>
+        <p class="hint">After the last step, all ${seat(plan.total)} renew together${plan.keep.next ? ` on ${esc(shortDate(plan.keep.next))} each year` : ''}.</p>
+        <div class="modal-actions"><button type="button" class="btn" data-copy-plan>Copy as text</button><button type="button" class="btn primary" data-cancel>Close</button></div></div>`,
+      (root) => {
+        $('[data-copy-plan]', root).onclick = () => {
+          const text = [`Tidy-up plan: ${lic.name} (${t.name})`, ...$$('.tidy-steps li', root).map((li, i) => `${i + 1}. ${li.textContent}`)].join('\n');
+          call('clip:text', text).then(() => toast('Plan copied.'), showError);
+        };
+      }
+    );
+  }
+
   // Change groups as folded lists. short: the summary keeps only the first few of each group.
   function changeGroupsHtml(groups, short = false) {
     if (!groups.length) return '<p class="muted">Nothing changed.</p>';
@@ -2659,7 +2708,9 @@
             }
             ${
               lic.length
-                ? `<section class="tp-sec"><div class="tp-sh"><h3>Licences</h3><button class="link-btn" data-prices>Prices…</button></div><table class="list"><colgroup><col /><col class="c-num" /><col class="c-num" /><col class="c-num" /><col class="c-num" /></colgroup>
+                ? `<section class="tp-sec"><div class="tp-sh"><h3>Licences</h3><button class="link-btn" data-prices>Prices…</button></div>${(s.licenceSubs || [])
+                    .map((x) => `<div class="tidy"><span>${esc(x.name)} is split over ${x.subs.length} subscriptions renewing on ${new Set(x.subs.map((y) => (y.next ? new Date(y.next).toDateString() : '?'))).size} dates.</span><button class="btn small" data-tidy="${esc(x.name)}">Tidy-up plan…</button></div>`)
+                    .join('')}<table class="list"><colgroup><col /><col class="c-num" /><col class="c-num" /><col class="c-num" /><col class="c-num" /></colgroup>
                     <thead><tr><th>Licence</th><th class="num">Owned</th><th class="num">In use</th><th class="num">Spare</th><th class="num">A month</th></tr></thead><tbody>${lic
                       .map((l) => {
                         const cost = l.counted ? (l.spare + l.blocked) * (prices[l.name] || 0) : 0;
@@ -2739,6 +2790,13 @@
         })
     );
     $$('[data-prices]', el).forEach((b) => (b.onclick = () => licencePrices(overviewRows())));
+    $$('[data-tidy]', el).forEach(
+      (b) =>
+        (b.onclick = () => {
+          const x = (s.licenceSubs || []).find((y) => y.name === b.dataset.tidy);
+          if (x) tidyPlan(t, x, r);
+        })
+    );
     // Compare with any earlier report.
     const since = $('[data-tp-since]', el);
     if (since && r)
@@ -3011,7 +3069,7 @@
       <div class="doc">
         <div class="doc-head">
           <div class="dt"><h2>Overview</h2><p class="muted">Every tenant side by side, from its newest report.</p></div>
-          <div class="row"><button class="btn" data-ov-pdf ${withBase.length ? '' : 'disabled'} title="Everything here, with what needs changing for each customer, as a PDF to share inside the business">Save as PDF…</button><button class="btn" data-run-many>Run reports…</button></div>
+          <div class="row"><button class="btn" data-ov-csv ${rows.length ? '' : 'disabled'} title="This tab as a spreadsheet (CSV, opens in Excel)">Export to Excel…</button><button class="btn" data-ov-pdf ${withBase.length ? '' : 'disabled'} title="Everything here, with what needs changing for each customer, as a PDF to share inside the business">Save as PDF…</button><button class="btn" data-run-many>Run reports…</button></div>
         </div>
         ${startChecklistHtml()}
         ${todayHtml(rows)}
@@ -3057,6 +3115,14 @@
           renderOverview(el);
         })
     );
+    $('[data-ov-csv]', el).onclick = async () => {
+      const kind = tab;
+      try {
+        if (await call('reports:overviewCsv', kind)) toast('Exported. It opens in Excel.');
+      } catch (ex) {
+        showError(ex);
+      }
+    };
     $('[data-ov-pdf]', el).onclick = async (e) => {
       const b = e.currentTarget;
       b.disabled = true;
@@ -4061,7 +4127,9 @@
            <p class="hint">On that day, or the first time TenantHop is open after it, every tenant without a report that week is due. A reminder shows on the Tenants and Overview pages. Reports only run while TenantHop is open, and a tenant that needs you to sign in waits for you.</p>
            <div class="row"><button class="btn" data-weekly-folder>${weekly.folder ? 'Change folder…' : 'Save PDFs after weekly reports…'}</button>${weekly.folder ? `<button class="btn" data-weekly-folder-clear>Stop saving PDFs</button>` : ''}</div>
            ${weekly.folder ? `<p class="mono small">${esc(weekly.folder)}</p>` : ''}
-           <p class="hint">After a weekly run, the customer security overview and each customer's summary PDF are saved in a dated folder here.</p>`
+           <p class="hint">After a weekly run, the customer security overview and each customer's summary PDF are saved in a dated folder here.</p>
+           <div class="row"><label class="check flat"><input type="checkbox" data-notify ${a.notifications !== false ? 'checked' : ''} /><span>Desktop notifications</span></label></div>
+           <p class="hint">A notification when a report finds a change to check today (a new Global Admin, forwarding outside), when weekly reports are done, and when several reports finish while TenantHop is in the background. Click one to go to the tenant.</p>`
         )}
         ${sec(
           'Your company',
@@ -4152,6 +4220,13 @@
       }
     };
     $('[data-weekly-day]', el).onchange = saveWeekly;
+    $('[data-notify]', el).onchange = async (e) => {
+      try {
+        state.app.notifications = await call('settings:notifications', e.target.checked);
+      } catch (ex) {
+        showError(ex);
+      }
+    };
     $('[data-start-page]', el).onchange = (e) => (startPage(e.target.value), toast('Saved.'));
     const ss = $('[data-start-show]', el);
     if (ss)

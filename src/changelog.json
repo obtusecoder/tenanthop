@@ -1,5 +1,20 @@
 [
   {
+    "version": "2.2.0",
+    "changes": [
+      "Reports keep what Microsoft sent them, so after an update older reports are rebuilt with the newer checks without signing in again. This starts with reports made in 2.2.0.",
+      "Tenant page: What changed can compare with any earlier report, not just the one before.",
+      "Activity: PowerShell jobs run from TenantHop show what they did, step by step: changed, already right, or didn't work.",
+      "Reports on big tenants are quicker: group member counts are read 20 at a time and more mailboxes are read at once. Up to 5,000 groups are counted.",
+      "The Reports page and start-up are quicker with lots of saved reports.",
+      "Overview: Export to Excel saves the current tab as a CSV file.",
+      "Licences bought as several subscriptions get a tidy-up plan for getting them onto one renewal date.",
+      "Desktop notifications when a batch of reports or the weekly reports finish in the background, and when a report finds something to look at today. Turn them off in Settings, Reports.",
+      "Deleting one tenant or removing a tag now offers Undo instead of asking first.",
+      "Every page is checked in light and dark mode before each release."
+    ]
+  },
+  {
     "version": "2.1.4",
     "changes": [
       "What changed now covers everything the report reads: settings, security checks fixed or worse, Secure Score, user details and MFA methods, licence subscriptions, groups, devices, Conditional Access, mailbox settings and access, mail flow rules and connectors, DKIM, Exchange settings and mail DNS. Sign-in times and sizes are left out. The full list starts from the second report after updating."

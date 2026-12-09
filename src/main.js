@@ -18,6 +18,7 @@ const {
   Menu,
   net,
   protocol,
+  Notification,
 } = require('electron');
 const fs = require('fs');
 const crypto = require('crypto');
@@ -41,7 +42,7 @@ const powershell = require('./powershell');
 const { snapshotOf, diff: reportDiff } = require('./report/changes');
 const { recorder, replay } = require('./report/replay');
 const { renderClient, WHY } = require('./report/client');
-const { renderOverviewReport } = require('./report/overview');
+const { renderOverviewReport, overviewCsv } = require('./report/overview');
 const mailcheck = require('./mailcheck');
 const { makeDns } = require('./dnsquery');
 
@@ -1440,6 +1441,9 @@ async function runJob(job) {
     reportProgress(job, { state: 'signin', startedAt: Date.now() });
     const meta = await runReport(job, vault.get(job.tenantId));
     reportProgress(job, { state: 'done', step: 'Ready', reportId: meta.id });
+    batchDone++;
+    const urgent = (meta.summary && meta.summary.urgent) || [];
+    if (urgent.length) notify(`${meta.tenantName}: ${urgent.length} change${urgent.length === 1 ? '' : 's'} to check`, urgent.join('\n'), { tenantId: meta.tenantId, always: true });
     if (job.weekly) {
       weeklyMade++;
       await saveWeeklyClientPdf(meta);
@@ -1461,9 +1465,34 @@ async function runJob(job) {
     reportJobs.delete(job.tenantId);
     reportsRunning--;
     if (job.weekly) weeklyJobEnded();
+    else if (!reportJobs.size && batchDone > 1) notify('Reports ready', `${batchDone} reports are ready on the Reports page.`);
+    if (!reportJobs.size) batchDone = 0;
     pumpReports();
   }
 }
+
+// ---- desktop notifications (Settings → Reports): only when TenantHop isn't in front, except
+// for the weekly run, which is usually left to itself.
+function notify(title, body, { tenantId = '', always = false } = {}) {
+  if (settings.notifications === false) return;
+  if (!always && win && !win.isDestroyed() && win.isFocused() && !win.isMinimized()) return;
+  try {
+    if (!Notification.isSupported()) return;
+    const n = new Notification({ title, body: String(body || '').slice(0, 250), silent: false });
+    n.on('click', () => {
+      if (!win || win.isDestroyed()) return;
+      if (win.isMinimized()) win.restore();
+      win.show();
+      win.focus();
+      if (tenantId) send('ui:tenant-action', { id: tenantId, action: 'page' });
+    });
+    n.show();
+  } catch {
+    /* notifications are a nicety */
+  }
+}
+
+let batchDone = 0; // reports finished since the queue was last empty (for "N reports ready")
 
 // ---- weekly reports: saving the PDFs to a folder (Settings → Reports)
 let weeklyPending = 0; // weekly reports still queued or running
@@ -1473,6 +1502,7 @@ let weeklyMade = 0; // weekly reports done in this batch
 function weeklyJobEnded() {
   weeklyPending = Math.max(0, weeklyPending - 1);
   if (weeklyPending) return;
+  if (weeklyMade && !(settings.weekly && settings.weekly.folder)) notify('Weekly reports done', `${weeklyMade} report${weeklyMade === 1 ? ' is' : 's are'} ready. The Overview shows what to look at.`, { always: true });
   if (weeklyMade) saveWeeklyOverviewPdf();
   weeklyMade = 0;
 }
@@ -1502,6 +1532,7 @@ async function saveWeeklyOverviewPdf() {
     if (!dir) return;
     await htmlToPdf(overviewHtml(), path.join(dir, 'Customer security overview.pdf'), { landscape: true });
     send('ui:toast', { kind: 'info', text: `Weekly reports done. The PDFs are in ${dir}.` });
+    notify('Weekly reports done', `The overview and customer summaries are in ${dir}.`, { always: true });
   } catch (e) {
     send('ui:toast', { kind: 'error', text: `The weekly overview couldn't be saved: ${e.message}` });
   }
@@ -2051,6 +2082,7 @@ function appState() {
     currency: CURRENCIES.includes(settings.currency) ? settings.currency : '£',
     licenceLeaveOut: cleanLeaveOut(settings.licenceLeaveOut),
     licencePeriods: cleanPeriods(settings.licencePeriods),
+    notifications: settings.notifications !== false,
     brand: { name: (settings.brand && settings.brand.name) || '', logo: (settings.brand && settings.brand.logo) || '' },
     passwordDays: PASSWORD_DAYS_CHOICES.includes(Number(settings.passwordDays)) ? Number(settings.passwordDays) : 90,
     update: latestUpdate,
@@ -2234,6 +2266,11 @@ function registerIpc() {
     saveSettings();
     return m;
   });
+  handle('settings:notifications', (on) => {
+    settings.notifications = !!on;
+    saveSettings();
+    return settings.notifications;
+  });
   handle('settings:currency', (c) => {
     settings.currency = CURRENCIES.includes(c) ? c : '£';
     saveSettings();
@@ -2280,6 +2317,18 @@ function registerIpc() {
     return true;
   });
   handle('reports:overviewPdf', () => saveOverviewPdf());
+  handle('reports:overviewCsv', async (kind) => {
+    const NAMES = { security: 'security checks', licences: 'licences', renewals: 'renewals', changes: 'changes', mailboxes: 'mailboxes nearly full' };
+    if (!NAMES[kind]) throw new Error('BAD_INPUT');
+    const r = await dialog.showSaveDialog(win, {
+      title: `Export ${NAMES[kind]}`,
+      defaultPath: path.join(app.getPath('documents'), `TenantHop ${NAMES[kind]} ${today()}.csv`),
+      filters: [{ name: 'CSV spreadsheet (opens in Excel)', extensions: ['csv'] }],
+    });
+    if (r.canceled || !r.filePath) return null;
+    fs.writeFileSync(r.filePath, overviewCsv(overviewTenants(), kind, { prices: monthlyPrices(), leaveOut: cleanLeaveOut(settings.licenceLeaveOut) }));
+    return r.filePath;
+  });
   handle('reports:search', (q) => reports.search(String(q || '').slice(0, 100)));
   handle('settings:reportKeep', (n) => {
     settings.reportKeep = REPORT_KEEP_CHOICES.includes(Number(n)) ? Number(n) : 0;
@@ -2522,6 +2571,9 @@ app.on('second-instance', () => {
     win.focus();
   }
 });
+
+// Windows shows notifications under the app's ID (the same one the installer uses).
+if (process.platform === 'win32') app.setAppUserModelId('com.obtusecoder.tenanthop');
 
 app.whenReady().then(() => {
   removeOldPsScripts();

@@ -257,4 +257,67 @@ ${
 </body></html>`;
 }
 
-module.exports = { renderOverviewReport, withAccepted, SHORT };
+// ---- the Overview as a spreadsheet (CSV, opens in Excel): one tab's worth at a time
+const cellOf = (v) => {
+  const t = v == null ? '' : String(v);
+  // Quoted, and a leading = + - @ made harmless so Excel never runs it as a formula.
+  return `"${(/^[=+\-@\t\r]/.test(t) ? `'${t}` : t).replace(/"/g, '""')}"`;
+};
+const day = (ms) => (ms ? new Date(ms).toISOString().slice(0, 10) : '');
+
+/**
+ * @param tenants  as for renderOverviewReport
+ * @param kind     'security' | 'licences' | 'renewals' | 'changes'
+ */
+function overviewCsv(tenants, kind, { now = Date.now(), prices = {}, leaveOut = {} } = {}) {
+  const rows = [];
+  const withMeta = tenants.filter((t) => t.meta).sort((a, b) => a.name.localeCompare(b.name));
+  if (kind === 'security') {
+    const ids = CHECKS.map((c) => c.id);
+    rows.push(['Tenant', 'Report date', 'Days old', 'Secure Score %', ...CHECKS.map((c) => c.label), 'Changes to check today']);
+    for (const t of tenants.slice().sort((a, b) => a.name.localeCompare(b.name))) {
+      const s = (t.meta && t.meta.summary) || {};
+      const base = withAccepted(s.baseline, t.accepted);
+      rows.push([
+        t.name,
+        t.meta ? day(t.meta.createdAt) : 'No report',
+        t.meta ? Math.floor((now - t.meta.createdAt) / DAY) : '',
+        s.score ? s.score.pct : '',
+        ...ids.map((id) => {
+          const b = base.find((x) => x.id === id);
+          return b ? WORD[b.status] || b.status : '';
+        }),
+        (s.urgent || []).length || '',
+      ]);
+    }
+  } else if (kind === 'licences') {
+    rows.push(['Tenant', 'Licence', 'Owned', 'In use', 'Not assigned', 'On blocked users', 'Counted', 'Price a month', 'Unused a month']);
+    for (const t of withMeta)
+      for (const l of t.meta.summary.licenceUse || []) {
+        const counted = !leftOut(l, leaveOut);
+        const p = counted ? prices[l.name] || 0 : 0;
+        rows.push([t.name, l.name, l.total, l.used, l.spare, l.blocked, counted ? 'Yes' : leftOutWhy(l), p || '', p ? Math.round((l.spare + l.blocked) * p * 100) / 100 : '']);
+      }
+  } else if (kind === 'renewals') {
+    rows.push(['Tenant', 'Licence', 'Date', 'Seats', 'What happens']);
+    const list = withMeta.flatMap((t) => (t.meta.summary.renewals || []).map((x) => ({ ...x, tenant: t.name }))).sort((a, b) => a.at - b.at);
+    for (const x of list) rows.push([x.tenant, x.name, day(x.at), x.total || '', x.state === 'expired' ? 'Expired' : x.state === 'lapsing' ? 'Not renewed' : x.trial ? 'Trial ends' : 'Renews']);
+  } else if (kind === 'changes') {
+    rows.push(['Tenant', 'Since', 'Report date', 'What', 'Change']);
+    for (const t of withMeta) {
+      const s = t.meta.summary;
+      for (const u of s.urgent || []) rows.push([t.name, day(s.changesSince), day(t.meta.createdAt), 'Look at this today', u]);
+      for (const g of s.changeGroups || []) {
+        for (const i of g.items) rows.push([t.name, day(s.changesSince), day(t.meta.createdAt), g.title, i]);
+        if (g.n > g.items.length) rows.push([t.name, day(s.changesSince), day(t.meta.createdAt), g.title, `and ${g.n - g.items.length} more (see the report)`]);
+      }
+    }
+  } else if (kind === 'mailboxes') {
+    rows.push(['Tenant', 'Mailbox', 'Address', 'Type', 'Size (GB)', 'Quota (GB)', '% full']);
+    const gb = (b) => (b ? Math.round((b / 1024 ** 3) * 10) / 10 : '');
+    for (const t of withMeta) for (const m of t.meta.summary.mailboxFull || []) rows.push([t.name, m.name, m.address, m.type || '', gb(m.size), gb(m.quota), m.pct]);
+  } else throw new Error('BAD_INPUT');
+  return `\uFEFF${rows.map((r) => r.map(cellOf).join(',')).join('\r\n')}\r\n`;
+}
+
+module.exports = { renderOverviewReport, overviewCsv, withAccepted, SHORT };

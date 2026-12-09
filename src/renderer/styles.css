@@ -3086,3 +3086,21 @@ details.pslog li.k-failed b {
 details.pslog li.k-done b {
   color: var(--live);
 }
+
+/* Tenant page: licences split over several subscriptions */
+.tidy {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px;
+  margin: 0 0 8px;
+  border-radius: 6px;
+  background: var(--raised);
+  font-size: 13px;
+}
+.tidy span {
+  flex: 1;
+}
+.tidy-steps li {
+  margin: 6px 0;
+}

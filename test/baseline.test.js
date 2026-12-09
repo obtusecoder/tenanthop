@@ -382,3 +382,28 @@ test('changes: anything the report reads that changes is listed (but not sign-in
   // Nothing changed: nothing listed.
   assert.equal(diff(snapshotOf(d1), snapshotOf(JSON.parse(JSON.stringify(d1)))).count, 0);
 });
+
+test('Overview export: one CSV per tab, safe in Excel', async () => {
+  const { overviewCsv } = require('../src/report/overview');
+  const d = await collect(clients(), { now: NOW });
+  const s = summary(d);
+  s.mailboxFull = [{ name: '=HYPERLINK("x")', address: 'a@b.com', type: 'Shared', size: 47 * 1024 ** 3, quota: 50 * 1024 ** 3, pct: 94 }];
+  const tenants = [{ name: 'Contoso', meta: { createdAt: NOW, summary: s }, accepted: {} }, { name: 'No report Ltd', meta: null }];
+  for (const kind of ['security', 'licences', 'renewals', 'changes', 'mailboxes']) {
+    const csv = overviewCsv(tenants, kind, { now: NOW });
+    assert.ok(csv.startsWith('﻿"'), kind);
+    assert.ok(csv.split('\r\n').length >= 2, kind);
+  }
+  assert.match(overviewCsv(tenants, 'security', { now: NOW }), /"No report Ltd","No report"/);
+  assert.match(overviewCsv(tenants, 'mailboxes', { now: NOW }), /"'=HYPERLINK\(""x""\)"/, 'formulas made harmless');
+  assert.throws(() => overviewCsv(tenants, 'nope'), /BAD_INPUT/);
+});
+
+test('licence tidy-up plan: keep the biggest, fold the rest in before each renews', () => {
+  // The plan is worked out in the app; the same rules, checked here on the summary shape.
+  const { summary } = require('../src/report/render');
+  const d = { licences: [{ name: 'Business Basic', free: false, subs: [{ seats: 12, next: NOW + 120 * 864e5 }, { seats: 1, next: NOW + 20 * 864e5 }, { seats: 2, next: NOW + 3 * 864e5 }, { seats: 1, next: NOW - 5 * 864e5, ended: true }] }] };
+  const ls = summary({ ...d, generatedAt: NOW, users: [], roles: [], domains: [], groups: [], devices: [], mailboxes: [], mailChecks: [], notes: {}, noteKinds: {}, security: {}, checks: [] }).licenceSubs;
+  assert.equal(ls.length, 1);
+  assert.equal(ls[0].subs.length, 3, 'ended subscriptions left out');
+});

@@ -53,7 +53,8 @@ Everything about one tenant is on its page: open it with **Tenant page** in the 
 - Buttons to sign in, open PowerShell, run the report, open the newest report, save the customer Summary PDF and edit the tenant.
 - Its health badges, and anything to **look at today** (a new Global Admin, forwarding outside).
 - **Security checks**: problems first, each with what was found, why it matters, and **Fix…** where TenantHop has a PowerShell job for it. **Details** shows more, and lets you accept a known exception. The ones that are fine are folded away underneath.
-- **What changed** since the report before, and its **licences** (with costs, if you added prices).
+- **What changed** since the report before. Pick an earlier report in **Since** to compare with that one instead (since last month, say).
+- Its **licences** (with costs, if you added prices). A licence bought as several subscriptions with different renewal dates gets a **Tidy-up plan…** button: it suggests keeping the largest subscription and adding each other one's seats to it a week before that one renews, so they end up on one date. **Copy as text** copies the steps to send to whoever handles the billing. Trials are left out.
 - **Secure Score** and its chart, **recommended jobs** (the PowerShell jobs that deal with what the newest report found, worst first, each with what it found; accepted exceptions are left out), other everyday jobs (reset a password, new starter, leaver, hacked account, find an email, inbox rules, mailbox and calendar access), **renewals**, **mailboxes nearly full**, its **accounts** and admin centres, its last few **reports** and its **notes**.
 
 If the newest report is more than 30 days old, the page says so and fades the figures, with a button to run it again. The link at the top goes back to the page you came from.
@@ -286,6 +287,8 @@ In the **Security** tab, green is fine, amber could be better, red needs fixing,
 
 Tenants without a report that has these checks are listed underneath, with a button to run them. A tenant whose newest report is more than 30 days old is faded, and its **Report** column says how old it is: click it to run the report again. Hover over a column heading or a result to see why that check matters; the details window says so too.
 
+**Export to Excel…** saves the tab you're on as a CSV file that opens in Excel (Security, Licences, Renewals, Changes or Mailboxes).
+
 **Save as PDF…** at the top saves an A4 landscape PDF to share inside the business (with your boss, say): the headline numbers (including what unused licences cost, if you added prices), anything to look at today, the most common problems, every customer's results, what was fixed or is new since earlier reports, a list per customer of what needs changing (with the TenantHop job that does it), licences, renewals in the next 60 days, nearly full mailboxes, accepted exceptions, and which customers have no report or one older than 30 days.
 
 ### Weekly reports
@@ -349,6 +352,7 @@ On the **Reports** page, click **Run for several tenants**, tick the tenants (or
 - **Search** at the top filters by tenant name. Type 3 or more letters of a person's name or an email address to also see **People and mailboxes**: who matches in each tenant's newest report, for when you're not sure which client someone is with. Reports made before 1.3.1 can't be searched; run them again.
 - The details panel on the All tenants page shows when the tenant's last report was made, and the newest three.
 - To stop reports piling up, choose **Settings → Reports → Keep the newest 5/10/20/50 reports of each tenant**. Older ones are deleted when a new one is saved.
+- **Settings → Reports → Desktop notifications** lets Windows tell you when TenantHop is in the background and a batch of reports or the weekly reports finish. A report that finds something to look at today (a new Global Admin, forwarding outside) always tells you, unless this is turned off.
 
 Good to know:
 
@@ -356,7 +360,11 @@ Good to know:
 - Use a **Global Administrator** (or Global Reader) account. Some parts need more than a basic admin role.
 - Parts that the tenant doesn't have are explained in the report instead of left blank: sign-in times and MFA methods for everyone need **Microsoft Entra ID P1** (without it, MFA is shown for admins only), Intune devices need Intune, and so on.
 - Saved reports are **encrypted** with the same key as your logins, in a `reports` folder in the data folder. A saved copy is a normal web page, so keep it somewhere safe; it lists the tenant's users.
-- Large tenants take longer: mailbox sizes are read one mailbox at a time.
+- Large tenants take longer, mostly for mailbox sizes. Group member counts are read 20 at a time, and up to 5,000 groups are counted.
+
+### Old reports get the newer checks
+
+Each report keeps what Microsoft sent it, encrypted alongside the report. When TenantHop updates, it rebuilds older reports from that saved data in the background, oldest first, so they get the newer checks and layout without signing in to the tenant again. Anything a newer version reads that wasn't read at the time is marked *Added to TenantHop after this report was made*. Reports made before 2.2.0 didn't keep this data, so they stay as they are.
 
 ---
 
@@ -393,6 +401,7 @@ The **Activity** page shows which tenants you opened and for how long: time runs
 
 - **Time per tenant** adds it up for the last 7, 30 or 90 days.
 - **Sessions** lists each one with when it was opened and closed. **Still open** means it's open now; **Unknown** means TenantHop was closed unexpectedly (crash or power cut), so the end time wasn't recorded.
+- **PowerShell jobs** you ran from TenantHop appear here too, with what each one did: what was changed, what was already right and skipped, and what didn't work. Click a job to see each step. This works with the PowerShell window closed; it shows within 20 seconds of the job finishing.
 - **Export CSV** saves the last year as a spreadsheet, handy for timesheets or billing.
 - **Clear history** deletes it all. Your tenants aren't affected.
 
@@ -402,7 +411,8 @@ The history is kept for a year, encrypted with your logins, and never sent anywh
 
 ## 11. Delete and restore
 
-- Select a tenant and click **Delete** in the details panel, or right-click it and choose **Delete**. The status bar offers **Undo** for a few seconds.
+- Select a tenant and click **Delete** in the details panel, or right-click it and choose **Delete**. It isn't asked about first: the status bar offers **Undo** for 12 seconds instead. Deleting several selected tenants still asks, and offers **Undo** too.
+- Removing a tag from several tenants also offers **Undo**.
 - Deleted tenants go to the **Recycle bin** (the link next to **Add tenant**) for **30 days**, then they are removed for good.
 - In the recycle bin you can **Restore** a tenant, **Delete forever**, or **Empty recycle bin**.
 
