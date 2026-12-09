@@ -54,7 +54,7 @@ Everything about one tenant is on its page: open it with **Tenant page** in the 
 - Its health badges, and anything to **look at today** (a new Global Admin, forwarding outside).
 - **Security checks**: problems first, each with what was found, why it matters, and **Fix…** where TenantHop has a PowerShell job for it. **Details** shows more, and lets you accept a known exception. The ones that are fine are folded away underneath.
 - **What changed** since the report before, and its **licences** (with costs, if you added prices).
-- **Secure Score** and its chart, **common jobs** (reset a password, new starter, leaver, hacked account, find an email, inbox rules, mailbox and calendar access), **renewals**, **mailboxes nearly full**, its **accounts** and admin centres, its last few **reports** and its **notes**.
+- **Secure Score** and its chart, **recommended jobs** (the PowerShell jobs that deal with what the newest report found, worst first, each with what it found; accepted exceptions are left out), other everyday jobs (reset a password, new starter, leaver, hacked account, find an email, inbox rules, mailbox and calendar access), **renewals**, **mailboxes nearly full**, its **accounts** and admin centres, its last few **reports** and its **notes**.
 
 If the newest report is more than 30 days old, the page says so and fades the figures, with a button to run it again. The link at the top goes back to the page you came from.
 

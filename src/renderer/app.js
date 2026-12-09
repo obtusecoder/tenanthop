@@ -2566,6 +2566,17 @@
           <div class="tpc-a">${fixable ? `<button class="btn small" data-tp-fix="${esc(b.id)}">${LOOK_ONLY.has(b.fix.task) ? 'Look into it…' : 'Fix…'}</button>` : ''}<button class="link-btn" data-tp-check="${esc(b.id)}">Details</button></div></li>`;
     };
     const problems = base ? base.filter((b) => b.status !== 'ok').sort((a, b) => order[a.status] - order[b.status]) : [];
+    // Recommended jobs: the report's own findings that a PowerShell job deals with, worst first.
+    // Only checks that failed (not accepted, not unknown), each with the job the check names.
+    const recs = problems.filter((b) => (b.status === 'bad' || b.status === 'warn') && b.fix && b.fix.task);
+    const jobTitle = (id) => (psMenuCache && (psMenuCache.tasks.find((x) => x.id === id) || {}).title) || '';
+    if (recs.length && !psMenuCache)
+      call('ps:menu')
+        .then((m) => {
+          psMenuCache = m;
+          if (state.page === 'tenant' && state.tenantPageId === t.id && !state.activeTabId) renderTenantPage($('#page'));
+        })
+        .catch(() => {});
     const fine = base ? base.filter((b) => b.status === 'ok') : [];
     const lic = (s.licenceUse || []).map((l) => ({ ...l, counted: !licenceLeftOut(l) }));
     const renew = (s.renewals || []).filter((x) => x.at <= Date.now() + 180 * 864e5);
@@ -2637,7 +2648,20 @@
                 ? `<section class="tp-sec"><div class="tp-sh"><h3>Secure Score</h3></div><div class="tp-score"><b class="${s.score.pct < 40 ? 'bad-t' : s.score.pct < 60 ? 'warn-text' : ''}">${s.score.pct}%</b><span class="muted small">${s.score.current} of ${s.score.max}</span></div>${scoreSpark(t.id)}</section>`
                 : ''
             }
-            <section class="tp-sec"><div class="tp-sh"><h3>Common jobs</h3></div><div class="tp-jobs">${COMMON_JOBS.map(([id, label]) => `<button class="btn small" data-tp-job="${esc(id)}">${esc(label)}</button>`).join('')}<button class="btn small" data-tp-ps>All jobs…</button></div></section>
+            <section class="tp-sec"><div class="tp-sh"><h3>Recommended jobs</h3>${r && base ? `<span class="muted small">from the report ${esc(fmtWhen(r.createdAt))}</span>` : ''}</div>
+              ${
+                !base
+                  ? `<p class="muted small">${r ? 'Run the report again for recommendations.' : 'Run a report for recommendations.'}</p>`
+                  : recs.length
+                    ? `<ul class="tp-recs">${recs
+                        .map(
+                          (x) => `<li class="${esc(x.status)}"><i class="bdot ${esc(x.status)}"></i><div><button class="link-btn tp-rec" data-tp-fix="${esc(x.id)}">${esc(jobTitle(x.fix.task) || x.label)}</button><span class="muted small" title="${esc(x.label)}">${esc(x.detail || x.label)}</span></div></li>`
+                        )
+                        .join('')}</ul>`
+                    : '<p class="muted small">Nothing the report found needs a job. Accepted exceptions are left out.</p>'
+              }
+              <div class="dsec">Other jobs</div>
+              <div class="tp-jobs">${COMMON_JOBS.map(([id, label]) => `<button class="btn small" data-tp-job="${esc(id)}">${esc(label)}</button>`).join('')}<button class="btn small" data-tp-ps>All jobs…</button></div></section>
             ${
               renew.length
                 ? `<section class="tp-sec"><div class="tp-sh"><h3>Renewals</h3></div><ul class="tp-mini">${renew

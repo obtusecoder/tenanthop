@@ -3024,3 +3024,33 @@ kbd {
   border-radius: 4px;
   background: var(--raised);
 }
+
+/* Tenant page: recommended jobs */
+.tp-recs {
+  list-style: none;
+  margin: 0 0 4px;
+  padding: 0;
+}
+.tp-recs li {
+  display: grid;
+  grid-template-columns: 14px minmax(0, 1fr);
+  gap: 8px;
+  padding: 6px 0;
+  border-top: 1px solid var(--line);
+}
+.tp-recs li:first-child {
+  border-top: 0;
+}
+.tp-recs i.bdot {
+  margin: 4px 0 0;
+}
+.tp-recs .tp-rec {
+  display: block;
+  text-align: left;
+  font-weight: 500;
+  padding: 0;
+}
+.tp-recs .muted {
+  display: block;
+  overflow-wrap: anywhere;
+}
