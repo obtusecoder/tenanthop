@@ -311,7 +311,7 @@ The report's Secure Score section has a chart of the last 90 days (Microsoft kee
 
 ## 8. Reports
 
-A report is a snapshot of one tenant: users, admins and their MFA methods, licences and when they renew, Microsoft Secure Score, groups, mailboxes, devices and mail settings. At the top it shows **what changed since the tenant's last report** and a list of **things to check** (admins without MFA, mailboxes forwarding mail, DKIM turned off, trials ending, spare licences and so on).
+A report is a snapshot of one tenant: users, admins and their MFA methods, licences and when they renew, Microsoft Secure Score, groups, mailboxes, devices and mail settings. **What changed** covers everything the report reads: people, admins, licences and subscriptions, groups, devices (and Intune), Conditional Access, security settings, the security checks and Secure Score, mailboxes and their settings (forwarding, access, protocols, holds, addresses), contacts, phones, mail flow rules and connectors, DKIM, Exchange settings and mail DNS. It leaves out numbers that change by themselves (sign-in times, mailbox sizes, recent mail), and parts a report couldn't read aren't counted as removed. A report can only compare with what the one before it kept, so the full list starts from the second report after updating to 2.1.4. At the top it shows **what changed since the tenant's last report** and a list of **things to check** (admins without MFA, mailboxes forwarding mail, DKIM turned off, trials ending, spare licences and so on).
 
 **To run one:** right-click a tenant and choose **Run report**, or select it and click **Run report** in the details panel. You can also type the tenant name and *report* in `Ctrl+K`.
 

@@ -23,7 +23,136 @@ function snapshotOf(d) {
     // The security checks and Secure Score, so settings changes (fixed or new problems) show too.
     checks: baseline(d).map((b) => ({ id: b.id, label: b.label, status: b.status })),
     score: d.secureScore && d.secureScore.max > 0 ? Math.round((d.secureScore.current / d.secureScore.max) * 1000) / 10 : null,
+    facts: factsOf(d),
   };
+}
+
+// ---- everything else the report reads, as comparable facts
+// { section: { title, items: { key: { name, f: { label: value } } } } | null }
+// A section is null when the report couldn't read it, so nothing is "removed" by a failed read.
+// Left out on purpose: numbers that change by themselves (sign-in times, mailbox sizes,
+// last seen, recent mail).
+const FAILED = (d, ...keys) => keys.some((k) => d.notes && d.notes[k] && d.noteKinds && d.noteKinds[k] !== 'info');
+const on = (b) => (b == null ? null : b ? 'on' : 'off');
+const yes = (b) => (b == null ? null : b ? 'yes' : 'no');
+const listOf = (a) => (Array.isArray(a) ? [...a].map(String).sort((x, y) => x.localeCompare(y)).join(', ') || 'none' : null);
+const when = (ms) => (ms ? new Date(ms).toISOString().slice(0, 10) : null);
+
+function section(title, list, keyOf, nameOf, fieldsOf) {
+  const items = {};
+  for (const x of list || []) {
+    const k = String(keyOf(x) || '').toLowerCase();
+    if (!k || items[k]) continue;
+    items[k] = { name: nameOf(x), f: fieldsOf(x) };
+  }
+  return { title, items };
+}
+
+function factsOf(d) {
+  const F = {};
+  const exchange = !(d.notes && d.notes.exchange);
+  F.org = !d.org || FAILED(d, 'org')
+    ? null
+    : section('Organisation details', [d.org], () => 'org', () => 'Organisation', (o) => ({ name: o.name, country: o.country, address: o.address, phone: o.phone, 'technical contacts': listOf(o.techContacts), 'directory sync': on(o.dirSync) }));
+  F.domains = FAILED(d, 'org') ? null : section('Domains', d.domains, (x) => x.name, (x) => x.name, (x) => ({ verified: yes(x.verified), default: yes(x.isDefault), type: x.type, 'used for': listOf(x.services) }));
+  F.users = FAILED(d, 'users')
+    ? null
+    : section('User details', d.users, (u) => u.id || u.upn, (u) => u.name, (u) => ({
+        name: u.name,
+        'sign-in name': u.upn,
+        email: u.mail,
+        'job title': u.jobTitle,
+        department: u.department,
+        type: u.guest ? 'guest' : 'member',
+        'synced from on-premises': yes(u.synced),
+        'password last changed': when(u.passwordChanged),
+        'MFA methods': u.mfa ? listOf(u.mfa.methods) : null,
+      }));
+  F.licenceSubs = FAILED(d, 'licences', 'renewals')
+    ? null
+    : section('Licence subscriptions', (d.licences || []).filter((l) => Array.isArray(l.subs)), (l) => l.code || l.name, (l) => l.name, (l) => ({
+        subscriptions: l.subs
+          .filter((x) => !x.ended)
+          .map((x) => `${x.seats} seat${x.seats === 1 ? '' : 's'}${x.next ? ` to ${when(x.next)}` : ''}${x.trial ? ' (trial)' : ''}`)
+          .sort()
+          .join(', ') || 'none in use',
+        status: l.subStatus || null,
+      }));
+  F.groups = FAILED(d, 'groups') ? null : section('Group details', d.groups, (g) => g.id || g.name, (g) => g.name, (g) => ({ name: g.name, type: g.type, email: g.mail, visibility: g.visibility, dynamic: yes(g.dynamic), members: g.members == null ? null : String(g.members) }));
+  F.devices = FAILED(d, 'devices') ? null : section('Device details', d.devices, (x) => `${x.name}|${x.registered || ''}`, (x) => x.name, (x) => ({ system: [x.os, x.osVersion].filter(Boolean).join(' ') || null, joined: x.join, compliant: yes(x.compliant), managed: yes(x.managed), enabled: yes(x.enabled) }));
+  F.intune = FAILED(d, 'intune') ? null : section('Intune devices', d.managedDevices, (x) => `${x.name}|${x.serial || x.user || ''}`, (x) => `${x.name}${x.user ? ` (${x.user})` : ''}`, (x) => ({ system: [x.os, x.osVersion].filter(Boolean).join(' ') || null, compliance: x.compliance || null, user: x.user || null }));
+  F.ca = !d.security || d.security.caPolicies == null ? null : section('Conditional Access policies', d.security.caPolicies, (p) => p.name, (p) => p.name, (p) => ({ state: p.state, changed: when(p.modified) }));
+  F.security = !d.security || FAILED(d, 'security')
+    ? null
+    : section('Security settings', [d.security], () => 'security', () => 'Tenant', (x) => ({ 'security defaults': on(x.securityDefaults), 'users can approve apps': x.appConsent == null ? null : { all: 'any app', low: 'low-risk only', none: 'no' }[x.appConsent] || x.appConsent, 'can invite guests': x.guestInvites || null }));
+  if (exchange) {
+    F.mailboxes = FAILED(d, 'mailboxes')
+      ? null
+      : section('Mailbox settings', d.mailboxes, (m) => m.address, (m) => m.name, (m) => ({
+          name: m.name,
+          type: m.type,
+          'hidden from address book': yes(m.hidden),
+          'litigation hold': on(m.litigationHold),
+          archive: on(m.archive),
+          quota: m.quota || null,
+          'other addresses': listOf(m.aliases),
+          'keep a copy when forwarding': m.forwardTo ? yes(m.keepCopy) : null,
+          'Outlook (MAPI)': m.protocols ? on(m.protocols.outlook) : null,
+          'Outlook on the web': m.protocols ? on(m.protocols.web) : null,
+          'phones (ActiveSync)': m.protocols ? on(m.protocols.mobile) : null,
+          POP: m.protocols ? on(m.protocols.pop) : null,
+          IMAP: m.protocols ? on(m.protocols.imap) : null,
+          'SMTP AUTH': m.protocols ? (m.protocols.smtpAuth == null ? 'organisation setting' : on(m.protocols.smtpAuth)) : null,
+          'full access': m.fullAccess ? listOf(m.fullAccess) : null,
+        }));
+    F.mailUsers = FAILED(d, 'contacts') ? null : section('Mail users', d.mailUsers, (x) => x.upn || x.address, (x) => x.name, (x) => ({ name: x.name, address: x.address }));
+    F.contactDetails = FAILED(d, 'contacts') ? null : section('Contact details', d.contacts, (x) => x.address || x.name, (x) => x.name, (x) => ({ name: x.name, hidden: yes(x.hidden) }));
+    F.mobile = FAILED(d, 'mobile') ? null : section('Phones and tablets', d.mobileDevices, (x) => `${x.user}|${x.name}|${x.firstSync || ''}`, (x) => `${x.name} (${x.user})`, (x) => ({ access: x.access || null, system: x.os || null, app: x.app || null }));
+    F.rules = FAILED(d, 'mailflow') ? null : section('Mail flow rules', d.transportRules, (x) => x.name, (x) => x.name, (x) => ({ state: on(x.on), priority: String(x.priority), mode: x.mode || null, what: x.description || null }));
+    F.inbound = FAILED(d, 'mailflow') ? null : section('Inbound connectors', d.inboundConnectors, (x) => x.name, (x) => x.name, (x) => ({ state: on(x.on), type: x.type || null, from: x.from || null, 'requires TLS': yes(x.tls) }));
+    F.outbound = FAILED(d, 'mailflow') ? null : section('Outbound connectors', d.outboundConnectors, (x) => x.name, (x) => x.name, (x) => ({ state: on(x.on), type: x.type || null, to: x.to || null, via: x.via || null, TLS: x.tls || null }));
+    F.dkimCfg = FAILED(d, 'dkim') ? null : section('DKIM signing', d.dkim, (x) => x.domain, (x) => x.domain, (x) => ({ signing: on(x.on), status: x.status || null }));
+    F.exchange = !d.mailSettings || FAILED(d, 'mailSettings')
+      ? null
+      : section('Exchange settings', [d.mailSettings], () => 'exchange', () => 'Organisation', (x) => ({ 'mailbox auditing': on(x.auditOn), 'audit log': on(x.unifiedAudit), 'modern authentication': on(x.modernAuth), 'SMTP AUTH for everyone': x.smtpAuthOff == null ? null : x.smtpAuthOff ? 'off' : 'on' }));
+  }
+  F.mailDns = !Array.isArray(d.mailChecks) || !d.mailChecks.length || FAILED(d, 'mailChecks')
+    ? null
+    : section('Mail DNS (SPF, DKIM, DMARC, MX)', d.mailChecks, (m) => m.domain, (m) => m.domain, (m) => ({
+        result: m.status === 'OK' ? 'fine' : m.status === 'WARN' ? 'could be better' : m.status === 'FIX' ? 'needs fixing' : m.status || null,
+        SPF: m.spf ? m.spf.record || 'none' : null,
+        DMARC: m.dmarc ? m.dmarc.record || 'none' : null,
+        MX: m.mx ? listOf(m.mx.hosts) : null,
+      }));
+  return F;
+}
+
+// Sections the older, specific comparison already lists additions and removals for.
+const ADD_REMOVE_DONE = new Set(['users', 'groups', 'devices', 'mailboxes']);
+
+function diffFacts(prev, cur) {
+  const out = [];
+  if (!prev || !cur) return out;
+  for (const [k, c] of Object.entries(cur)) {
+    const p = prev[k];
+    if (!p || !c) continue; // not read in one of the two reports
+    const lines = [];
+    if (!ADD_REMOVE_DONE.has(k)) {
+      for (const [key, x] of Object.entries(c.items)) if (!p.items[key]) lines.push(`Added: ${x.name}`);
+      for (const [key, x] of Object.entries(p.items)) if (!c.items[key]) lines.push(`Removed: ${x.name}`);
+    }
+    for (const [key, x] of Object.entries(c.items)) {
+      const was = p.items[key];
+      if (!was) continue;
+      for (const [label, v] of Object.entries(x.f)) {
+        const before = was.f[label];
+        if (v == null || before == null || String(v) === String(before)) continue;
+        lines.push(label === 'password last changed' ? `${x.name}: password changed` : `${x.name}: ${label} ${before} → ${v}`);
+      }
+    }
+    if (lines.length) out.push({ title: c.title, items: lines });
+  }
+  return out;
 }
 
 const key = (s) => String(s || '').toLowerCase();
@@ -150,6 +279,9 @@ function diff(prev, cur, before = {}) {
   if (before2 != null && cur.score != null && Math.abs(cur.score - before2) >= 1) {
     push('Secure Score', [`${before2}% → ${cur.score}% (${cur.score > before2 ? 'up' : 'down'} ${Math.round(Math.abs(cur.score - before2) * 10) / 10} points)`]);
   }
+
+  // Everything else the report reads.
+  for (const g of diffFacts(prev.facts, cur.facts)) push(g.title, g.items);
 
   return { since: prev.at, groups, urgent, count: groups.reduce((n, g) => n + g.items.length, 0) };
 }

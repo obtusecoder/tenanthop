@@ -350,3 +350,35 @@ test('changes: fixed security checks and Secure Score show in What changed', () 
   const old = diff({ ...base }, cur, { checks: prev.checks, score: 36 });
   assert.ok(old.groups.some((x) => x.title === 'Security checks fixed'));
 });
+
+test('changes: anything the report reads that changes is listed (but not sign-in times or sizes)', async () => {
+  const { snapshotOf, diff } = require('../src/report/changes');
+  const d1 = await collect(clients(), { now: NOW });
+  const d2 = JSON.parse(JSON.stringify(d1));
+  d2.generatedAt = NOW + 864e5;
+  d2.mailSettings.unifiedAudit = !d1.mailSettings.unifiedAudit;
+  d2.transportRules.push({ name: 'Block .exe', on: true, priority: 9, mode: 'Enforce', description: 'Reject attachments' });
+  if (d2.security.caPolicies && d2.security.caPolicies[0]) d2.security.caPolicies[0].state = 'Off';
+  d2.mailboxes[0].hidden = !d1.mailboxes[0].hidden;
+  d2.mailboxes[0].size = (d1.mailboxes[0].size || 0) + 12345; // sizes aren't changes
+  d2.users[0].lastSignIn = NOW; // nor sign-in times
+  d2.users[0].department = 'Finance (new)';
+  d2.domains.push({ name: 'new.example', verified: true, isDefault: false, isInitial: false, type: 'Managed', services: ['Email'] });
+  const r = diff(snapshotOf(d1), snapshotOf(d2));
+  const all = r.groups.flatMap((g) => g.items.map((i) => `${g.title} | ${i}`)).join('\n');
+  assert.match(all, /Exchange settings \| Organisation: audit log (on|off) → (on|off)/);
+  assert.match(all, /Mail flow rules \| Added: Block \.exe/);
+  if (d1.security.caPolicies && d1.security.caPolicies[0]) assert.match(all, /Conditional Access policies \| .*: state \w+.* → Off/);
+  assert.match(all, /Mailbox settings \| .*hidden from address book (yes|no) → (yes|no)/);
+  assert.match(all, /User details \| .*department .* → Finance \(new\)/);
+  assert.match(all, /Domains \| Added: new\.example/);
+  assert.doesNotMatch(all, /size|sign-in time|last sign/i);
+  // A section that couldn't be read this time isn't reported as everything removed.
+  const d3 = JSON.parse(JSON.stringify(d1));
+  d3.notes.mailflow = 'Not allowed';
+  d3.noteKinds.mailflow = 'permission';
+  d3.transportRules = [];
+  assert.doesNotMatch(JSON.stringify(diff(snapshotOf(d1), snapshotOf(d3))), /Removed/);
+  // Nothing changed: nothing listed.
+  assert.equal(diff(snapshotOf(d1), snapshotOf(JSON.parse(JSON.stringify(d1)))).count, 0);
+});
