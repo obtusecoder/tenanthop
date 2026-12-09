@@ -269,12 +269,34 @@ test('report: problems the app can fix have a Fix link, hidden outside the app',
   assert.match(html, /\.fixlink\{display:none/);
 });
 
-test('licences: seats in use mean active, even when only an ended subscription is listed', async () => {
+test('licences: an ended licence is "Replaced" when its users have another one, "Expired" when someone would be left without', async () => {
+  const { markReplaced } = require('../src/report/collect');
+  const make = (users) => ({
+    licences: [
+      { name: 'Microsoft 365 Business Basic', total: 24, used: 25, subStatus: 'Expired', status: 'Enabled', nextDate: NOW - 25 * 864e5 },
+      { name: 'Microsoft 365 Business Standard', total: 25, used: 25, subStatus: 'Enabled', status: 'Enabled' },
+      { name: 'Teams Exploratory', total: 100, used: 1, free: true, subStatus: 'Enabled', status: 'Enabled' },
+    ],
+    users,
+  });
+  const moved = make([
+    { name: 'A', enabled: true, licences: ['Microsoft 365 Business Basic', 'Microsoft 365 Business Standard'] },
+    { name: 'B', enabled: true, licences: ['Microsoft 365 Business Standard'] },
+    { name: 'Gone', enabled: false, licences: ['Microsoft 365 Business Basic'] },
+  ]);
+  markReplaced(moved);
+  assert.equal(moved.licences[0].subStatus, 'Replaced');
+  // In a whole report: nobody is left with only the ended one, so it isn't counted as expired.
   const d = await collect(clients(), { now: NOW });
   const bb = d.licences.find((l) => l.code === 'O365_BUSINESS_ESSENTIALS');
-  assert.equal(bb.subStatus, 'Enabled');
-  assert.equal(bb.nextDate, null, "the ended subscription's date isn't shown as the renewal");
-  const { summary } = require('../src/report/render');
+  assert.equal(bb.subStatus, 'Replaced');
+  const { summary, render } = require('../src/report/render');
   assert.ok(!(summary(d).expired || []).includes(bb.name));
   assert.ok(!require('../src/report/baseline').renewals(d).some((r) => r.name === bb.name));
+  assert.match(render(d, { tenantName: 'X', adminUpn: 'a' }), /Ended, users have another licence/);
+  // Someone who'd be left with only the ended licence (a free one doesn't count) keeps it Expired.
+  const left = make([{ name: 'C', enabled: true, licences: ['Microsoft 365 Business Basic', 'Teams Exploratory'] }]);
+  markReplaced(left);
+  assert.equal(left.licences[0].subStatus, 'Expired');
+  assert.equal(left.licences[0].stranded, 1);
 });

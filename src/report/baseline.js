@@ -153,7 +153,7 @@ function baseline(d) {
   }
 
   // Only licences that cost money: free ones and nonprofit grants on a blocked user cost nothing.
-  const paid = new Set((d.licences || []).filter((l) => !l.free && !l.nonprofit && !isNonprofit(l.name)).map((l) => l.name));
+  const paid = new Set((d.licences || []).filter((l) => !l.free && !l.nonprofit && !isNonprofit(l.name) && l.subStatus !== 'Replaced').map((l) => l.name));
   const blocked = (d.users || []).filter((u) => !u.enabled && (u.licences || []).some((l) => paid.has(l) || !(d.licences || []).some((x) => x.name === l)));
   if (!(d.users || []).length) set('licences', 'unknown', "The report couldn't read users.");
   else if (blocked.length) set('licences', 'warn', `${blocked.length} blocked: ${blocked.slice(0, 6).map((u) => u.name).join(', ')}${blocked.length > 6 ? '…' : ''}.`);
@@ -178,7 +178,7 @@ function licenceUse(d) {
   const blocked = new Map();
   for (const u of d.users || []) if (!u.enabled) for (const l of u.licences || []) blocked.set(l, (blocked.get(l) || 0) + 1);
   return (d.licences || [])
-    .filter((l) => l.total > 0)
+    .filter((l) => l.total > 0 && l.subStatus !== 'Replaced')
     .map((l) => ({
       name: l.name,
       total: l.total,
@@ -209,7 +209,7 @@ function mailboxUse(d) {
 function renewals(d) {
   const now = d.generatedAt || Date.now();
   return (d.licences || [])
-    .filter((l) => (!l.free || l.trial) && l.nextDate && l.nextDate >= now - 60 * DAY)
+    .filter((l) => (!l.free || l.trial) && l.nextDate && l.nextDate >= now - 60 * DAY && l.subStatus !== 'Replaced')
     .map((l) => ({ name: l.name, at: l.nextDate, trial: !!l.trial, total: l.total || 0, state: l.subStatus === 'Expired' || /suspended/i.test(l.status || '') ? 'expired' : l.subStatus === 'Warning' || /warning/i.test(l.status || '') ? 'lapsing' : '' }))
     .sort((a, b) => a.at - b.at);
 }

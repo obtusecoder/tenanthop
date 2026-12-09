@@ -229,16 +229,6 @@ async function collect({ graph, exchange, dns = null }, { onProgress = () => {},
       // from another supplier) next to the one in use. Microsoft keeps them, with the date they
       // will be deleted. Only those in use count; the old ones only when nothing else is left.
       const live = list.filter((x) => x.status === 'Enabled' || x.status === 'Warning');
-      // Microsoft's own count of seats on subscriptions in use: if there are any, the licence
-      // is active, whatever the list of subscriptions says (it doesn't always show the new one).
-      if (l.total > 0 && !live.length) {
-        l.subStatus = 'Enabled';
-        l.nextDate = null; // the dates listed are the old subscriptions'
-        l.oldSubs = list.length;
-        l.renewalUnknown = true;
-        l.suspended = 0;
-        continue;
-      }
       const use = live.length ? live : list;
       const dated = use.filter((x) => x.next).sort((a, b) => a.next - b.next);
       l.nextDate = dated.length ? dated[0].next : null; // the soonest one
@@ -682,8 +672,33 @@ async function collect({ graph, exchange, dns = null }, { onProgress = () => {},
     }
   }
   onProgress({ step: 'Building the report', done: steps.length, total: steps.length });
+  markReplaced(data);
   data.checks = findings(data, now);
   return data;
+}
+
+// A licence whose subscriptions all ended is only a problem if someone would be left without
+// a licence: often the customer moved to another one (Basic to Standard, say) and the old one
+// is just waiting to be deleted. Then it's "Replaced", not "Expired".
+//   l.stranded: users (signed-in allowed) who have it and no other paid licence still in use
+function markReplaced(d) {
+  const ended = (l) => l.subStatus === 'Expired' || /suspended|lockedout|disabled/i.test(l.status || '');
+  const inUse = new Set(d.licences.filter((l) => !l.free && !ended(l) && l.total > 0).map((l) => l.name));
+  if (!Array.isArray(d.users) || !d.users.length) return;
+  for (const l of d.licences) {
+    if (!ended(l) && l.subStatus !== 'Warning') continue;
+    const holders = d.users.filter((u) => u.enabled && (u.licences || []).includes(l.name));
+    const stranded = holders.filter((u) => !(u.licences || []).some((x) => x !== l.name && inUse.has(x)));
+    l.stranded = stranded.length;
+    l.strandedNames = stranded.slice(0, 10).map((u) => u.name);
+    if (!ended(l)) continue; // still working for now: keep the warning
+    if (!stranded.length && inUse.size) {
+      l.subStatus = 'Replaced';
+      l.replacedBy = [...inUse];
+      l.suspended = 0;
+      l.warning = 0;
+    }
+  }
 }
 
 // Things worth a look, worst first. Only facts the report itself shows.
@@ -709,10 +724,18 @@ function findings(d, now = Date.now()) {
 
   const spare = d.licences.filter((l) => !l.free && l.total - l.used > 0);
   if (spare.length) add('info', `Unassigned paid licences: ${spare.map((l) => `${l.total - l.used} × ${l.name}`).join(', ')}.`, 'licences');
-  const over = d.licences.filter((l) => l.used > l.total && l.total > 0);
+  const over = d.licences.filter((l) => l.used > l.total && l.total > 0 && l.subStatus !== 'Replaced');
   if (over.length) add('warn', `More licences assigned than owned: ${over.map((l) => l.name).join(', ')}.`, 'licences');
-  const expiring = d.licences.filter((l) => l.warning > 0 || /warning|suspended/i.test(l.status) || l.subStatus === 'Expired' || l.subStatus === 'Warning');
-  if (expiring.length) add('warn', `Licences expired or about to stop working: ${expiring.map((l) => l.name).join(', ')}.`, 'licences');
+  const expiring = d.licences.filter((l) => l.subStatus !== 'Replaced' && (l.warning > 0 || /warning|suspended/i.test(l.status) || l.subStatus === 'Expired' || l.subStatus === 'Warning'));
+  if (expiring.length) {
+    add(
+      'warn',
+      `Licences expired or about to stop working: ${expiring.map((l) => (l.stranded ? `${l.name} (${l.stranded} user${l.stranded === 1 ? '' : 's'} with no other licence: ${(l.strandedNames || []).join(', ')}${l.stranded > (l.strandedNames || []).length ? '…' : ''})` : l.name)).join(', ')}.`,
+      'licences'
+    );
+  }
+  const replaced = d.licences.filter((l) => l.subStatus === 'Replaced' && l.used > 0);
+  if (replaced.length) add('info', `Ended licences still on users who have another one (Microsoft removes them in time, or remove them yourself): ${replaced.map((l) => `${l.name} (${l.used})`).join(', ')}.`, 'licences');
   const soon = d.licences.filter((l) => !expiring.includes(l) && l.nextDate && l.nextDate - now <= 30 * DAY && l.nextDate >= now - DAY);
   const trials = soon.filter((l) => l.trial);
   if (trials.length) add('warn', `Trial ending within 30 days: ${trials.map((l) => `${l.name} (${new Date(l.nextDate).toISOString().slice(0, 10)})`).join(', ')}.`, 'licences');
@@ -754,4 +777,4 @@ function findings(d, now = Date.now()) {
   return out.sort((a, b) => rank[a.level] - rank[b.level]);
 }
 
-module.exports = { collect, findings, toMs, toBytes, friendlyError, errorKind, plainText };
+module.exports = { collect, findings, markReplaced, toMs, toBytes, friendlyError, errorKind, plainText };

@@ -34,7 +34,7 @@ function clients({ noPremium = false, noIntune = false, noExchange = false, evil
       { skuId: SKU.SPB, skuPartNumber: 'SPB', appliesTo: 'User', capabilityStatus: 'Enabled', consumedUnits: 4, prepaidUnits: { enabled: 5, warning: 0, suspended: 0 } },
       { skuId: SKU.EXO, skuPartNumber: 'EXCHANGESTANDARD', appliesTo: 'User', capabilityStatus: 'Enabled', consumedUnits: 1, prepaidUnits: { enabled: 1, warning: 0, suspended: 0 } },
       { skuId: SKU.FLOW, skuPartNumber: 'FLOW_FREE', appliesTo: 'User', capabilityStatus: 'Enabled', consumedUnits: 2, prepaidUnits: { enabled: 10000, warning: 0, suspended: 0 } },
-      // Renewed, but only the old, ended subscription is listed: Microsoft's seat count says it's in use.
+      // A licence whose subscription ended after the customer moved to another one.
       { skuId: 'bbbbbbbb-0000-0000-0000-000000000009', skuPartNumber: 'O365_BUSINESS_ESSENTIALS', appliesTo: 'User', capabilityStatus: 'Enabled', consumedUnits: 0, prepaidUnits: { enabled: 24, warning: 0, suspended: 0 } },
     ]],
     ['directory/subscriptions', () => [

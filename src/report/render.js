@@ -233,17 +233,17 @@ function notIncluded(d) {
 function licenceTable(list, id, filter = true, now = Date.now()) {
   const hasDates = list.some((l) => l.nextDate !== undefined);
   const status = (l) => {
-    if (l.subStatus === 'Expired') return tag('Expired', 'bad');
+    if (l.subStatus === 'Replaced') return `<span class="mute" title="Its subscription ended, but everyone who has it also has another licence in use (${esc((l.replacedBy || []).join(', '))}). Microsoft deletes it in time; you can also remove it from those users.">Ended, users have another licence</span>`;
+    if (l.subStatus === 'Expired') return tag(l.stranded ? `Expired: ${l.stranded} user${l.stranded === 1 ? '' : 's'} with no other licence` : 'Expired', 'bad');
     if (l.subStatus === 'Warning') return tag('Expired, still working for now', 'warn');
     if (l.warning) return tag(`${l.warning} expiring`, 'warn');
     if (l.suspended) return tag(`${l.suspended} suspended`, 'bad');
     if (l.trial) return tag('Trial');
-    if (l.renewalUnknown) return `<span class="mute" title="Microsoft lists only a subscription that ended for this licence, but counts ${l.total} active seats, so it has been renewed. The new subscription's renewal date isn't available here: see Billing, Your products in the admin centre.">Active (renewal date not listed)</span>`;
     if (l.oldSeats) return `<span class="mute" title="Microsoft keeps a subscription that ended for a while before deleting it. These seats were on it: they aren't the ones in use, and aren't charged.">Active (${l.oldSeats} on an old subscription that ended)</span>`;
     return /Enabled/i.test(l.status) || !l.status ? '' : tag(l.status, 'warn');
   };
   const renews = (l) => {
-    if (!l.nextDate) return cell('', 0);
+    if (!l.nextDate || l.subStatus === 'Replaced') return cell('', 0);
     const soon = l.nextDate - now <= 30 * DAY;
     return cell(`<span class="nw${soon ? ' warn-t' : ''}">${esc(date(l.nextDate))}</span>`, l.nextDate);
   };
@@ -847,10 +847,11 @@ function healthSummary(d) {
   const score = s && s.max > 0 ? { current: Math.round(s.current * 10) / 10, max: s.max, pct: Math.round((s.current / s.max) * 100) } : null;
   const upcoming = (list) =>
     list
-      .filter((l) => l.nextDate && l.nextDate >= now - SUMMARY_DAY)
+      .filter((l) => l.nextDate && l.nextDate >= now - SUMMARY_DAY && l.subStatus !== 'Replaced')
       .sort((a, b) => a.nextDate - b.nextDate)
       .map((l) => ({ at: l.nextDate, name: l.name, trial: !!l.trial }))[0] || null;
-  const paid = (d.licences || []).filter((l) => !l.free || l.trial);
+  // Replaced licences (ended, but everyone has another one) aren't a problem.
+  const paid = (d.licences || []).filter((l) => (!l.free || l.trial) && l.subStatus !== 'Replaced');
   const expired = paid.filter((l) => l.subStatus === 'Expired' || /suspended/i.test(l.status || '')).map((l) => l.name);
   // Not renewed and in Microsoft's grace period: still working, but about to stop.
   const lapsing = paid.filter((l) => !expired.includes(l.name) && (l.subStatus === 'Warning' || /warning/i.test(l.status || ''))).map((l) => l.name);
