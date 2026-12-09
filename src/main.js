@@ -28,6 +28,7 @@ const { Vault, DEFAULT_START_URL } = require('./vault');
 const { Backups } = require('./backups');
 const autofill = require('./autofill');
 const { portalLinks, portalByKey, userPageFor, sharePointAdminUrl } = require('./portals');
+const { PageCache, attach: attachPageCache } = require('./pagecache');
 const { lookupTenant } = require('./lookup');
 const updates = require('./updates');
 const { idleGroupsToClose } = require('./idle');
@@ -285,6 +286,22 @@ function tabInfo(t) {
 // Microsoft's admin centres change their title and address many times a second while loading.
 // Tab updates are sent at most once a frame instead of once per change.
 let pushTimer = null;
+// ---------------------------------------------------------------- shared page files
+
+// One encrypted copy of Microsoft's public page code for every tenant's tabs (see pagecache.js).
+let pageCache = null;
+function sharedPageFilesOn() {
+  return settings.pageCache !== false;
+}
+function useSharedPageFiles(tab) {
+  if (!pageCache || !sharedPageFilesOn() || tab.cacheOff || tab.view.webContents.isDestroyed()) return;
+  tab.cacheOff = attachPageCache(tab.view.webContents.debugger, pageCache);
+}
+function stopSharedPageFiles(tab) {
+  if (tab.cacheOff) tab.cacheOff();
+  tab.cacheOff = null;
+}
+
 function pushTabs() {
   if (pushTimer) return;
   pushTimer = setTimeout(() => {
@@ -410,6 +427,7 @@ function createTabView({ tenantId, name, partition, parentId, url, creds, allowP
     lastUsed: Date.now(),
   };
   tabs.set(tab.id, tab);
+  useSharedPageFiles(tab);
   win.contentView.addChildView(view);
   wireTab(tab);
   setCreds(tab, creds);
@@ -2121,6 +2139,7 @@ function appState() {
     licenceLeaveOut: cleanLeaveOut(settings.licenceLeaveOut),
     licencePeriods: cleanPeriods(settings.licencePeriods),
     notifications: settings.notifications !== false,
+    pageCache: settings.pageCache !== false,
     brand: { name: (settings.brand && settings.brand.name) || '', logo: (settings.brand && settings.brand.logo) || '' },
     passwordDays: PASSWORD_DAYS_CHOICES.includes(Number(settings.passwordDays)) ? Number(settings.passwordDays) : 90,
     update: latestUpdate,
@@ -2303,6 +2322,17 @@ function registerIpc() {
     settings.licenceLeaveOut = m;
     saveSettings();
     return m;
+  });
+  handle('settings:pageCache', (on) => {
+    settings.pageCache = !!on;
+    saveSettings();
+    for (const t of tabs.values()) (settings.pageCache ? useSharedPageFiles : stopSharedPageFiles)(t);
+    return settings.pageCache;
+  });
+  handle('pagecache:stats', () => (pageCache ? pageCache.stats() : { files: 0, bytes: 0, hits: 0, misses: 0 }));
+  handle('pagecache:clear', () => {
+    if (pageCache) pageCache.clear();
+    return true;
   });
   handle('settings:notifications', (on) => {
     settings.notifications = !!on;
@@ -2623,6 +2653,7 @@ app.whenReady().then(() => {
     vault.requireUnlocked();
     return vault.key;
   });
+  pageCache = new PageCache({ dir: path.join(dataDir, 'page-cache'), getKey: () => (vault && vault.isUnlocked ? vault.key : null) });
 
   // Open the vault straight away when it is protected by your OS account.
   if (vault.exists() && !vault.needsPassword()) {

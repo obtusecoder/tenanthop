@@ -4175,6 +4175,8 @@
                 .map((h) => `<option value="${h}" ${Number(a.idleCloseHours) === h ? 'selected' : ''}>${h ? h + (h === 1 ? ' hour' : ' hours') : 'Never close them'}</option>`)
                 .join('')}</select></label></div>
              <p class="hint">Closing a forgotten tab also clears its sign-in. A tenant only closes when none of its tabs has been used for that long.</p>
+             <div class="row"><label class="check flat"><input type="checkbox" data-pagecache ${a.pageCache !== false ? 'checked' : ''} /><span>Share Microsoft's page files between tenants</span></label><button class="btn small" data-pagecache-clear>Clear</button><span class="muted small" data-pagecache-size></span></div>
+             <p class="hint">Microsoft's admin centres download the same page code (scripts, styles, fonts) for every tenant. With this on, one encrypted copy is kept on this computer and every tenant's tab loads from it, so they open faster after the first time. Each tenant still has its own sign-in, and nothing about any tenant is kept. Turn it off if a Microsoft page misbehaves.</p>
              <div class="row"><label class="check flat">Flag saved passwords older than
               <select data-pwdays class="autow">${[0, 30, 60, 90, 180, 365]
                 .map((d) => `<option value="${d}" ${Number(a.passwordDays) === d ? 'selected' : ''}>${d ? d + ' days' : 'Never flag them'}</option>`)
@@ -4380,6 +4382,33 @@
     $('[data-pwdays]', el).onchange = async (e) => {
       try {
         state.app.passwordDays = await call('settings:passwordDays', Number(e.target.value));
+      } catch (ex) {
+        showError(ex);
+      }
+    };
+    const pcSize = async () => {
+      const box = $('[data-pagecache-size]', el);
+      if (!box) return;
+      try {
+        const st = await call('pagecache:stats');
+        box.textContent = st.files ? `${(st.bytes / 1048576).toFixed(st.bytes < 10485760 ? 1 : 0)} MB, ${st.files} files${st.hits ? `, used ${st.hits} times since TenantHop opened` : ''}` : 'Empty';
+      } catch {
+        box.textContent = '';
+      }
+    };
+    pcSize();
+    $('[data-pagecache]', el).onchange = async (e) => {
+      try {
+        state.app.pageCache = await call('settings:pageCache', e.target.checked);
+      } catch (ex) {
+        showError(ex);
+      }
+    };
+    $('[data-pagecache-clear]', el).onclick = async () => {
+      try {
+        await call('pagecache:clear');
+        toast('Shared page files cleared.');
+        pcSize();
       } catch (ex) {
         showError(ex);
       }

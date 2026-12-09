@@ -3,6 +3,7 @@
     "version": "2.3.2",
     "changes": [
       "Overview: the row of tabs no longer shows a scroll bar.",
+      "Admin centres open faster: Microsoft's page code (scripts, styles, fonts) is kept once, encrypted, and every tenant's tab loads it from there. Each tenant still signs in separately, and nothing about any tenant is kept. On by default; turn it off or clear it in Settings, Security.",
       "Mail check: each DNS record to add shows its type, name and value, with a Copy button for the name and for the value. The short name is shown first, as most DNS hosts add the domain themselves.",
       "Mail check: setting up and turning on DKIM come with click-by-click steps, and a button that opens the DKIM settings in the right tenant.",
       "Opening a tenant starts connecting to Microsoft's sign-in straight away, so the sign-in page shows sooner.",
