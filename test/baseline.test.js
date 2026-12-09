@@ -300,3 +300,24 @@ test('licences: an ended licence is "Replaced" when its users have another one, 
   assert.equal(left.licences[0].subStatus, 'Expired');
   assert.equal(left.licences[0].stranded, 1);
 });
+
+test('licences: several subscriptions for one licence, one of them ended, is active with the soonest renewal', async () => {
+  const fx = require('./report-fixture');
+  const subs = [
+    ...[1, 3, 12, 1, 1, 1, 1].map((n) => ({ skuPartNumber: 'SPB', status: 'Enabled', totalLicenses: n, nextLifecycleDateTime: new Date(fx.NOW + 140 * 864e5).toISOString() })),
+    { skuPartNumber: 'SPB', status: 'Suspended', totalLicenses: 1, nextLifecycleDateTime: new Date(fx.NOW - 25 * 864e5).toISOString() },
+    { skuPartNumber: 'SPB', status: 'Enabled', totalLicenses: 2, nextLifecycleDateTime: new Date(fx.NOW + 19 * 864e5).toISOString() },
+  ];
+  const c = fx.clients();
+  const get = c.graph.all.bind(c.graph);
+  c.graph.all = (p) => (p === 'directory/subscriptions' ? Promise.resolve(subs) : get(p));
+  const d = await collect(c, { now: fx.NOW });
+  const spb = d.licences.find((l) => l.code === 'SPB');
+  assert.equal(spb.subStatus, 'Enabled');
+  assert.equal(spb.nextDate, fx.NOW + 19 * 864e5);
+  assert.equal(spb.suspended, 0);
+  // And when Microsoft uses a word we don't know for the active ones, they still count.
+  subs.forEach((x) => x.status === 'Enabled' && (x.status = 'Active'));
+  const d2 = await collect(c, { now: fx.NOW });
+  assert.equal(d2.licences.find((l) => l.code === 'SPB').subStatus, 'Enabled');
+});

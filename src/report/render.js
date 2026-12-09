@@ -829,7 +829,7 @@ function render(d, meta) {
 <meta name="generator" content="TenantHop ${esc(meta.appVersion || '')}">
 <title>${esc(title)}</title><style>${CSS}</style></head>
 <body>
-<header><h1>${esc(meta.tenantName)}</h1><div class="meta">Microsoft 365 report, ${esc(dateTime(now))}${meta.adminUpn ? `<br>Signed in as ${esc(meta.adminUpn)}` : ''}</div></header>
+<header><h1>${esc(meta.tenantName)}</h1><div class="meta">Microsoft 365 report, ${esc(dateTime(now))}${meta.adminUpn ? `<br>Signed in as ${esc(meta.adminUpn)}` : ''}${meta.appVersion ? `<br>TenantHop ${esc(meta.appVersion)}` : ''}</div></header>
 <nav>${tabs.map(([k, label]) => `<a href="#${k}">${esc(label)}</a>`).join('')}</nav>
 <main>${tabs.map(([k, label, html]) => `<div class="tab" id="t-${k}" aria-label="${esc(label)}">${html}</div>`).join('')}</main>
 <script>${SCRIPT}</script>

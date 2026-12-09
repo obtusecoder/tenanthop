@@ -35,7 +35,7 @@ function clients({ noPremium = false, noIntune = false, noExchange = false, evil
       { skuId: SKU.EXO, skuPartNumber: 'EXCHANGESTANDARD', appliesTo: 'User', capabilityStatus: 'Enabled', consumedUnits: 1, prepaidUnits: { enabled: 1, warning: 0, suspended: 0 } },
       { skuId: SKU.FLOW, skuPartNumber: 'FLOW_FREE', appliesTo: 'User', capabilityStatus: 'Enabled', consumedUnits: 2, prepaidUnits: { enabled: 10000, warning: 0, suspended: 0 } },
       // A licence whose subscription ended after the customer moved to another one.
-      { skuId: 'bbbbbbbb-0000-0000-0000-000000000009', skuPartNumber: 'O365_BUSINESS_ESSENTIALS', appliesTo: 'User', capabilityStatus: 'Enabled', consumedUnits: 0, prepaidUnits: { enabled: 24, warning: 0, suspended: 0 } },
+      { skuId: 'bbbbbbbb-0000-0000-0000-000000000009', skuPartNumber: 'O365_BUSINESS_ESSENTIALS', appliesTo: 'User', capabilityStatus: 'Suspended', consumedUnits: 0, prepaidUnits: { enabled: 0, warning: 0, suspended: 24 } },
     ]],
     ['directory/subscriptions', () => [
       { skuId: SKU.SPB, skuPartNumber: 'SPB', status: 'Enabled', totalLicenses: 5, isTrial: false, nextLifecycleDateTime: iso(NOW + 200 * DAY) },

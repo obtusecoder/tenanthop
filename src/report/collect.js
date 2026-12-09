@@ -228,7 +228,20 @@ async function collect({ graph, exchange, dns = null }, { onProgress = () => {},
       // A licence often has old subscriptions that ended (a previous term, a trial, one moved
       // from another supplier) next to the one in use. Microsoft keeps them, with the date they
       // will be deleted. Only those in use count; the old ones only when nothing else is left.
-      const live = list.filter((x) => x.status === 'Enabled' || x.status === 'Warning');
+      // In use: anything not ended (Microsoft says Enabled or Warning; any other word it may
+      // use for an active one counts too).
+      const ENDED = /^(Suspended|Deleted|LockedOut|Disabled|Expired)$/i;
+      let live = list.filter((x) => !ENDED.test(x.status));
+      // Microsoft's own count of active seats is the final word: if it has some but every
+      // subscription listed looks ended, take the ones not yet past their date as in use.
+      if (!live.length && l.total > 0) live = list.filter((x) => x.next && x.next > now);
+      if (!live.length && l.total > 0) {
+        l.subStatus = 'Enabled';
+        l.nextDate = null;
+        l.oldSubs = list.length;
+        l.suspended = 0;
+        continue;
+      }
       const use = live.length ? live : list;
       const dated = use.filter((x) => x.next).sort((a, b) => a.next - b.next);
       l.nextDate = dated.length ? dated[0].next : null; // the soonest one
