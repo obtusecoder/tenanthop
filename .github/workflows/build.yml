@@ -59,6 +59,14 @@ jobs:
         with:
           node-version: 22
       - run: npm test
+      # Screen checks: every page drawn with sample data in light and dark; any error fails
+      # the build, so a broken page can't be released. Playwright is installed on its own
+      # (not into the app), only for this check.
+      - name: Screen checks
+        run: |
+          npm install --prefix "$RUNNER_TEMP/pw" --no-save --no-audit --no-fund playwright@1.49.1
+          "$RUNNER_TEMP/pw/node_modules/.bin/playwright" install --with-deps chromium
+          NODE_PATH="$RUNNER_TEMP/pw/node_modules" node test/ui/smoke.js
 
   build:
     needs: test

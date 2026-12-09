@@ -39,6 +39,7 @@ const { authority: reportAuthority } = require('./report/oauth');
 const { checkTenant, cannotIdentify } = require('./report/tenantcheck');
 const powershell = require('./powershell');
 const { snapshotOf, diff: reportDiff } = require('./report/changes');
+const { recorder, replay } = require('./report/replay');
 const { renderClient, WHY } = require('./report/client');
 const { renderOverviewReport } = require('./report/overview');
 const mailcheck = require('./mailcheck');
@@ -697,8 +698,8 @@ function psConnection(tenant, account, partner) {
   };
 }
 
-function psScript({ tenantId, accountId, taskId, values, services, graphScopes, partner, others }) {
-  if (Array.isArray(others) && others.length) return psBulkScript([{ tenantId, accountId, partner }, ...others], taskId, values);
+function psScript({ tenantId, accountId, taskId, values, services, graphScopes, partner, others, logFile = '' }) {
+  if (Array.isArray(others) && others.length) return psBulkScript([{ tenantId, accountId, partner }, ...others], taskId, values, logFile);
   const tenant = vault.get(tenantId);
   const unclear = cannotIdentify(tenant, vault.list());
   if (unclear) throw Object.assign(new Error('PS_UNCLEAR'), { detail: unclear.replace('run the report again', 'try again') });
@@ -711,12 +712,13 @@ function psScript({ tenantId, accountId, taskId, values, services, graphScopes, 
     values,
     services,
     graphScopes: Array.isArray(graphScopes) ? graphScopes : String(graphScopes || '').split(/[\s,;]+/).filter(Boolean),
+    logFile,
   });
   return { script, tenant, account };
 }
 
 // One window running a job for several tenants in turn (each with its own sign-in).
-function psBulkScript(list, taskId, values) {
+function psBulkScript(list, taskId, values, logFile = '') {
   const seen = new Set();
   const targets = [];
   for (const x of list.slice(0, 50)) {
@@ -729,13 +731,37 @@ function psBulkScript(list, taskId, values) {
     if (!account || !account.email) throw Object.assign(new Error('PS_BAD_INPUT'), { detail: `${tenant.name} has no admin account saved. Add one with Edit.` });
     targets.push({ tenant, tenantName: tenant.name, conn: psConnection(tenant, account, x.partner) });
   }
-  const script = powershell.buildBulkScript({ targets, taskId, values });
+  const script = powershell.buildBulkScript({ targets, taskId, values, logFile });
   return { script, tenant: targets[0].tenant, account: {}, many: targets.map((t) => t.tenant) };
 }
 
 // Opens a PowerShell window running the script. It stays open for more commands.
+// PowerShell job logs: each window writes what it did to a file here, which TenantHop reads
+// into Activity (the window can't talk to TenantHop directly).
+const psLogDir = () => path.join(app.getPath('userData'), 'ps-log');
+
 function openPowerShell(opts) {
-  const { script, tenant, account, many } = psScript(opts);
+  // Activity entries first, so the window's log can be filed under them.
+  const pre = psScript({ ...opts, logFile: '' });
+  const task = opts.taskId ? powershell.taskById(opts.taskId) : null;
+  let ids = [];
+  try {
+    ids = (pre.many || [pre.tenant]).map((t) => vault.activityStart(t.id, `${t.name} (PowerShell${task ? `: ${task.title}` : ''})`));
+  } catch {
+    /* best-effort */
+  }
+  let logFile = '';
+  if (ids.length) {
+    try {
+      fs.mkdirSync(psLogDir(), { recursive: true, mode: 0o700 });
+      const name = crypto.randomBytes(8).toString('hex');
+      fs.writeFileSync(path.join(psLogDir(), `${name}.ids`), JSON.stringify(ids), { mode: 0o600 });
+      logFile = path.join(psLogDir(), `${name}.jsonl`);
+    } catch {
+      logFile = '';
+    }
+  }
+  const { script, tenant, account, many } = logFile ? psScript({ ...opts, logFile }) : pre;
   const exe = findPowerShell();
   if (!exe) throw new Error('PS_NOT_FOUND');
   const args = ['-NoExit', '-NoLogo', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', powershell.encode(script)];
@@ -767,15 +793,82 @@ function openPowerShell(opts) {
   child.on('error', () => send('ui:toast', { kind: 'error', text: "PowerShell didn't start." }));
   child.unref();
   if (opts.copyPassword && account.password && account.method !== 'passkey') copyTemporarily(account.password);
-  // In the activity log, as a moment rather than a session (TenantHop can't see when the window closes).
+  // In the activity log: a moment until the window's log says more (read in by importPsLogs).
   try {
-    const task = opts.taskId ? powershell.taskById(opts.taskId) : null;
-    for (const t of many || [tenant]) vault.activityEnd(vault.activityStart(t.id, `${t.name} (PowerShell${task ? `: ${task.title}` : ''})`));
+    for (const id of ids) vault.activityEnd(id);
   } catch {
     /* best-effort */
   }
+  void tenant;
+  void many;
   return { exe: path.basename(exe), copied: !!(opts.copyPassword && account.password && account.method !== 'passkey') };
 }
+
+// Reads PowerShell job logs into Activity. A window may still be running, so a log is read
+// again each time until it's a day old, then removed.
+function importPsLogs() {
+  if (!vault.isUnlocked) return 0;
+  let names = [];
+  try {
+    names = fs.readdirSync(psLogDir());
+  } catch {
+    return 0;
+  }
+  let changed = 0;
+  for (const n of names) {
+    const m = /^([0-9a-f]{16})\.ids$/.exec(n);
+    if (!m) continue;
+    const idsFile = path.join(psLogDir(), n);
+    const logFile = path.join(psLogDir(), `${m[1]}.jsonl`);
+    try {
+      const ids = JSON.parse(fs.readFileSync(idsFile, 'utf8'));
+      const age = Date.now() - fs.statSync(idsFile).mtimeMs;
+      let text = '';
+      try {
+        text = fs.readFileSync(logFile, 'utf8');
+      } catch {
+        /* nothing written yet */
+      }
+      const st = (() => {
+        try {
+          return fs.statSync(logFile).mtimeMs;
+        } catch {
+          return 0;
+        }
+      })();
+      if (text && st !== psLogSeen.get(n)) {
+        psLogSeen.set(n, st);
+        const lines = text
+          .split(/\r?\n/)
+          .filter(Boolean)
+          .map((l) => {
+            try {
+              const o = JSON.parse(l.replace(/^\uFEFF/, ''));
+              return { at: Date.parse(o.at), t: Number(o.t) || 0, kind: String(o.kind || ''), text: String(o.text || '') };
+            } catch {
+              return null;
+            }
+          })
+          .filter(Boolean);
+        ids.forEach((id, i) => {
+          const mine = lines.filter((l) => l.t === i);
+          if (mine.length && vault.activitySetLog(id, mine)) changed++;
+        });
+      }
+      if (age > 24 * 60 * 60 * 1000) {
+        fs.rmSync(idsFile, { force: true });
+        fs.rmSync(logFile, { force: true });
+        psLogSeen.delete(n);
+      }
+    } catch {
+      /* try again next time */
+    }
+  }
+  if (changed) send('ps:result', {});
+  return changed;
+}
+const psLogSeen = new Map();
+setInterval(() => importPsLogs(), 20 * 1000).unref();
 
 // Scripts PowerShell never got to (TenantHop closed within the two minutes, say).
 function removeOldPsScripts() {
@@ -1489,7 +1582,12 @@ async function collectReport(job, tenant, { graphToken, exoToken, exchangeError,
   const early = checkTenant({ savedTenantId: tenant.tenantId, tokenTid: tid });
   if (!early.ok) throw Object.assign(new Error('REPORT_WRONG_TENANT'), { detail: early.why });
   reportProgress(job, { state: 'running' });
-  const data = await collect({ graph, exchange, dns: makeDns() }, { exchangeError, tenantId: tid, onProgress: (p) => reportProgress(job, p) });
+  // Microsoft's answers are kept with the report, so it can be built again with newer logic.
+  const rec = recorder({ graph, exchange, dns: makeDns() });
+  const data = await collect(rec.clients, { exchangeError, tenantId: tid, onProgress: (p) => reportProgress(job, p) });
+  rec.tape.exchange = !!exchange;
+  rec.tape.exchangeError = exchangeError || null;
+  rec.tape.tenantId = tid || '';
   if (job.cancelled) throw new Error('REPORT_CANCELLED');
   // Without a saved tenant ID, its domains must match. Then the tenant ID is saved, so next
   // time it's checked (and signed in to) directly.
@@ -1529,9 +1627,88 @@ async function collectReport(job, tenant, { graphToken, exoToken, exchangeError,
     createdAt: data.generatedAt,
     adminUpn,
     snapshot,
+    data: rec.tape,
+    builtWith: app.getVersion(),
   });
   if (settings.reportKeep) reports.prune(settings.reportKeep, tenant.id);
   return meta;
+}
+
+// ---- building saved reports again with this version's logic, from what Microsoft answered then
+
+// Builds one saved report again. Returns the new details, or null when it has no saved answers.
+async function rebuildReport(meta) {
+  const tape = reports.data(meta.id);
+  if (!tape) return null;
+  const data = await collect(replay(tape), { exchangeError: tape.exchangeError || null, tenantId: tape.tenantId || '', now: meta.createdAt });
+  const snapshot = snapshotOf(data);
+  let changes = null;
+  try {
+    const prev = reports.snapshotBefore(meta.tenantId, meta.createdAt);
+    const ps = (prev && prev.meta && prev.meta.summary) || {};
+    changes = prev ? reportDiff(prev.snap, snapshot, { checks: ps.baseline, score: ps.score ? ps.score.pct : null }) : null;
+  } catch {
+    /* no comparison this time */
+  }
+  const tenantName = (vault.list().find((t) => t.id === meta.tenantId) || {}).name || meta.tenantName;
+  const html = reportPage.render(data, { tenantName, adminUpn: meta.adminUpn, appVersion: `${app.getVersion()} (rebuilt from the report of ${new Date(meta.createdAt).toLocaleDateString('en-GB')})`, changes });
+  return reports.save({
+    id: meta.id,
+    tenantId: meta.tenantId,
+    tenantName,
+    html,
+    summary: reportPage.withChanges(reportPage.summary(data), changes),
+    createdAt: meta.createdAt,
+    adminUpn: meta.adminUpn,
+    snapshot,
+    builtWith: app.getVersion(),
+    rebuilt: Date.now(),
+  });
+}
+
+// After an update, saved reports made by an older version are built again in the background,
+// oldest first (so each compares with an already-rebuilt one before it). Once per version.
+let rebuilding = false;
+async function rebuildOldReports() {
+  if (rebuilding || !vault.isUnlocked) return;
+  rebuilding = true;
+  let done = 0;
+  try {
+    const old = reports
+      .list()
+      .filter((m) => !m.unreadable && m.hasData && m.builtWith !== app.getVersion())
+      .sort((a, b) => a.createdAt - b.createdAt);
+    for (const m of old) {
+      if (!vault.isUnlocked) break;
+      try {
+        if (await rebuildReport(m)) done++;
+      } catch {
+        /* left as it was */
+      }
+      await new Promise((r) => setTimeout(r, 50)); // keep the app responsive
+    }
+  } finally {
+    rebuilding = false;
+  }
+  if (done) {
+    send('reports:changed', {});
+    send('ui:toast', { kind: 'info', text: `${done} saved report${done === 1 ? ' was' : 's were'} brought up to date with this version.` });
+  }
+}
+
+// What changed between any two saved reports of the same tenant (older first).
+function compareReports(olderId, newerId) {
+  const list = reports.list();
+  const a = list.find((m) => m.id === olderId);
+  const b = list.find((m) => m.id === newerId);
+  if (!a || !b || a.tenantId !== b.tenantId) throw new Error('BAD_INPUT');
+  const [older, newer] = a.createdAt <= b.createdAt ? [a, b] : [b, a];
+  const sa = reports.snapshot(older.id);
+  const sb = reports.snapshot(newer.id);
+  if (!sa || !sb) throw Object.assign(new Error('REPORT_TOO_OLD'), { detail: 'One of these reports was made before TenantHop kept what it needs to compare.' });
+  const ps = older.summary || {};
+  const r = reportDiff(sa, sb, { checks: ps.baseline, score: ps.score ? ps.score.pct : null });
+  return { since: older.createdAt, until: newer.createdAt, groups: (r && r.groups) || [], count: (r && r.count) || 0 };
 }
 
 function cancelReports(tenantId) {
@@ -1997,6 +2174,7 @@ function registerIpc() {
   handle('tabs:openUser', (arg) => openUser(arg || {}));
   handle('ps:menu', () => ({ ...powershell.menu(), available: !!findPowerShell(), platform: process.platform }));
   handle('ps:open', (arg) => openPowerShell(arg || {}));
+  handle('ps:results', () => importPsLogs());
   handle('ps:copyScript', (arg) => {
     clipboard.writeText(psScript(arg || {}).script);
     return true;
@@ -2096,6 +2274,11 @@ function registerIpc() {
   handle('reports:runMany', (arg) => (Array.isArray(arg) ? startReports(arg) : startReports(arg && arg.ids, { weekly: !!(arg && arg.weekly) })));
   handle('reports:pdf', (id) => saveReportPdf(id));
   handle('reports:clientPdf', (id) => saveClientPdf(id));
+  handle('reports:compare', ({ older, newer } = {}) => compareReports(older, newer));
+  handle('reports:rebuildOld', () => {
+    rebuildOldReports();
+    return true;
+  });
   handle('reports:overviewPdf', () => saveOverviewPdf());
   handle('reports:search', (q) => reports.search(String(q || '').slice(0, 100)));
   handle('settings:reportKeep', (n) => {

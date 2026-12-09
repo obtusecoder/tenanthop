@@ -90,9 +90,12 @@ const channels = [
   'ps:menu',
   'ps:open',
   'ps:copyScript',
+  'reports:compare',
+  'reports:rebuildOld',
+  'ps:results',
 ];
 
-const events = ['tabs:changed', 'app:locked', 'ui:toast', 'ui:palette', 'ui:tenant-action', 'ui:find', 'tabs:found', 'app:update', 'app:update-progress', 'app:update-check', 'backups:changed', 'report:progress', 'tabs:password-rejected'];
+const events = ['tabs:changed', 'app:locked', 'ui:toast', 'ui:palette', 'ui:tenant-action', 'ui:find', 'tabs:found', 'app:update', 'app:update-progress', 'app:update-check', 'backups:changed', 'report:progress', 'tabs:password-rejected', 'reports:changed', 'ps:result'];
 
 const api = {};
 for (const ch of channels) api[ch] = call(ch);

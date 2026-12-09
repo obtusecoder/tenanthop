@@ -70,6 +70,16 @@ function graphClient(token, fetchFn, opts = {}) {
       }
       return out;
     },
+    // Up to 20 GETs in one request (Graph's JSON batching). Returns [{ status, body }] in order.
+    async batch(paths) {
+      const requests = paths.map((p, i) => ({ id: String(i + 1), method: 'GET', url: `/${p.replace(/^\//, '')}`, headers: { ConsistencyLevel: 'eventual' } }));
+      const body = await send(fetchFn, `${GRAPH}/v1.0/$batch`, { method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify({ requests }) }, opts);
+      const by = new Map((body.responses || []).map((r) => [r.id, r]));
+      return requests.map((r) => {
+        const x = by.get(r.id) || {};
+        return { status: Number(x.status) || 0, body: x.body };
+      });
+    },
   };
 }
 

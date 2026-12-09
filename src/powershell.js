@@ -836,21 +836,38 @@ const MODULE_HELPER = `function Use-THModule([string]$Name, [string]$Install) {
 
 // For jobs made of several steps: each change is shown and asked about on its own, and
 // what happened is collected for a summary at the end.
+// What happened, written as the job runs, so TenantHop can show it in Activity afterwards
+// (which changes you said yes to, what worked and what didn't). One JSON object per line.
+const LOG_HELPER = `function Write-THLog([string]$Kind, [string]$Text) {
+  if (-not $global:THLogFile) { return }
+  try {
+    $line = [ordered]@{ at = (Get-Date).ToUniversalTime().ToString('o'); t = [int]$global:THLogT; kind = $Kind; text = $Text } | ConvertTo-Json -Compress
+    [System.IO.File]::AppendAllText($global:THLogFile, $line + [Environment]::NewLine, [System.Text.UTF8Encoding]::new($false))
+  } catch { }
+}`;
+
+function logStart(logFile) {
+  return `$global:THLogFile = ${q(logFile || '')}
+$global:THLogT = 0
+${LOG_HELPER}`;
+}
+
 const STEP_HELPER = `$global:THSummary = @()
 function Invoke-THStep([string]$Title, [scriptblock]$Do, [switch]$Change) {
   Write-Host ''
   Write-Host $Title -ForegroundColor Cyan
   if ($Change) {
     Write-Host ('  ' + ($Do.ToString().Trim() -replace "\`r?\`n", "\`n  ")) -ForegroundColor DarkGray
-    if ((Read-Host '  Do this? (Y/N)') -notmatch '^[Yy]') { Write-Host '  Skipped.' -ForegroundColor Yellow; $global:THSummary += "Skipped: $Title"; return }
+    if ((Read-Host '  Do this? (Y/N)') -notmatch '^[Yy]') { Write-Host '  Skipped.' -ForegroundColor Yellow; $global:THSummary += "Skipped: $Title"; Write-THLog 'skipped' $Title; return }
   }
   try {
     $ErrorActionPreference = 'Stop'
     & $Do
-    if ($Change) { Write-Host '  Done.' -ForegroundColor Green; $global:THSummary += "Done: $Title" }
+    if ($Change) { Write-Host '  Done.' -ForegroundColor Green; $global:THSummary += "Done: $Title"; Write-THLog 'done' $Title }
   } catch {
     Write-Host "  It didn't work: $($_.Exception.Message)" -ForegroundColor Red
     $global:THSummary += "Didn't work: $Title ($($_.Exception.Message))"
+    Write-THLog 'failed' "$Title ($($_.Exception.Message))"
   }
 }
 function New-THPassword {
@@ -880,7 +897,7 @@ function Show-THSummary([string]$Heading) {
  * @param {object} o
  *   tenantName, conn (see connectLines), task (id) and values, or services (manual window)
  */
-function buildScript({ tenantName, conn, taskId = '', values = {}, services = [], graphScopes = [] }) {
+function buildScript({ tenantName, conn, taskId = '', values = {}, services = [], graphScopes = [], logFile = '' }) {
   const task = taskId ? taskById(taskId) : null;
   if (taskId && !task) throw new Error('PS_BAD_INPUT');
   const v = task ? cleanValues(task, values) : {};
@@ -894,6 +911,8 @@ function buildScript({ tenantName, conn, taskId = '', values = {}, services = []
   L.push(`Write-Host ${q(`${tenantName}${c2(conn)}`)} -ForegroundColor Cyan`);
   L.push(`Write-Host 'Sign in with ${q(conn.upn).slice(1, -1)} when Microsoft asks. TenantHop never gives PowerShell the password.' -ForegroundColor DarkGray`);
   L.push(MODULE_HELPER);
+  L.push(logStart(logFile));
+  L.push(`Write-THLog 'start' ${q(task ? task.title : 'Typed commands')}`);
   L.push('$THConnected = @{}');
   for (const s of list) {
     const svc = SERVICES[s];
@@ -903,7 +922,7 @@ function buildScript({ tenantName, conn, taskId = '', values = {}, services = []
 ${indent(connectLines(s, conn, scopes), 4)}
     $THConnected[${q(s)}] = $true
     Write-Host ${q(`Connected to ${svc.name}.`)} -ForegroundColor Green
-  } catch { Write-Host "${svc.name}: $($_.Exception.Message)" -ForegroundColor Red }
+  } catch { Write-Host "${svc.name}: $($_.Exception.Message)" -ForegroundColor Red; Write-THLog 'failed' ("Couldn't connect to ${svc.name}: " + $_.Exception.Message) }
 }`);
   }
   L.push(...customiseLines(task, list));
@@ -929,6 +948,7 @@ const CUSTOMISE_HELPER = `function Confirm-THCustomization([bool]$Changes) {
   if ((Read-Host 'Turn it on now? It is a one-off for the tenant and cannot be undone. (Y/N)') -notmatch '^[Yy]') { Write-Host 'Left off. Changes that need it will fail.' -ForegroundColor DarkGray; return }
   try {
     Enable-OrganizationCustomization -ErrorAction Stop
+    Write-THLog 'done' 'Turned on organisation customisation'
     Write-Host 'Turned on. Microsoft can take a few minutes to apply it: if a change below still fails, wait and run it again.' -ForegroundColor Green
   } catch {
     if ($_.Exception.Message -match 'already') { Write-Host 'It is already on (Microsoft is still applying it). If a change fails, wait a few minutes and run it again.' -ForegroundColor Green }
@@ -960,7 +980,7 @@ const DISCONNECT = {
  * run it (asking before changes, as always), sign out, then the next. You can skip a tenant.
  * @param {{targets: {tenantName, conn}[], taskId, values}} o
  */
-function buildBulkScript({ targets, taskId, values = {} }) {
+function buildBulkScript({ targets, taskId, values = {}, logFile = '' }) {
   const task = taskById(taskId);
   if (!canRunForMany(task) || !Array.isArray(targets) || targets.length < 1 || targets.length > 50) throw new Error('PS_BAD_INPUT');
   const v = cleanValues(task, values);
@@ -971,19 +991,22 @@ function buildBulkScript({ targets, taskId, values = {} }) {
   L.push(`Write-Host ${q(`${task.title}, for ${targets.length} tenants: ${targets.map((t) => t.tenantName).join(', ')}`)} -ForegroundColor Cyan`);
   L.push(`Write-Host 'Each tenant is signed in to, done and signed out of in turn. Sign in with the account shown for each. TenantHop never gives PowerShell the password.' -ForegroundColor DarkGray`);
   L.push(MODULE_HELPER);
+  L.push(logStart(logFile));
   L.push(`$THReady = $true\n${list.map((x) => `if (-not (Use-THModule ${q(SERVICES[x].module)} ${q(SERVICES[x].install || SERVICES[x].module)})) { $THReady = $false }`).join('\n')}`);
   L.push('$THDone = @()');
   L.push('if ($THReady) {');
   targets.forEach((t, n) => {
     L.push(`Write-Host ''
 Write-Host ${q(`==== ${n + 1} of ${targets.length}: ${t.tenantName} (sign in as ${t.conn.upn})`)} -ForegroundColor Cyan
-if ((Read-Host 'Go ahead with this tenant? (Y = yes, N = skip it)') -notmatch '^[Yy]') { $THDone += ${q(`Skipped: ${t.tenantName}`)} } else {
+$global:THLogT = ${n}
+if ((Read-Host 'Go ahead with this tenant? (Y = yes, N = skip it)') -notmatch '^[Yy]') { $THDone += ${q(`Skipped: ${t.tenantName}`)}; Write-THLog 'skipped' 'This tenant' } else {
+Write-THLog 'start' ${q(task.title)}
 $THConnected = @{}`);
     for (const x of list) {
       L.push(`try {
 ${indent(connectLines(x, t.conn, scopes), 2)}
   $THConnected[${q(x)}] = $true
-} catch { Write-Host "${SERVICES[x].name}: $($_.Exception.Message)" -ForegroundColor Red }`);
+} catch { Write-Host "${SERVICES[x].name}: $($_.Exception.Message)" -ForegroundColor Red; Write-THLog 'failed' ("Couldn't connect to ${SERVICES[x].name}: " + $_.Exception.Message) }`);
     }
     L.push(...customiseLines(task, list));
     L.push(...taskLines(task, v, list, t.tenantName, true));
@@ -1020,7 +1043,7 @@ ${body}
   const needs = task.needs || list;
   const missing = needs.map((x) => `-not $THConnected[${q(x)}]`).join(' -or ');
   L.push(`Write-Host ''
-if (${missing}) { Write-Host ${q(`Not connected to ${needs.map((x) => SERVICES[x].name).join(' and ')}, so "${task.title}" didn't run.${many ? '' : ' Close this window and try again.'}`)} -ForegroundColor Red }
+if (${missing}) { Write-Host ${q(`Not connected to ${needs.map((x) => SERVICES[x].name).join(' and ')}, so "${task.title}" didn't run.${many ? '' : ' Close this window and try again.'}`)} -ForegroundColor Red; Write-THLog 'failed' ${q(`Not connected, so "${task.title}" didn't run`)} }
 else {
 Write-Host ${q(task.title)} -ForegroundColor Cyan
 ${task.inputs
@@ -1029,14 +1052,14 @@ ${task.inputs
 .join('\n')}
 ${
 task.steps
-  ? `  try { & $THTask } catch { Write-Host "It stopped: $($_.Exception.Message)" -ForegroundColor Red }`
+  ? `  try { & $THTask; Write-THLog 'finished' ${q(task.title)} } catch { Write-Host "It stopped: $($_.Exception.Message)" -ForegroundColor Red; Write-THLog 'failed' ("Stopped: " + $_.Exception.Message) }`
   : task.change
   ? `  Write-Host 'It will run:' -ForegroundColor DarkGray
 Write-Host $THTask.ToString().Trim() -ForegroundColor DarkGray
 if ((Read-Host 'Make this change? (Y/N)') -match '^[Yy]') {
-  try { & $THTask; Write-Host 'Done.' -ForegroundColor Green } catch { Write-Host "It didn't work: $($_.Exception.Message)" -ForegroundColor Red }
-} else { Write-Host 'Nothing was changed.' -ForegroundColor Yellow }`
-  : `  try { & $THTask } catch { Write-Host "It didn't work: $($_.Exception.Message)" -ForegroundColor Red }`
+  try { & $THTask; Write-Host 'Done.' -ForegroundColor Green; Write-THLog 'done' ${q(task.title)} } catch { Write-Host "It didn't work: $($_.Exception.Message)" -ForegroundColor Red; Write-THLog 'failed' (${q(`${task.title}: `)} + $_.Exception.Message) }
+} else { Write-Host 'Nothing was changed.' -ForegroundColor Yellow; Write-THLog 'skipped' ${q(task.title)} }`
+  : `  try { & $THTask; Write-THLog 'looked' ${q(task.title)} } catch { Write-Host "It didn't work: $($_.Exception.Message)" -ForegroundColor Red; Write-THLog 'failed' (${q(`${task.title}: `)} + $_.Exception.Message) }`
 }
 }`);
   return L;

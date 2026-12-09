@@ -507,6 +507,7 @@
         renderAll();
         sendBounds();
         weeklyAuto();
+        call('reports:rebuildOld').catch(() => {});
       })
       .catch(showError);
   }
@@ -2266,6 +2267,7 @@
   async function renderActivity(el) {
     let list = [];
     try {
+      await call('ps:results').catch(() => 0);
       list = await call('activity:list', { days: state.activityDays });
     } catch (ex) {
       showError(ex);
@@ -2304,7 +2306,7 @@
                <table class="list"><colgroup><col class="c-name" /><col class="c-date" /><col class="c-date" /><col /></colgroup>
                <thead><tr><th>Tenant</th><th>Opened</th><th>Closed</th><th>Time</th></tr></thead><tbody>${list
                  .map(
-                   (e) => `<tr><td><span class="nm">${markEl(e.name)}${esc(e.name)}</span></td><td>${esc(fmtDate(e.start))}</td>
+                   (e) => `<tr><td><span class="nm">${markEl(e.name)}${esc(e.name)}</span>${psLogHtml(e)}</td><td>${esc(fmtDate(e.start))}</td>
                    <td class="muted">${e.end ? esc(fmtTime(e.end)) : e.unknownEnd ? 'Unknown' : 'Still open'}</td>
                    <td>${e.end ? esc(fmtDuration(e.durationMs)) : '<span class="muted">—</span>'}</td></tr>`
                  )
@@ -2336,6 +2338,17 @@
         showError(ex);
       }
     };
+  }
+
+  // What a PowerShell job did (from its window's log), folded under its Activity row.
+  function psLogHtml(e) {
+    if (!Array.isArray(e.log) || !e.log.length) return /\(PowerShell/.test(e.name) ? '<div class="muted small">No record from the window (made before 2.2.0, or it closed straight away).</div>' : '';
+    const n = (k) => e.log.filter((l) => l.kind === k).length;
+    const parts = [n('done') && `${n('done')} done`, n('skipped') && `${n('skipped')} skipped`, n('failed') && `${n('failed')} didn't work`, n('looked') && 'looked'].filter(Boolean);
+    const WORD = { start: 'Started', done: 'Done', skipped: 'Skipped', failed: "Didn't work", looked: 'Looked', finished: 'Finished' };
+    return `<details class="pslog"><summary class="${n('failed') ? 'bad-t' : ''}">${esc(parts.join(', ') || 'Started')}</summary><ul>${e.log
+      .map((l) => `<li class="k-${esc(l.kind)}"><span class="muted small">${esc(fmtTime(l.at))}</span> <b>${esc(WORD[l.kind] || l.kind)}</b> ${esc(l.text)}</li>`)
+      .join('')}</ul></details>`;
   }
 
   // ---- recycle bin
@@ -2536,6 +2549,17 @@
     return PAGE_TITLES[state.page] || '';
   }
 
+  // Change groups as folded lists. short: the summary keeps only the first few of each group.
+  function changeGroupsHtml(groups, short = false) {
+    if (!groups.length) return '<p class="muted">Nothing changed.</p>';
+    return groups
+      .map((g) => {
+        const n = g.n != null ? g.n : g.items.length;
+        return `<details><summary><b>${esc(g.title)}</b> <span class="muted">${n}</span></summary><ul>${g.items.map((i) => `<li>${esc(i)}</li>`).join('')}${short && n > g.items.length ? `<li class="muted">and ${n - g.items.length} more in the report</li>` : ''}</ul></details>`;
+      })
+      .join('');
+  }
+
   function renderTenantPage(el) {
     const t = tenantById(state.tenantPageId);
     if (!t) {
@@ -2622,12 +2646,15 @@
               }
             </section>
             ${
-              Array.isArray(s.changeGroups)
-                ? `<section class="tp-sec"><div class="tp-sh"><h3>What changed</h3><span class="muted small">since ${esc(shortDate(s.changesSince))}</span></div>${
-                    s.changeGroups.length
-                      ? s.changeGroups.map((g) => `<details><summary><b>${esc(g.title)}</b> <span class="muted">${g.n}</span></summary><ul>${g.items.map((i) => `<li>${esc(i)}</li>`).join('')}${g.n > g.items.length ? `<li class="muted">and ${g.n - g.items.length} more in the report</li>` : ''}</ul></details>`).join('')
-                      : '<p class="muted">Nothing changed.</p>'
-                  }</section>`
+              Array.isArray(s.changeGroups) || mine.length > 1
+                ? `<section class="tp-sec"><div class="tp-sh"><h3>What changed</h3>${
+                    mine.length > 1
+                      ? `<label class="muted small tp-since">since <select data-tp-since class="autow">${mine
+                          .slice(1)
+                          .map((x, i) => `<option value="${esc(x.id)}" ${i === 0 ? 'selected' : ''}>${i === 0 ? 'the report before' : 'the report'} (${esc(fmtWhen(x.createdAt))})</option>`)
+                          .join('')}</select></label>`
+                      : `<span class="muted small">since ${esc(shortDate(s.changesSince))}</span>`
+                  }</div><div data-tp-changes>${changeGroupsHtml(s.changeGroups || [], true)}</div></section>`
                 : ''
             }
             ${
@@ -2712,6 +2739,19 @@
         })
     );
     $$('[data-prices]', el).forEach((b) => (b.onclick = () => licencePrices(overviewRows())));
+    // Compare with any earlier report.
+    const since = $('[data-tp-since]', el);
+    if (since && r)
+      since.onchange = async () => {
+        const box = $('[data-tp-changes]', el);
+        box.innerHTML = '<p class="muted">Comparing…</p>';
+        try {
+          const c = await call('reports:compare', { older: since.value, newer: r.id });
+          box.innerHTML = changeGroupsHtml(c.groups);
+        } catch (ex) {
+          box.innerHTML = `<p class="muted">${esc(friendly(ex))}</p>`;
+        }
+      };
   }
 
   // ---- Today, at the top of the Overview: what needs doing now, across every tenant
@@ -4616,6 +4656,13 @@
     refreshState().catch(showError);
   });
   api.on('ui:toast', ({ kind, text }) => toast(text, { kind }));
+  api.on('ps:result', () => {
+    if (!state.activeTabId && state.page === 'activity') renderActivity($('#page'));
+  });
+  api.on('reports:changed', async () => {
+    await loadReports();
+    refreshReportViews();
+  });
   api.on('ui:tenant-action', ({ id, action, preset }) => {
     if (action === 'favourite') toggleFavourite(id);
     if (action === 'edit') editTenant(id);

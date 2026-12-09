@@ -156,3 +156,21 @@ test('Exchange jobs check organisation customisation first, asking before turnin
   const many = ps.buildBulkScript({ targets: [{ tenantName: 'A', conn }, { tenantName: 'B', conn }], taskId: 'org-mbxaudit', values: {} });
   assert.equal((many.match(/Confirm-THCustomization \$true/g) || []).length, 2);
 });
+
+test('jobs write what they did to a log file, for Activity', () => {
+  const ps = require('../src/powershell');
+  const conn = { upn: 'a@contoso.com', tenant: 'contoso.com' };
+  const sc = ps.buildScript({ tenantName: "O'Brien Ltd", conn, taskId: 'org-smtpauth', values: { state: 'off' }, logFile: 'C:\\Users\\me\\AppData\\Roaming\\TenantHop\\ps-log\\ab.jsonl' });
+  assert.match(sc, /\$global:THLogFile = 'C:\\Users\\me\\AppData\\Roaming\\TenantHop\\ps-log\\ab.jsonl'/);
+  assert.match(sc, /Write-THLog 'start'/);
+  assert.match(sc, /Write-THLog 'done'/);
+  assert.match(sc, /Write-THLog 'skipped'/);
+  assert.match(sc, /Write-THLog 'failed'/);
+  // Without a log file it does nothing (copy script).
+  assert.match(ps.buildScript({ tenantName: 'C', conn, taskId: 'org-smtpauth', values: { state: 'off' } }), /\$global:THLogFile = ''/);
+  // Steps log each change.
+  assert.match(ps.buildScript({ tenantName: 'C', conn, taskId: 'user-leaver', values: { mailbox: 'sam@contoso.com' } }), /Write-THLog 'skipped' \$Title/);
+  // Several tenants: each tenant's lines are numbered.
+  const many = ps.buildBulkScript({ targets: [{ tenantName: 'A', conn }, { tenantName: 'B', conn }], taskId: 'org-mbxaudit', values: {}, logFile: 'x.jsonl' });
+  assert.match(many, /\$global:THLogT = 1/);
+});

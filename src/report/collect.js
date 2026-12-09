@@ -8,7 +8,7 @@ const { skuName, isFreeSku, isNonprofit } = require('./skus');
 const { checkDomain } = require('../mailcheck');
 
 const MAX_MAILBOX_STATS = 2000;
-const MAX_GROUP_COUNTS = 600;
+const MAX_GROUP_COUNTS = 5000;
 const STALE_DAYS = 90;
 const DAY = 864e5;
 
@@ -93,6 +93,7 @@ const asList = (v) => (Array.isArray(v) ? v : v == null || v === '' ? [] : [v]);
 // Why a part is missing: 'licence' (the tenant doesn't have it), 'permission'
 // (the account can't read it), 'error' (Microsoft failed) or 'info' (shown, but trimmed).
 function errorKind(e, key) {
+  if (e && e.code === 'NOT_RECORDED') return 'info';
   const status = e && e.status;
   const code = (e && e.code) || '';
   const msg = String((e && e.message) || '');
@@ -104,6 +105,7 @@ function errorKind(e, key) {
 }
 
 function friendlyError(e) {
+  if (e && e.code === 'NOT_RECORDED') return 'Added to TenantHop after this report was made: run the report again to include it.';
   const status = e && e.status;
   const code = (e && e.code) || '';
   const msg = String((e && e.message) || '');
@@ -374,14 +376,46 @@ async function collect({ graph, exchange, dns = null }, { onProgress = () => {},
     });
     data.groups.sort((a, b) => a.name.localeCompare(b.name));
     const some = data.groups.slice(0, MAX_GROUP_COUNTS);
-    await mapLimit(some, 6, async (g) => {
+    const countOf = (r) => {
+      const v = r && r.text != null ? r.text : r;
+      if (typeof v === 'number') return v;
+      let t = String(v == null ? '' : v).trim();
+      if (!/^\d+$/.test(t)) {
+        try {
+          t = Buffer.from(t, 'base64').toString('utf8').trim(); // batch answers can be base64
+        } catch {
+          /* not a count */
+        }
+      }
+      return /^\d+$/.test(t) ? Number(t) : null;
+    };
+    const one = async (g) => {
       try {
-        const r = await graph.get(`groups/${encodeURIComponent(g.id)}/members/$count`);
-        const n = Number(r.text != null ? r.text : r);
-        g.members = Number.isFinite(n) ? n : null;
+        g.members = countOf(await graph.get(`groups/${encodeURIComponent(g.id)}/members/$count`));
       } catch {
         /* count stays blank */
       }
+    };
+    // 20 at a time in one request each; any the batch couldn't answer are asked for one by one.
+    const chunks = [];
+    for (let i = 0; i < some.length; i += 20) chunks.push(some.slice(i, i + 20));
+    await mapLimit(chunks, 3, async (chunk) => {
+      let answers = null;
+      if (typeof graph.batch === 'function') {
+        try {
+          answers = await graph.batch(chunk.map((g) => `groups/${encodeURIComponent(g.id)}/members/$count`));
+        } catch {
+          answers = null;
+        }
+      }
+      const retry = [];
+      chunk.forEach((g, i) => {
+        const a = answers && answers[i];
+        const n = a && a.status === 200 ? countOf(a.body) : null;
+        if (n == null) retry.push(g);
+        else g.members = n;
+      });
+      await mapLimit(retry, 4, one);
     });
     if (data.groups.length > MAX_GROUP_COUNTS) note('groups', `Member counts are shown for the first ${MAX_GROUP_COUNTS} groups.`, 'info');
   });
@@ -537,7 +571,7 @@ async function collect({ graph, exchange, dns = null }, { onProgress = () => {},
     step('mailboxSizes', 'Mailbox sizes', async () => {
       const some = data.mailboxes.slice(0, MAX_MAILBOX_STATS);
       let failed = 0;
-      await mapLimit(some, 6, async (m) => {
+      await mapLimit(some, 8, async (m) => {
         try {
           const [s] = await exchange.run('Get-MailboxStatistics', { Identity: m.address }, 'TotalItemSize,ItemCount,LastLogonTime,LastUserActionTime');
           if (!s) return;

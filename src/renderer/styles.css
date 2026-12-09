@@ -3054,3 +3054,35 @@ kbd {
   display: block;
   overflow-wrap: anywhere;
 }
+
+.tp-since select {
+  margin-left: 4px;
+  font-size: 12px;
+  padding: 1px 4px;
+}
+.tp-sh .tp-since {
+  margin-left: auto;
+}
+
+/* Activity: what a PowerShell job did */
+details.pslog {
+  margin-top: 4px;
+  font-size: 12px;
+}
+details.pslog summary {
+  cursor: pointer;
+  color: var(--muted);
+}
+details.pslog ul {
+  margin: 4px 0 2px;
+  padding-left: 16px;
+}
+details.pslog li {
+  overflow-wrap: anywhere;
+}
+details.pslog li.k-failed b {
+  color: var(--danger);
+}
+details.pslog li.k-done b {
+  color: var(--live);
+}

@@ -477,6 +477,22 @@ class Vault {
     return entry.id;
   }
 
+  // What a PowerShell job did, from its log: [{ at, kind, text }] (kind: start, done, skipped,
+  // failed, looked, finished). The session ends at its last line.
+  activitySetLog(id, lines) {
+    const e = this.activityList().find((x) => x.id === id);
+    if (!e || !Array.isArray(lines)) return false;
+    const KINDS = new Set(['start', 'done', 'skipped', 'failed', 'looked', 'finished']);
+    e.log = lines
+      .filter((l) => l && KINDS.has(l.kind))
+      .slice(0, 300)
+      .map((l) => ({ at: Number(l.at) || e.start, kind: l.kind, text: String(l.text || '').slice(0, 400) }));
+    const last = Math.max(...e.log.map((l) => l.at), e.start);
+    e.end = Math.max(e.start, last);
+    this.save();
+    return true;
+  }
+
   activityEnd(id, now = Date.now()) {
     const e = this.activityList().find((x) => x.id === id);
     if (!e || e.end) return false;

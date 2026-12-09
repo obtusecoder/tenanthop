@@ -4,6 +4,7 @@
 //   <id>.meta    - tenant, date and a short summary (for the reports list)
 //   <id>.report  - the report page itself (compressed)
 //   <id>.snap    - a small summary for "changes since last time" and search
+//   <id>.data    - what Microsoft answered, to build the report again with newer logic
 
 const fs = require('fs');
 const path = require('path');
@@ -31,17 +32,21 @@ class ReportStore {
     return path.join(this.dir, `${id}.${ext}`);
   }
 
-  save({ tenantId, tenantName, html, summary = {}, createdAt = Date.now(), adminUpn = '', snapshot = null }) {
+  save({ id = null, tenantId, tenantName, html, summary = {}, createdAt = Date.now(), adminUpn = '', snapshot = null, data = null, builtWith = '', rebuilt = 0 }) {
     const key = this.getKey();
     fs.mkdirSync(this.dir, { recursive: true, mode: 0o700 });
-    const id = c.newId();
-    const meta = { id, tenantId, tenantName, createdAt, adminUpn, summary, bytes: Buffer.byteLength(html) };
+    id = id && ID.test(id) ? id : c.newId();
+    const meta = { id, tenantId, tenantName, createdAt, adminUpn, summary, bytes: Buffer.byteLength(html), builtWith, hasData: !!data || (rebuilt && this.hasData(id)), ...(rebuilt ? { rebuilt } : {}) };
+    if (data) writeAtomic(this.file(id, 'data'), JSON.stringify(c.encryptBuffer(zlib.gzipSync(Buffer.from(JSON.stringify(data), 'utf8')), key)));
     writeAtomic(this.file(id, 'report'), JSON.stringify(c.encryptBuffer(zlib.gzipSync(Buffer.from(html, 'utf8')), key)));
     if (snapshot) writeAtomic(this.file(id, 'snap'), JSON.stringify(c.encryptBuffer(zlib.gzipSync(Buffer.from(JSON.stringify(snapshot), 'utf8')), key)));
     writeAtomic(this.file(id, 'meta'), JSON.stringify(c.encryptJSON(meta, key)));
     return meta;
   }
 
+  // Every report's details, newest first. Decrypting hundreds of small files is slow, so the
+  // details are kept in one encrypted index (and in memory), and a .meta file is only read
+  // again when it changed.
   list() {
     const key = this.getKey();
     let names = [];
@@ -50,21 +55,54 @@ class ReportStore {
     } catch {
       return [];
     }
+    if (!this.index || this.indexKey !== key) {
+      this.indexKey = key;
+      this.index = {};
+      try {
+        this.index = c.decryptJSON(JSON.parse(fs.readFileSync(path.join(this.dir, 'index.json'), 'utf8')), key) || {};
+      } catch {
+        /* none yet, or made with another key: built again below */
+      }
+    }
     const out = [];
+    const seen = new Set();
+    let changed = false;
     for (const n of names) {
       const m = /^([0-9a-f-]{36})\.meta$/.exec(n);
       if (!m) continue;
+      seen.add(n);
+      let mtime = 0;
       try {
-        out.push(c.decryptJSON(JSON.parse(fs.readFileSync(path.join(this.dir, n), 'utf8')), key));
+        mtime = fs.statSync(path.join(this.dir, n)).mtimeMs;
+      } catch {
+        /* ignore */
+      }
+      const hit = this.index[n];
+      if (hit && hit.mtime === mtime) {
+        out.push(hit.meta);
+        continue;
+      }
+      try {
+        const meta = c.decryptJSON(JSON.parse(fs.readFileSync(path.join(this.dir, n), 'utf8')), key);
+        this.index[n] = { mtime, meta };
+        changed = true;
+        out.push(meta);
       } catch {
         // Made with a different key (e.g. before restoring an older backup): can't be opened.
-        let at = 0;
-        try {
-          at = fs.statSync(path.join(this.dir, n)).mtimeMs;
-        } catch {
-          /* ignore */
-        }
-        out.push({ id: m[1], unreadable: true, createdAt: at, tenantName: 'Unknown tenant', summary: {} });
+        out.push({ id: m[1], unreadable: true, createdAt: mtime, tenantName: 'Unknown tenant', summary: {} });
+      }
+    }
+    for (const n of Object.keys(this.index)) {
+      if (!seen.has(n)) {
+        delete this.index[n];
+        changed = true;
+      }
+    }
+    if (changed) {
+      try {
+        writeAtomic(path.join(this.dir, 'index.json'), JSON.stringify(c.encryptJSON(this.index, key)));
+      } catch {
+        /* only a speed-up */
       }
     }
     return out.sort((a, b) => b.createdAt - a.createdAt);
@@ -80,6 +118,35 @@ class ReportStore {
       throw new Error('REPORT_MISSING');
     }
     return zlib.gunzipSync(c.decryptBuffer(blob, key)).toString('utf8');
+  }
+
+  hasData(id) {
+    try {
+      return fs.existsSync(this.file(id, 'data'));
+    } catch {
+      return false;
+    }
+  }
+
+  // What Microsoft answered for a report, or null (reports before 2.2.0 don't have it).
+  data(id) {
+    const key = this.getKey();
+    try {
+      const blob = JSON.parse(fs.readFileSync(this.file(id, 'data'), 'utf8'));
+      return JSON.parse(zlib.gunzipSync(c.decryptBuffer(blob, key)).toString('utf8'));
+    } catch {
+      return null;
+    }
+  }
+
+  // The newest report for a tenant made before a time, that has a summary.
+  snapshotBefore(tenantId, before) {
+    for (const m of this.list()) {
+      if (m.unreadable || m.tenantId !== tenantId || m.createdAt >= before) continue;
+      const snap = this.snapshot(m.id);
+      if (snap) return { meta: m, snap };
+    }
+    return null;
   }
 
   // The saved summary of one report, or null (older reports don't have one).
@@ -136,7 +203,7 @@ class ReportStore {
   }
 
   remove(id) {
-    for (const ext of ['report', 'meta', 'snap']) {
+    for (const ext of ['report', 'meta', 'snap', 'data']) {
       try {
         fs.unlinkSync(this.file(id, ext));
       } catch (e) {
