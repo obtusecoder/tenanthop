@@ -1779,6 +1779,7 @@ async function importFull(file, password) {
     if (part.t === 'vault') merged = vault.mergeFull(part.data);
     else if (part.t === 'settings') {
       settingsChanged = fullExport.mergeSettings(settings, part.data, {
+        defaults: DEFAULT_SETTINGS,
         folderExists: (d) => {
           try {
             return fs.statSync(d).isDirectory();
@@ -1788,6 +1789,7 @@ async function importFull(file, password) {
         },
       });
       if (settingsChanged.length) saveSettings();
+      if (settingsChanged.includes('theme')) nativeTheme.themeSource = settings.theme;
     } else if (part.t === 'prefs') {
       prefs = cleanPrefs(part.data);
     } else if (part.t === 'report') {

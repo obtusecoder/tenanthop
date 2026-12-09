@@ -181,6 +181,7 @@ class PageCache {
     const meta = { url, status, headers, expires, storedAt: now };
     const blob = this.seal(meta, body, key);
     const file = this.file(name);
+    this.sizeOnDisk(); // counted before this file is written, so it isn't counted twice
     try {
       fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
       let before = 0;
@@ -192,7 +193,6 @@ class PageCache {
       const tmp = `${file}.${process.pid}.tmp`;
       fs.writeFileSync(tmp, blob, { mode: 0o600 });
       fs.renameSync(tmp, file);
-      this.sizeOnDisk();
       this.total += blob.length - before;
     } catch {
       return false;

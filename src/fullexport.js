@@ -34,14 +34,22 @@ function settingsForExport(settings) {
  * Lists of prices and the like are merged: a licence priced here keeps its price.
  * Returns the names of the settings that changed.
  */
-function mergeSettings(ours, theirs, { folderExists = () => false } = {}) {
+function mergeSettings(ours, theirs, { folderExists = () => false, defaults = {} } = {}) {
   const changed = [];
+  // A setting still at TenantHop's default (as on a new install) hasn't been chosen here.
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  const unset = (k) => {
+    const v = ours[k];
+    if (v === undefined || v === null) return true;
+    if (k === 'weekly' && defaults.weekly) return same({ day: v.day, mode: v.mode }, { day: defaults.weekly.day, mode: defaults.weekly.mode });
+    return defaults[k] !== undefined && same(v, defaults[k]);
+  };
   for (const k of SETTINGS) {
     let v = theirs && theirs[k];
     if (v === undefined) continue;
     if (k === 'backupDir' && !(v && folderExists(v))) continue;
     if (k === 'weekly' && v && v.folder && !folderExists(v.folder)) v = { ...v, folder: '' };
-    if (k === 'weekly' && ours.weekly && !ours.weekly.folder && v.folder && ours.weekly.day === v.day) {
+    if (k === 'weekly' && !unset('weekly') && ours.weekly && !ours.weekly.folder && v.folder && ours.weekly.day === v.day) {
       ours.weekly = { ...ours.weekly, folder: v.folder };
       changed.push(k);
       continue;
@@ -53,7 +61,7 @@ function mergeSettings(ours, theirs, { folderExists = () => false } = {}) {
         ours[k] = merged;
         changed.push(k);
       }
-    } else if (ours[k] === undefined) {
+    } else if (unset(k) && !same(ours[k], v)) {
       ours[k] = v;
       changed.push(k);
     }
