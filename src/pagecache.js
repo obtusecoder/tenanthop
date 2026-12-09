@@ -88,7 +88,7 @@ class PageCache {
    * @param {{ dir: string, getKey: () => Buffer|null, maxBytes?: number }} opts
    *   getKey: the vault key (or null while locked: nothing is read or written then)
    */
-  constructor({ dir, getKey, maxBytes = 500 * 1024 * 1024 }) {
+  constructor({ dir, getKey, maxBytes = 4096 * 1024 * 1024 }) {
     this.dir = dir;
     this.getKey = getKey;
     this.maxBytes = maxBytes;
