@@ -2875,6 +2875,42 @@
       ${all.map((c) => comingUpList([c], c.t, c.r)).join('')}`;
   }
 
+  // ---- Monthly client summaries
+  function monthNow() {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+  }
+
+  // In the first 10 days of a month, until they're made or skipped for the month.
+  function monthlyBanner(rows) {
+    if (!rows.some((x) => Array.isArray(x.s.baseline)) || new Date().getDate() > 10) return '';
+    const key = monthNow();
+    let skipped = '';
+    try {
+      skipped = localStorage.getItem('tenanthop.monthlySkip') || '';
+    } catch {
+      /* ignore */
+    }
+    if ((state.app && state.app.monthlyMade === key) || skipped === key) return '';
+    const last = new Date();
+    last.setDate(0);
+    return `<div class="banner">${icon('list')}<span>Monthly client summaries for ${esc(last.toLocaleString('en-GB', { month: 'long' }))} aren't made yet. <span class="muted">Run reports first for the newest figures.</span></span>
+      <button class="btn small primary" data-monthly-make>Make them</button><button class="btn small" data-monthly-skip>Not this month</button></div>`;
+  }
+
+  async function makeMonthly(el) {
+    toast('Choose a folder for the monthly summaries…', { ms: 60000 });
+    try {
+      const r = await call('reports:monthlyPdfs', null);
+      if (!r) return toast('Not made.');
+      state.app = await call('app:state');
+      toast(`${r.made} monthly summar${r.made === 1 ? 'y' : 'ies'} saved${r.skipped.length ? `. Left out (no report with checks yet): ${r.skipped.slice(0, 5).join(', ')}${r.skipped.length > 5 ? ` and ${r.skipped.length - 5} more` : ''}` : ''}.`, { ms: 10000 });
+      if (el) renderOverview(el);
+    } catch (ex) {
+      showError(ex);
+    }
+  }
+
   // ---- Today, at the top of the Overview: what needs doing now, across every tenant
   function todayHtml(rows) {
     const now = Date.now();
@@ -3136,11 +3172,12 @@
       <div class="doc">
         <div class="doc-head">
           <div class="dt"><h2>Overview</h2><p class="muted">Every tenant side by side, from its newest report.</p></div>
-          <div class="row"><button class="btn" data-ov-csv ${rows.length ? '' : 'disabled'} title="This tab as a spreadsheet (CSV, opens in Excel)">Export to Excel…</button><button class="btn" data-ov-pdf ${withBase.length ? '' : 'disabled'} title="Everything here, with what needs changing for each customer, as a PDF to share inside the business">Save as PDF…</button><button class="btn" data-run-many>Run reports…</button></div>
+          <div class="row"><button class="btn" data-ov-csv ${rows.length ? '' : 'disabled'} title="This tab as a spreadsheet (CSV, opens in Excel)">Export to Excel…</button><button class="btn" data-ov-pdf ${withBase.length ? '' : 'disabled'} title="Everything here, with what needs changing for each customer, as a PDF to share inside the business">Save as PDF…</button><button class="btn" data-ov-monthly ${withBase.length ? '' : 'disabled'} title="A summary PDF for each client: what changed this month, licences and costs, what's coming up and what they need to decide">Monthly summaries…</button><button class="btn" data-run-many>Run reports…</button></div>
         </div>
         ${startChecklistHtml()}
         ${todayHtml(rows)}
         <div id="weekly"></div>
+        ${monthlyBanner(rows)}
         ${
           urgent.length
             ? `<div class="urgent-box" id="ov-urgent"><div class="ub-h">${icon('alert')}<b>Look at ${urgent.length === 1 ? 'this' : 'these'} today</b><span class="muted small">Often a sign that someone else got into an account. Check ${urgent.length === 1 ? 'it was' : 'they were'} meant.</span></div>
@@ -3170,6 +3207,19 @@
     );
     $$('[data-ov-page]', el).forEach((b) => (b.onclick = () => openTenantPage(b.dataset.ovPage)));
     $('[data-run-many]', el).onclick = runManyDialog;
+    $('[data-ov-monthly]', el).onclick = () => makeMonthly(el);
+    $$('[data-monthly-make]', el).forEach((b) => (b.onclick = () => makeMonthly(el)));
+    $$('[data-monthly-skip]', el).forEach(
+      (b) =>
+        (b.onclick = () => {
+          try {
+            localStorage.setItem('tenanthop.monthlySkip', monthNow());
+          } catch {
+            /* ignore */
+          }
+          renderOverview(el);
+        })
+    );
     $$('[data-ov-tab]', el).forEach(
       (b) =>
         (b.onclick = () => {

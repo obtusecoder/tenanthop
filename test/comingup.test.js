@@ -63,3 +63,22 @@ test('coming up: app sign-ins, domains, unused seats and a card that runs out be
   const csv = overviewCsv([{ name: 'Contoso', meta: { createdAt: NOW, summary: s } }], 'comingup', { now: NOW });
   assert.match(csv, /Contoso.*Scan to email: its secret runs out.*App sign-in/);
 });
+
+test('monthly client summary: month, costs, decisions and what is coming up', async () => {
+  const { renderClient } = require('../src/report/client');
+  const d = await collect({ ...clients(), rdap: { lookup: async () => ({ expires: NOW + 20 * DAY, registrar: 'Tucows' }) } }, { now: NOW });
+  const s = summary(d);
+  s.billing = { read: true, profiles: [], autoRenewOff: [{ name: 'Exchange Online (Plan 1)', at: NOW + 30 * DAY, seats: 1 }] };
+  const html = renderClient({ tenantName: 'Contoso', createdAt: NOW, summary: s }, { prices: { 'Microsoft 365 Business Premium': 18.1 }, now: NOW, month: { label: 'November 2026', since: NOW - 30 * DAY, groups: [{ title: 'Users', n: 1, items: ['Added: Ana Ruiz'] }], count: 1 } });
+  assert.match(html, /Monthly Microsoft 365 summary, November 2026/);
+  assert.match(html, /licences cost about <b>£90\.50<\/b> a month/);
+  assert.match(html, /For you to decide/);
+  assert.match(html, /paid for but not used \(£18\.10 a month\)/);
+  assert.match(html, /set not to renew/);
+  assert.match(html, /Coming up/);
+  assert.match(html, /contoso\.com has to be renewed by/);
+  assert.match(html, /Added: Ana Ruiz/);
+  // Without prices or a month it's the ordinary summary.
+  const plain = renderClient({ tenantName: 'Contoso', createdAt: NOW, summary: s }, { now: NOW });
+  assert.doesNotMatch(plain, /Monthly|a month\./);
+});

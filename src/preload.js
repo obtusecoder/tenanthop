@@ -91,6 +91,7 @@ const channels = [
   'settings:brandLogo',
   'tenants:accept',
   'reports:clientPdf',
+  'reports:monthlyPdfs',
   'reports:overviewPdf',
   'reports:overviewCsv',
   'ps:menu',

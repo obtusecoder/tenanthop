@@ -1975,7 +1975,55 @@ function clientOptions(meta) {
   } catch {
     /* locked */
   }
-  return { by: b.name || '', logo: b.logo || '', accepted, leaveOut: cleanLeaveOut(settings.licenceLeaveOut) };
+  return { by: b.name || '', logo: b.logo || '', accepted, leaveOut: cleanLeaveOut(settings.licenceLeaveOut), prices: monthlyPrices(), currency: CURRENCIES.includes(settings.currency) ? settings.currency : '£' };
+}
+
+// The month a summary covers: the one most of the time between the two reports falls in.
+function monthKey(at) {
+  const d = new Date(at);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+}
+function monthLabel(since, until) {
+  const mid = new Date(since ? (since + until) / 2 : until);
+  return mid.toLocaleString('en-GB', { month: 'long', year: 'numeric' });
+}
+
+// Monthly summaries for clients: one PDF per tenant into a folder, each covering what changed
+// since the report about a month before, with costs, things coming up and decisions to make.
+async function saveMonthlyPdfs(ids) {
+  const r = await dialog.showOpenDialog(win, { title: 'Choose a folder for the monthly summaries', defaultPath: app.getPath('documents'), properties: ['openDirectory', 'createDirectory'] });
+  if (r.canceled || !r.filePaths[0]) return null;
+  const folder = r.filePaths[0];
+  const all = reports.list().filter((m) => !m.unreadable);
+  const tenants = vault.list().filter((t) => !ids || ids.includes(t.id));
+  const made = [];
+  const skipped = [];
+  for (const t of tenants) {
+    const mine = all.filter((m) => m.tenantId === t.id).sort((a, b) => b.createdAt - a.createdAt);
+    const newest = mine[0];
+    if (!newest || !newest.summary || !Array.isArray(newest.summary.baseline)) {
+      if (!ids || ids.includes(t.id)) skipped.push(t.name);
+      continue;
+    }
+    // The report about a month before (at least 25 days older), or the oldest there is.
+    const older = mine.find((m) => m.createdAt <= newest.createdAt - 25 * 864e5) || (mine.length > 1 ? mine[mine.length - 1] : null);
+    let month = { label: monthLabel(null, newest.createdAt), since: null, groups: [], count: null };
+    if (older) {
+      try {
+        const c = compareReports(older.id, newest.id);
+        month = { label: monthLabel(c.since, c.until), since: c.since, groups: c.groups.map((g) => ({ title: g.title, n: g.items.length, items: g.items.slice(0, 8) })), count: c.count };
+      } catch {
+        month = { label: monthLabel(older.createdAt, newest.createdAt), since: newest.summary.changesSince || null, groups: newest.summary.changeGroups || [], count: newest.summary.changes };
+      }
+    }
+    const file = path.join(folder, `${String(t.name).replace(/[\\/:*?"<>|]+/g, '-').slice(0, 80)} - monthly summary ${monthKey(month.since ? (month.since + newest.createdAt) / 2 : newest.createdAt)}.pdf`);
+    await htmlToPdf(renderClient(newest, { ...clientOptions(newest), month }), file);
+    made.push(t.name);
+  }
+  settings.monthlyMade = monthKey(Date.now());
+  saveSettings();
+  if (made.length) shell.openPath(folder);
+  return { folder, made: made.length, skipped };
 }
 
 // Prints a page of our own HTML (no scripts, no network) to a PDF file.
@@ -2204,6 +2252,7 @@ function appState() {
     notifications: settings.notifications !== false,
     pageCache: sharedPageFilesOn(),
     pageCacheAvailable: SHARED_PAGE_FILES_AVAILABLE,
+    monthlyMade: settings.monthlyMade || '',
     brand: { name: (settings.brand && settings.brand.name) || '', logo: (settings.brand && settings.brand.logo) || '' },
     passwordDays: PASSWORD_DAYS_CHOICES.includes(Number(settings.passwordDays)) ? Number(settings.passwordDays) : 90,
     update: latestUpdate,
@@ -2443,6 +2492,7 @@ function registerIpc() {
   handle('reports:runMany', (arg) => (Array.isArray(arg) ? startReports(arg) : startReports(arg && arg.ids, { weekly: !!(arg && arg.weekly) })));
   handle('reports:pdf', (id) => saveReportPdf(id));
   handle('reports:clientPdf', (id) => saveClientPdf(id));
+  handle('reports:monthlyPdfs', (ids) => saveMonthlyPdfs(Array.isArray(ids) ? ids.map(String) : null));
   handle('reports:compare', ({ older, newer } = {}) => compareReports(older, newer));
   handle('reports:rebuildOld', () => {
     rebuildOldReports();

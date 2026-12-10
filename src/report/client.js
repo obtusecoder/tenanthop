@@ -35,8 +35,27 @@ const STATUS = {
   unknown: ['Not checked', 'unknown'],
 };
 
-/** @param {{tenantName, createdAt, summary}} meta  @param {{by?: string}} opts */
-function renderClient(meta, { by = '', logo = '', accepted = {}, leaveOut = {} } = {}) {
+// Money as the client reads it.
+const moneyIn = (n, currency = '£') => `${currency}${(Math.round(n * 100) / 100).toFixed(2)}`;
+
+// Dated things coming up, in the client's words, within the next two months.
+function comingForClient(s, now) {
+  const D = 864e5;
+  const out = [];
+  for (const x of s.comingUp || []) {
+    if (x.kind === 'card' && x.at < now + 60 * D && x.at > now - 30 * D) out.push({ at: x.at, text: x.before ? `The card paying for Microsoft 365 (${x.card}) expires before ${x.before.name} renews on ${date(x.before.at)}. Please update it so the payment doesn't fail.` : `The card paying for Microsoft 365 (${x.card}) expires. Please update it.` });
+    if (x.kind === 'domain' && x.at < now + 60 * D && x.at > now - 30 * D) out.push({ at: x.at, text: `${x.text.replace(/ has to be renewed.*/, '')} has to be renewed by ${date(x.at)}, or its email and website stop.` });
+    if (x.kind === 'app' && x.at < now + 30 * D && x.at > now - 30 * D) out.push({ at: x.at, text: `${x.text.split(':')[0]} needs a new sign-in key by ${date(x.at)} to keep working. We'll take care of it.` });
+  }
+  return out.sort((a, b) => a.at - b.at);
+}
+
+/**
+ * @param {{tenantName, createdAt, summary}} meta
+ * @param {{by?, logo?, accepted?, leaveOut?, prices?, currency?, month?: {label, since, groups, count}}} opts
+ *   month: for the monthly summary, what changed over the month (from comparing reports).
+ */
+function renderClient(meta, { by = '', logo = '', accepted = {}, leaveOut = {}, prices = {}, currency = '£', month = null, now = Date.now() } = {}) {
   const s = meta.summary || {};
   // A check agreed as an exception shows as that, with the reason, instead of a problem.
   const checks = (Array.isArray(s.baseline) ? s.baseline : []).map((c) => (accepted[c.id] && c.status !== 'ok' ? { ...c, status: 'accepted', note: accepted[c.id].note } : c));
@@ -47,7 +66,20 @@ function renderClient(meta, { by = '', logo = '', accepted = {}, leaveOut = {} }
   const lic = (s.licenceUse || []).filter((l) => l.total > 0).map((l) => ({ ...l, counted: !leftOut(l, leaveOut) }));
   const spare = lic.filter((l) => l.counted).reduce((n, l) => n + l.spare, 0);
   const onBlocked = lic.filter((l) => l.counted).reduce((n, l) => n + l.blocked, 0);
-  const groups = Array.isArray(s.changeGroups) ? s.changeGroups : [];
+  const groups = month ? month.groups || [] : Array.isArray(s.changeGroups) ? s.changeGroups : [];
+  const changesSince = month ? month.since : s.changesSince;
+  const changeCount = month ? month.count : s.changes;
+  // Costs, where a price is set for the licence.
+  const priced = lic.some((l) => l.counted && prices[l.name]);
+  const monthly = lic.filter((l) => l.counted).reduce((n, l) => n + l.total * (prices[l.name] || 0), 0);
+  const saving = lic.filter((l) => l.counted).reduce((n, l) => n + (l.spare + l.blocked) * (prices[l.name] || 0), 0);
+  const coming = comingForClient(s, now);
+  // Things for the client to decide.
+  const decide = [];
+  for (const l of lic.filter((x) => x.counted && x.spare > 0)) decide.push(`${l.spare} ${l.name} licence${l.spare === 1 ? ' is' : 's are'} paid for but not used${prices[l.name] ? ` (${moneyIn(l.spare * prices[l.name], currency)} a month)` : ''}. Shall we reduce ${l.spare === 1 ? 'it' : 'them'} at the next renewal?`);
+  for (const x of (s.billing && s.billing.autoRenewOff) || []) decide.push(`${x.name} is set not to renew and ends on ${date(x.at)}. Is that intended?`);
+  const toFix = checks.filter((c) => c.status === 'bad');
+  if (toFix.length) decide.push(`${toFix.length} security check${toFix.length === 1 ? ' needs' : 's need'} attention (below). We'd like to fix ${toFix.length === 1 ? 'it' : 'them'}; some may change how people sign in.`);
   const renew = [s.renewal, s.trial].filter(Boolean);
 
   const intro = [];
@@ -99,8 +131,10 @@ ul{margin:4px 0 0;padding-left:18px}
 .chg b{font-weight:600}
 footer{margin-top:24px;padding-top:6px;border-top:1px solid var(--line);color:var(--mute);font-size:8.5pt}
 </style></head><body>
-<header><div><h1>${esc(meta.tenantName)}</h1><p>Microsoft 365 summary, ${esc(date(meta.createdAt))}${by ? `. Prepared by ${esc(by)}` : ''}</p></div>${/^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(logo) ? `<img src="${logo}" alt="${esc(by)}" />` : ''}</header>
-${intro.length ? `<p class="lead">${intro.join(' ')}</p>` : ''}
+<header><div><h1>${esc(meta.tenantName)}</h1><p>${month ? `Monthly Microsoft 365 summary, ${esc(month.label)}` : `Microsoft 365 summary, ${esc(date(meta.createdAt))}`}${by ? `. Prepared by ${esc(by)}` : ''}</p></div>${/^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(logo) ? `<img src="${logo}" alt="${esc(by)}" />` : ''}</header>
+${intro.length ? `<p class="lead">${intro.join(' ')}${priced ? ` Your Microsoft 365 licences cost about <b>${esc(moneyIn(monthly, currency))}</b> a month.` : ''}</p>` : ''}
+${decide.length ? `<h2>For you to decide</h2><ul>${decide.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
+${coming.length ? `<h2>Coming up</h2><ul>${coming.map((x) => `<li>${esc(x.text)}</li>`).join('')}</ul>` : ''}
 ${
   history.length >= 2
     ? `<h2>Secure Score over time</h2>${scoreChart(history)}`
@@ -120,19 +154,20 @@ ${
 ${
   lic.length
     ? `<h2>Licences</h2>${spare || onBlocked ? `<p>${[spare && `${spare} paid licence${spare === 1 ? ' is' : 's are'} not assigned to anyone`, onBlocked && `${onBlocked} ${onBlocked === 1 ? 'is' : 'are'} on accounts that are switched off`].filter(Boolean).join('; ')}. These could be removed to save money.</p>` : ''}
-      <table><thead><tr><th>Licence</th><th class="n">Owned</th><th class="n">In use</th><th class="n">Spare</th><th class="n">On switched-off accounts</th></tr></thead><tbody>${lic
-        .map((l) => `<tr><td>${esc(l.name)}${l.counted ? '' : ` <span class="why">(${esc(leftOutWhy(l).toLowerCase())})</span>`}</td><td class="n">${l.total}</td><td class="n">${l.used}</td><td class="n">${l.counted ? l.spare || '' : ''}</td><td class="n">${l.counted ? l.blocked || '' : ''}</td></tr>`)
+      <table><thead><tr><th>Licence</th><th class="n">Owned</th><th class="n">In use</th><th class="n">Spare</th><th class="n">On switched-off accounts</th>${priced ? '<th class="n">A month</th>' : ''}</tr></thead><tbody>${lic
+        .map((l) => `<tr><td>${esc(l.name)}${l.counted ? '' : ` <span class="why">(${esc(leftOutWhy(l).toLowerCase())})</span>`}</td><td class="n">${l.total}</td><td class="n">${l.used}</td><td class="n">${l.counted ? l.spare || '' : ''}</td><td class="n">${l.counted ? l.blocked || '' : ''}</td>${priced ? `<td class="n">${l.counted && prices[l.name] ? esc(moneyIn(l.total * prices[l.name], currency)) : ''}</td>` : ''}</tr>`)
         .join('')}</tbody></table>
+      ${priced && saving ? `<p>Removing the spare licences and those on switched-off accounts would save about <b>${esc(moneyIn(saving, currency))}</b> a month.</p>` : ''}
       ${renew.length ? `<p class="why">${renew.map((r) => `${esc(r.name)} ${r.trial ? 'trial ends' : 'renews'} on ${esc(date(r.at))}.`).join(' ')}</p>` : ''}`
     : ''
 }
 ${
   groups.length
-    ? `<h2>What changed since ${esc(date(s.changesSince))}</h2>${groups
+    ? `<h2>What changed since ${esc(date(changesSince))}</h2>${groups
         .map((g) => `<div class="chg"><b>${esc(g.title)}</b> (${g.n})<ul>${g.items.map((i) => `<li>${esc(i)}</li>`).join('')}${g.n > g.items.length ? `<li class="why">and ${g.n - g.items.length} more</li>` : ''}</ul></div>`)
         .join('')}`
-    : s.changes === 0
-      ? `<h2>What changed</h2><p>Nothing changed since ${esc(date(s.changesSince))}.</p>`
+    : changeCount === 0 && changesSince
+      ? `<h2>What changed</h2><p>Nothing changed since ${esc(date(changesSince))}.</p>`
       : ''
 }
 <footer>Made from a report of the Microsoft 365 account on ${esc(date(meta.createdAt))}. Figures are as Microsoft reported them that day.</footer>
