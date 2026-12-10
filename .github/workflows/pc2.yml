@@ -1,0 +1,18 @@
+name: Interception check
+on:
+  push:
+    branches: ['check-pc2']
+jobs:
+  live:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: npm install --no-audit --no-fund
+      - name: Variants
+        run: |
+          for v in A B C D; do
+            VARIANT=$v timeout 60 xvfb-run -a npx electron --no-sandbox test/electron/fetch-variants.js || echo "variant $v exit $?"
+          done
