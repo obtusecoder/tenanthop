@@ -346,7 +346,10 @@ function attach(dbg, cache) {
       }
       const r = await send('Fetch.getResponseBody', { requestId });
       const body = Buffer.from(r.body || '', r.base64Encoded ? 'base64' : 'utf8');
-      carryOn(requestId);
+      // Once the body has been read, Chromium may not pass it on by itself, so the page is given
+      // exactly what was read (already decoded, so without the compression headers).
+      const served = headers.filter((h) => !DROP.has(String(h.name).toLowerCase()) || /^set-cookie/i.test(h.name));
+      await send('Fetch.fulfillRequest', { requestId, responseCode: p.responseStatusCode, responseHeaders: served, body: body.toString('base64') });
       cache.put({ url: request.url, method: request.method, status: p.responseStatusCode, requestHeaders: request.headers, responseHeaders: headers, body });
     } catch {
       carryOn(requestId); // never leave a request waiting
