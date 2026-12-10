@@ -1,5 +1,14 @@
 [
   {
+    "version": "2.5.4",
+    "changes": [
+      "PowerShell signs in through TenantHop: the tenant's own isolated tab signs in with the saved details (as for a report), then the PowerShell window gets a short-lived sign-in for that tenant only. No more sign-in window in PowerShell for Exchange and Graph, and it can't reuse another tenant's account from Windows' account list.",
+      "Where PowerShell still signs in itself (Teams, SharePoint, the compliance centre, or if TenantHop's sign-in didn't work), Windows' account list is turned off and the admin account is filled in.",
+      "Before a job runs, PowerShell checks it reached the right organisation; if not, it signs out and stops without changing anything.",
+      "Every PowerShell job's script is checked to parse before each release."
+    ]
+  },
+  {
     "version": "2.5.3",
     "changes": [
       "Overview: clicking tenants with no report, or reports over 30 days old, lists those tenants to tick the ones to run, instead of running them all straight away.",

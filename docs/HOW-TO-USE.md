@@ -99,6 +99,10 @@ In Cards and Icons, the box next to the buttons chooses the order. Everything el
 
 Some Microsoft 365 settings can only be changed with PowerShell. **PowerShell…** in a tenant's details panel or page (also in its right-click menu, or type *contoso powershell* in `Ctrl+K`) lists them as jobs.
 
+**Signing in.** For Exchange and Microsoft Graph, TenantHop signs in for PowerShell: it uses the tenant's own isolated tab (signed in with the saved details, as for a report; approve MFA if Microsoft asks), then gives the PowerShell window a short-lived sign-in for that tenant only. PowerShell then doesn't ask you to sign in, and never uses Windows' list of accounts, so it can't end up in another tenant's account. The sign-in lasts about an hour; after that, open the job again from TenantHop. Teams, SharePoint and the compliance centre still sign in in PowerShell, with the admin account filled in and Windows' account list turned off.
+
+Before a job runs, PowerShell checks it's connected to the right organisation (by tenant ID). If it isn't, it signs out of it and stops without changing anything.
+
 **Finding a job.** Type in **Find a job** (for example *forward*, *leaver*, *calendar*) and press `Enter` to pick the first match. **By situation** lists jobs the way requests arrive: someone is starting, someone is leaving, an account was hacked, an email didn't arrive, calendars, mailbox access, tightening security and tidying up accounts. **By type** lists them by the part of Microsoft 365 they change. Your most recently used jobs are always at the top.
 
 The jobs, by type:
@@ -128,7 +132,7 @@ Pick a job, fill in its boxes and click **Open PowerShell**. A PowerShell window
 
 **Organisation customisation.** Microsoft keeps Exchange in some tenants "compacted" until something is changed, and many settings can't be changed until *organisation customisation* is turned on (the error says to run Enable-OrganizationCustomization). Every job that connects to Exchange checks this first. If it's off and the job changes something (or you're typing commands yourself), it asks whether to turn it on; it's a one-off per tenant. Microsoft can take a few minutes to apply it, so if a change still fails straight after, wait and run the job again. Jobs that only look carry on without it.
 
-**Running a job for several tenants.** Jobs that need nothing typed in (most Organisation jobs, the unused accounts and guests jobs, calendar sharing for everyone) have **Also run it for other tenants** under their boxes. Tick tenants, or click a tag to tick all its tenants, and click **Open PowerShell for N tenants**. One window goes through them in turn: for each it asks whether to go ahead (so you can skip one), signs in with that tenant's main admin account (sign in and do MFA as usual), does the job, asking before any change, and signs out. At the end it lists what it went through and copies the list for the ticket.
+**Running a job for several tenants.** Jobs that need nothing typed in (most Organisation jobs, the unused accounts and guests jobs, calendar sharing for everyone) have **Also run it for other tenants** under their boxes. Tick tenants, or click a tag to tick all its tenants, and click **Open PowerShell for N tenants**. One window goes through them in turn: for each it asks whether to go ahead (so you can skip one), is signed in to with that tenant's main admin account (by TenantHop, before the window opens, for Exchange and Graph), does the job, asking before any change, and signs out. At the end it lists what it went through and copies the list for the ticket.
 
 **Type commands yourself** opens a window connected to the services you tick: Exchange Online, Microsoft Graph, Teams, Security & Compliance and SharePoint Online. For Graph, list the permissions you need (read ones to look, e.g. *User.Read.All*; write ones to change, e.g. *User.ReadWrite.All*).
 
