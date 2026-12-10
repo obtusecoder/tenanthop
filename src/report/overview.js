@@ -96,6 +96,8 @@ function renderOverviewReport(tenants, { now = Date.now(), jobTitle = () => '', 
   const old = rows.filter((r) => now - r.meta.createdAt > 30 * DAY);
 
   const cell = (r, id) => {
+    // A check that doesn't apply to this tenant (its licences don't include what it needs).
+    if (!r.base.some((b) => b.id === id)) return '<td class="c"></td>';
     const v = status(r, id);
     return `<td class="c"><span class="m ${esc(v.status)}">${MARK[v.status] || '?'}</span></td>`;
   };

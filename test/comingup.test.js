@@ -116,3 +116,17 @@ test('unused seats: says when they have already been lowered for renewal', async
   assert.doesNotMatch(html, /paid for but not used/);
   assert.match(html, /removed when it renews/);
 });
+
+test('checks a tenant\'s licences don\'t cover are left out, and come back when they do', async () => {
+  const { baseline } = require('../src/report/baseline');
+  const without = await collect(clients({ noPremium: true }), { now: NOW });
+  assert.equal(without.noteKinds.signins, 'licence');
+  const ids = baseline(without).map((b) => b.id);
+  assert.ok(!ids.includes('staleUsers') && !ids.includes('staleGuests'), 'no Entra ID P1: not shown at all');
+  assert.ok(!baseline(without).some((b) => b.status === 'na'));
+  const withP1 = baseline(await collect(clients(), { now: NOW })).map((b) => b.id);
+  assert.ok(withP1.includes('staleUsers') && withP1.includes('staleGuests'), 'with it: shown');
+  // A part that couldn't be read for another reason still says so.
+  const failed = { ...without, noteKinds: { ...without.noteKinds, signins: 'permission' } };
+  assert.equal(baseline(failed).find((b) => b.id === 'staleUsers').status, 'unknown');
+});

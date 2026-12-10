@@ -3441,6 +3441,7 @@
                 .map(
                   (x) => `<tr class="${isStale(x.r) ? 'stale' : ''}"><td class="bt"><button class="link-btn nm" data-ov-tenant="${esc(x.t.id)}" title="Open ${esc(x.t.name)}'s page">${markEl(x.t.name)}${esc(x.t.name)}</button></td>${ids
                     .map((id) => {
+                      if (!x.base.some((b) => b.id === id)) return `<td class="${firstOf.has(id) ? 'gs' : ''}" title="${esc(`${label(id)}: doesn't apply to this tenant (its licences don't include what it needs)`)}"></td>`;
                       const v = x.base.find((b) => b.id === id) || { status: 'unknown', detail: '', label: label(id) };
                       const tip = `${v.status === 'accepted' ? `${v.label}: accepted. ${v.note || ''}` : `${v.label}: ${BASE_WORD[v.status] || ''}. ${v.detail || ''}`}${whyOf(id) ? `\n\nWhy it matters: ${whyOf(id)}` : ''}`;
                       return `<td class="${firstOf.has(id) ? 'gs' : ''}"><button class="bdot ${esc(v.status)}${v.fix && v.status !== 'accepted' && v.status !== 'ok' ? ' fixable' : ''}" data-ov-cell="${esc(x.r.id)}|${esc(id)}" title="${esc(tip)}" aria-label="${esc(`${v.label}: ${BASE_WORD[v.status] || ''}`)}"></button></td>`;

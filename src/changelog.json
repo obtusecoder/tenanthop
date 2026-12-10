@@ -1,5 +1,11 @@
 [
   {
+    "version": "2.5.5",
+    "changes": [
+      "Security checks a tenant's licences don't cover (No unused accounts and No unused guests need Entra ID P1's sign-in times) are left out for that tenant instead of showing Not known. They appear once a report finds the licence. Saved reports are updated with this automatically."
+    ]
+  },
+  {
     "version": "2.5.4",
     "changes": [
       "PowerShell signs in through TenantHop: the tenant's own isolated tab signs in with the saved details (as for a report), then the PowerShell window gets a short-lived sign-in for that tenant only. No more sign-in window in PowerShell for Exchange and Graph, and it can't reuse another tenant's account from Windows' account list.",

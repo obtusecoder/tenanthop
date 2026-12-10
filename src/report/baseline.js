@@ -37,6 +37,9 @@ function baseline(d) {
   const out = {};
   const set = (id, status, detail, fix) => (out[id] = { status, detail, ...(fix ? { fix } : {}) });
   const sec = d.security || {};
+  // A part the tenant's licences don't include (Entra ID P1 for sign-in times, say): the checks
+  // that need it don't apply, so they're left out, and come back once a report can read it.
+  const needsLicence = (part) => !!(d.noteKinds && d.noteKinds[part] === 'licence');
   const ca = Array.isArray(sec.caPolicies) ? sec.caPolicies.filter((p) => p.state === 'On') : null;
 
   // MFA for everyone: security defaults, or Conditional Access (only the policy names are
@@ -53,7 +56,7 @@ function baseline(d) {
   const admins = [...adminIds].map((id) => users.get(id)).filter((u) => u && u.enabled);
   const known = admins.filter((u) => u.mfa);
   const noMfa = known.filter((u) => !u.mfa.registered);
-  if (!admins.length || !known.length) set('adminMfa', 'unknown', "The report couldn't read the admins' sign-in methods.");
+  if (!admins.length || !known.length) set('adminMfa', needsLicence('mfa') && !known.length ? 'na' : 'unknown', "The report couldn't read the admins' sign-in methods.");
   else if (noMfa.length) set('adminMfa', 'bad', `No MFA method: ${noMfa.map((u) => u.name).join(', ')}.`);
   else set('adminMfa', 'ok', `All ${known.length} admin${known.length === 1 ? '' : 's'} checked have one.`);
 
@@ -86,7 +89,10 @@ function baseline(d) {
   const allUsers = d.users || [];
   const signInsKnown = allUsers.some((u) => u.lastSignIn !== undefined);
   const unused = (u) => u.enabled && (!u.created || now - u.created > STALE_DAYS * DAY) && (!u.lastSignIn || now - u.lastSignIn > STALE_DAYS * DAY);
-  if (!signInsKnown) {
+  if (!signInsKnown && needsLicence('signins')) {
+    set('staleUsers', 'na', "Sign-in times need Entra ID P1, which this tenant doesn't have.");
+    set('staleGuests', 'na', "Sign-in times need Entra ID P1, which this tenant doesn't have.");
+  } else if (!signInsKnown) {
     set('staleUsers', 'unknown', "Sign-in times aren't available (they need Entra ID P1).", { task: 'user-stale', values: { days: '90' } });
     set('staleGuests', 'unknown', "Sign-in times aren't available (they need Entra ID P1).");
   } else {
@@ -166,7 +172,7 @@ function baseline(d) {
     set('score', pct >= 60 ? 'ok' : pct >= 40 ? 'warn' : 'bad', `${pct}%.`);
   }
 
-  return CHECKS.map((c) => ({ id: c.id, label: c.label, ...out[c.id] }));
+  return CHECKS.map((c) => ({ id: c.id, label: c.label, ...out[c.id] })).filter((c) => c.status !== 'na');
 }
 
 /**
