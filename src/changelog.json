@@ -1,5 +1,11 @@
 [
   {
+    "version": "2.5.1",
+    "changes": [
+      "Unused seats: where Microsoft's billing can be read, TenantHop checks whether the subscription has already been lowered for renewal. If it has, Coming up confirms it instead of asking you to (and it isn't counted as something to do); if only partly, it says how many more to lower. The monthly client summary says the spare licences go at renewal instead of asking."
+    ]
+  },
+  {
     "version": "2.5.0",
     "changes": [
       "Backups now have everything: tenants and logins, accepted checks, Activity, settings, and every saved report. A report stays in the backups after it's deleted.",

@@ -885,6 +885,8 @@ async function readBilling(billing) {
           name: p.displayName || p.skuDescription || p.productType || '',
           sku: p.skuDescription || '',
           seats: p.quantity != null ? Number(p.quantity) : null,
+          // How many seats it renews with: lower than seats when it's been lowered for renewal.
+          renewSeats: p.renewalTermDetails && p.renewalTermDetails.quantity != null && Number.isFinite(Number(p.renewalTermDetails.quantity)) ? Number(p.renewalTermDetails.quantity) : null,
           autoRenew: /^on$/i.test(ar) ? true : /^off$/i.test(ar) ? false : null,
           status: p.status || '',
           termEnd: toMs(p.termEndDate),
@@ -917,6 +919,7 @@ function matchBilling(licences, subs) {
     left.delete(b);
     x.autoRenew = b.autoRenew;
     x.billedTo = b.profile || '';
+    if (b.renewSeats != null) x.renewSeats = b.renewSeats;
     x.billingId = b.id;
   };
   const all = [];

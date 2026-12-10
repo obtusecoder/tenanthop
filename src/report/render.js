@@ -1091,9 +1091,18 @@ function comingUp(d) {
     if (l.free || !l.total) continue;
     const spare = Math.max(0, l.total - (l.used || 0));
     if (!spare) continue;
-    const next = (l.subs || []).filter((x) => !x.ended && !x.trial && x.next && x.autoRenew !== false).sort((x, y) => x.next - y.next)[0];
+    const live = (l.subs || []).filter((x) => !x.ended && !x.trial && x.next && x.autoRenew !== false);
+    const next = live.sort((x, y) => x.next - y.next)[0];
     if (!next) continue;
-    out.push({ kind: 'seats', at: next.next, licence: l.name, spare, seats: next.seats, text: `${spare} unused ${l.name} seat${spare === 1 ? '' : 's'}: lower the number before it renews` });
+    // Already lowered for renewal? Microsoft's billing gives the number each subscription renews
+    // with, where billing could be read. null: not known.
+    const known = live.filter((x) => x.renewSeats != null);
+    const lowered = known.length ? known.reduce((n, x) => n + Math.max(0, (x.seats || 0) - x.renewSeats), 0) : null;
+    const item = { kind: 'seats', at: next.next, licence: l.name, spare, seats: next.seats, lowered, renewSeats: next.renewSeats != null ? next.renewSeats : null };
+    if (lowered != null && lowered >= spare) item.text = `${l.name} is lowered for renewal: ${lowered} seat${lowered === 1 ? '' : 's'} fewer, so the ${spare} unused ${spare === 1 ? 'goes' : 'go'} when it renews`;
+    else if (lowered) item.text = `${spare} unused ${l.name} seat${spare === 1 ? '' : 's'}: lowered by ${lowered} for renewal, ${spare - lowered} more to lower before it renews`;
+    else item.text = `${spare} unused ${l.name} seat${spare === 1 ? '' : 's'}: lower the number before it renews`;
+    out.push(item);
   }
   return out.sort((x, y) => x.at - y.at).slice(0, 60);
 }

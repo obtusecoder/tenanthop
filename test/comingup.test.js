@@ -82,3 +82,37 @@ test('monthly client summary: month, costs, decisions and what is coming up', as
   const plain = renderClient({ tenantName: 'Contoso', createdAt: NOW, summary: s }, { now: NOW });
   assert.doesNotMatch(plain, /Monthly|a month\./);
 });
+
+test('unused seats: says when they have already been lowered for renewal', async () => {
+  const ACC = '/providers/Microsoft.Billing/billingAccounts/a';
+  const PROF = `${ACC}/billingProfiles/p`;
+  const make = (renew) => {
+    const answers = {
+      'providers/Microsoft.Billing/billingAccounts': [{ id: ACC, properties: { agreementType: 'MicrosoftCustomerAgreement' } }],
+      [`${ACC}/billingProfiles`]: [{ id: PROF, properties: { displayName: 'Contoso' } }],
+      [`${PROF}/paymentMethodLinks`]: [],
+      // The fixture's Business Premium: 5 seats, 4 in use, renewing in 200 days.
+      [`${ACC}/billingSubscriptions`]: [{ name: 's', properties: { displayName: 'Microsoft 365 Business Premium', quantity: 5, autoRenew: 'On', status: 'Active', termEndDate: iso(NOW + 200 * DAY), billingProfileId: PROF, ...(renew == null ? {} : { renewalTermDetails: { quantity: renew } }) } }],
+    };
+    return { all: async (p) => answers[p], get: async (p) => answers[p] };
+  };
+  const seats = async (renew) => summary(await collect({ ...clients(), billing: make(renew) }, { now: NOW })).comingUp.find((x) => x.kind === 'seats');
+  const notKnown = await seats(null);
+  assert.equal(notKnown.lowered, null);
+  assert.match(notKnown.text, /^1 unused .*: lower the number before it renews/);
+  const same = await seats(5);
+  assert.equal(same.lowered, 0);
+  assert.match(same.text, /lower the number before it renews/);
+  const done = await seats(4);
+  assert.equal(done.lowered, 1);
+  assert.equal(done.renewSeats, 4);
+  assert.match(done.text, /is lowered for renewal: 1 seat fewer, so the 1 unused goes when it renews/);
+  // The client summary says it's in hand instead of asking.
+  const { renderClient } = require('../src/report/client');
+  const d = await collect({ ...clients(), billing: make(4) }, { now: NOW });
+  const s = summary(d);
+  s.comingUp = s.comingUp.map((x) => (x.kind === 'seats' ? { ...x, at: NOW + 20 * DAY } : x));
+  const html = renderClient({ tenantName: 'Contoso', createdAt: NOW, summary: s }, { now: NOW });
+  assert.doesNotMatch(html, /paid for but not used/);
+  assert.match(html, /removed when it renews/);
+});

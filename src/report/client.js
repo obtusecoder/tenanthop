@@ -76,8 +76,14 @@ function renderClient(meta, { by = '', logo = '', accepted = {}, leaveOut = {}, 
   const coming = comingForClient(s, now);
   // Things for the client to decide.
   const decide = [];
-  for (const l of lic.filter((x) => x.counted && x.spare > 0)) decide.push(`${l.spare} ${l.name} licence${l.spare === 1 ? ' is' : 's are'} paid for but not used${prices[l.name] ? ` (${moneyIn(l.spare * prices[l.name], currency)} a month)` : ''}. Shall we reduce ${l.spare === 1 ? 'it' : 'them'} at the next renewal?`);
+  const loweredFor = (name) => (s.comingUp || []).find((x) => x.kind === 'seats' && x.licence === name && x.lowered != null && x.lowered >= x.spare);
+  for (const l of lic.filter((x) => x.counted && x.spare > 0 && loweredFor(x.name))) {
+    const x = loweredFor(l.name);
+    coming.push({ at: x.at, text: `${l.spare} unused ${l.name} licence${l.spare === 1 ? ' is' : 's are'} removed when it renews on ${date(x.at)}${prices[l.name] ? `, saving ${moneyIn(l.spare * prices[l.name], currency)} a month` : ''}.` });
+  }
+  for (const l of lic.filter((x) => x.counted && x.spare > 0 && !loweredFor(x.name))) decide.push(`${l.spare} ${l.name} licence${l.spare === 1 ? ' is' : 's are'} paid for but not used${prices[l.name] ? ` (${moneyIn(l.spare * prices[l.name], currency)} a month)` : ''}. Shall we reduce ${l.spare === 1 ? 'it' : 'them'} at the next renewal?`);
   for (const x of (s.billing && s.billing.autoRenewOff) || []) decide.push(`${x.name} is set not to renew and ends on ${date(x.at)}. Is that intended?`);
+  coming.sort((a, b) => a.at - b.at);
   const toFix = checks.filter((c) => c.status === 'bad');
   if (toFix.length) decide.push(`${toFix.length} security check${toFix.length === 1 ? ' needs' : 's need'} attention (below). We'd like to fix ${toFix.length === 1 ? 'it' : 'them'}; some may change how people sign in.`);
   const renew = [s.renewal, s.trial].filter(Boolean);

@@ -2926,20 +2926,24 @@
         let when = gone ? `${x.kind === 'card' ? 'Expired' : 'Ran out'} ${shortDate(x.at)}` : `${x.kind === 'seats' ? 'Renews' : x.kind === 'card' ? 'Expires' : 'By'} ${shortDate(x.at)}`;
         let extra = '';
         if (x.kind === 'card' && x.before) extra = `${x.before.name} renews ${shortDate(x.before.at)}: update the card first or the payment fails.`;
+        const done = x.kind === 'seats' && x.lowered != null && x.lowered >= x.spare;
         if (x.kind === 'seats') {
-          const save = (prices[x.licence] || 0) * x.spare;
-          extra = `${save ? `Saves ${money(save)} a month. ` : ''}In the admin centre: Billing, Your products, ${x.licence}, lower the number of licences before it renews.`;
+          const left = x.spare - (x.lowered || 0);
+          const save = (prices[x.licence] || 0) * (done ? x.spare : left);
+          extra = done
+            ? `Nothing to do: it renews with ${x.renewSeats != null ? `${x.renewSeats} seat${x.renewSeats === 1 ? '' : 's'}` : 'fewer seats'}${save ? `, saving ${money(save)} a month` : ''}.`
+            : `${save ? `Saves ${money(save)} a month. ` : ''}In the admin centre: Billing, Your products, ${x.licence}, lower the number of licences before it renews.${x.lowered == null ? " (Whether it's already been lowered can only be seen when Microsoft's billing can be read for the tenant.)" : ''}`;
         }
         if (x.kind === 'domain') extra = 'Renew it with the registrar, or email and the website stop when it lapses.';
         if (x.kind === 'app') extra = 'Make a new secret or certificate in Entra (App registrations) and put it into the app.';
-        return { ...x, gone, when, extra, level: gone || (x.kind === 'card' && x.before) || x.at < now + 7 * D ? 'bad' : 'warn' };
+        return { ...x, gone, when, extra, level: done ? 'ok' : gone || (x.kind === 'card' && x.before) || x.at < now + 7 * D ? 'bad' : 'warn' };
       });
   }
 
   function comingUpList(items, t, r) {
     return `<ul class="coming">${items
       .map(
-        (x) => `<li class="${x.level}"><i class="bdot ${x.level}"></i><div><b>${esc(x.text)}</b> <span class="${x.level === 'bad' ? 'bad-t' : 'warn-text'} small">${esc(x.when)}</span>${t ? ` <span class="muted small">${esc(t.name)}</span>` : ''}<br><span class="muted small">${esc(x.extra)}</span></div>${r ? `<button class="link-btn" data-ropen="${esc(r.id)}" data-part="${x.kind === 'card' || x.kind === 'seats' ? 'billing' : x.kind === 'app' ? 'admins' : 'overview'}">Open</button>` : ''}</li>`
+        (x) => `<li class="${x.level}"><i class="bdot ${x.level}"></i><div><b>${esc(x.text)}</b> <span class="${x.level === 'bad' ? 'bad-t' : x.level === 'ok' ? 'muted' : 'warn-text'} small">${esc(x.when)}</span>${t ? ` <span class="muted small">${esc(t.name)}</span>` : ''}<br><span class="muted small">${esc(x.extra)}</span></div>${r ? `<button class="link-btn" data-ropen="${esc(r.id)}" data-part="${x.kind === 'card' || x.kind === 'seats' ? 'billing' : x.kind === 'app' ? 'admins' : 'overview'}">Open</button>` : ''}</li>`
       )
       .join('')}</ul>`;
   }
@@ -2995,7 +2999,7 @@
     const stale = rows.filter((x) => isStale(x.r));
     const never = state.tenants.filter((t) => !rows.some((x) => x.t.id === t.id));
     const toFix = rows.filter((x) => Array.isArray(x.s.baseline) && baseOf(x.t, x.s).some((b) => b.status === 'bad')).length;
-    const coming = rows.reduce((n, x) => n + comingSoon(x.s, now).length, 0);
+    const coming = rows.reduce((n, x) => n + comingSoon(x.s, now).filter((c) => c.level !== 'ok').length, 0);
     const tiles = [
       urgent && { n: urgent, text: `change${urgent === 1 ? '' : 's'} to check today`, cls: 'bad', act: 'urgent' },
       toFix && { n: toFix, text: `tenant${toFix === 1 ? '' : 's'} with something to fix`, cls: 'bad', act: 'security' },
@@ -3234,7 +3238,7 @@
     const renew = rows.flatMap((x) => (x.s.renewals || []).map((l) => ({ ...l, t: x.t, billing: x.s.billing }))).filter((l) => l.at <= now + 120 * 864e5).sort((a, b) => a.at - b.at);
     const full = rows.flatMap((x) => (x.s.mailboxFull || []).map((m) => ({ ...m, t: x.t, r: x.r }))).sort((a, b) => b.pct - a.pct);
     const toFix = withBase.reduce((n, x) => n + x.base.filter((b) => b.status === 'bad').length, 0);
-    const counts = { security: toFix, licences: paidCount ? (waste ? money(waste) : paidCount) : 0, changes: changed.length, renewals: renew.filter((l) => l.at <= now + 30 * 864e5).length, billing: rows.reduce((n, x) => n + ((x.s.billing && x.s.billing.autoRenewOff) || []).length, 0), comingup: rows.reduce((n, x) => n + comingSoon(x.s, now).length, 0), mailboxes: full.length };
+    const counts = { security: toFix, licences: paidCount ? (waste ? money(waste) : paidCount) : 0, changes: changed.length, renewals: renew.filter((l) => l.at <= now + 30 * 864e5).length, billing: rows.reduce((n, x) => n + ((x.s.billing && x.s.billing.autoRenewOff) || []).length, 0), comingup: rows.reduce((n, x) => n + comingSoon(x.s, now).filter((c) => c.level !== 'ok').length, 0), mailboxes: full.length };
     const tab = ovTab();
     if (rows.length && !seenOverview()) {
       try {
