@@ -13,6 +13,6 @@ jobs:
       - run: npm install --no-audit --no-fund
       - name: Variants
         run: |
-          for v in A B C D; do
-            VARIANT=$v timeout 60 xvfb-run -a npx electron --no-sandbox test/electron/fetch-variants.js || echo "variant $v exit $?"
+          for t in before navigation; do
+            TIMING=$t timeout 90 xvfb-run -a npx electron --no-sandbox test/electron/cache-live.js || echo "timing $t exit $?"
           done
