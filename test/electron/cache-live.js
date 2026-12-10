@@ -9,7 +9,7 @@ const { PageCache, attach } = require(path.join(__dirname, '../../src/pagecache.
 const URL = 'https://login.microsoftonline.com/common/oauth2/v2.0/authorize?client_id=14d82eec-204b-4c2f-b7e8-296a70dab67e&response_type=code&redirect_uri=http%3A%2F%2Flocalhost&scope=openid&prompt=select_account';
 const T = process.env.TIMING;
 const t0 = Date.now();
-const log = (...x) => console.log(`[${T} ${Date.now() - t0}ms]`, ...x);
+const log = (...x) => console.log(`[${process.env.CLOSE} ${Date.now() - t0}ms]`, ...x);
 setInterval(() => log('alive'), 3000);
 app.whenReady().then(async () => {
   const key = crypto.randomBytes(32);
@@ -23,8 +23,10 @@ app.whenReady().then(async () => {
       if (m !== 'Fetch.continueRequest') log('send', m);
       return orig(m, p);
     };
-    if (T === 'before') log('attach', !!attach(dbg, cache));
-    else w.webContents.once('did-start-navigation', () => log('attach', !!attach(dbg, cache)));
+    let off = null;
+    if (T !== 'navigation') off = attach(dbg, cache);
+    else w.webContents.once('did-start-navigation', () => (off = attach(dbg, cache)));
+    log('attached', !!off);
     log(`round ${round} loading`);
     w.loadURL(URL).catch((e) => log('load error', e.message));
     let ok = false;
@@ -36,7 +38,13 @@ app.whenReady().then(async () => {
     }
     const st = cache.stats();
     log(`round ${round}: ${ok ? 'EMAIL BOX SHOWN' : 'NOT SHOWN'}; cache ${st.files} files, ${st.hits} hits, ${st.misses} misses`);
-    w.destroy();
+    if (process.env.CLOSE === 'detach') {
+      if (off) off();
+      log('detached');
+      w.destroy();
+    } else if (process.env.CLOSE === 'keep') {
+      /* leave it open */
+    } else w.destroy();
     if (!ok) app.exit(1);
   }
   app.exit(0);
