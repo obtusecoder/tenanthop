@@ -3194,3 +3194,14 @@ ul.coming li .bdot {
 .choices .check {
   align-items: flex-start;
 }
+
+/* Tenants page with the details panel hidden */
+.tenants.nodetail {
+  grid-template-columns: 1fr;
+}
+.tenants.nodetail .detail {
+  display: none;
+}
+#detail-toggle[aria-pressed='true'] {
+  color: var(--text);
+}

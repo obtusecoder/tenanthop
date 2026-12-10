@@ -93,6 +93,12 @@ async function mailResult() {
     });
     await step('powershell-job', () => page.click('[data-task=user-leaver]'));
     await closeModal();
+    await step('tenants-no-details', async () => {
+      await page.click('.menu [data-go=tenants]');
+      await page.click('#detail-toggle');
+      await page.waitForSelector('.tenants.nodetail');
+    });
+    await page.click('#detail-toggle');
     for (const p of ['tenants', 'reports', 'mail', 'activity', 'settings']) await step(`page-${p}`, () => page.click(`.menu [data-go=${p}]`));
     await step('backup-bring-back', async () => {
       await page.waitForSelector('[data-bk-parts]');

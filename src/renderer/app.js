@@ -234,6 +234,7 @@
 
   const ICONS = {
     back: '<path d="M15 18l-6-6 6-6"/>',
+    panel: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/>',
     forward: '<path d="M9 18l6-6-6-6"/>',
     reload: '<path d="M21 12a9 9 0 1 1-2.6-6.4M21 4v5h-5"/>',
     home: '<path d="M3 11l9-8 9 8M5 10v10h5v-6h4v6h5V10"/>',
@@ -684,12 +685,33 @@
             <div class="tools">
               <div class="q">${icon('search')}<input type="search" id="tsearch" placeholder="Search name, domain, email, notes" autocomplete="off" spellcheck="false" /></div>
               <div class="row" id="tagchips"></div>
-              <div class="right"><div class="viewsw" id="viewsw" role="group" aria-label="View"></div><select id="vsort" class="autow" aria-label="Sort by" hidden></select><button class="link-btn" id="lookup-all" hidden title="Finds the tenant ID of every tenant that has a domain or admin email but no tenant ID yet"></button><button class="link-btn" id="go-bin"></button><button class="btn primary" id="add-tenant">${icon('plus')}Add tenant</button></div>
+              <div class="right"><div class="viewsw" id="viewsw" role="group" aria-label="View"></div><select id="vsort" class="autow" aria-label="Sort by" hidden></select><button class="link-btn" id="lookup-all" hidden title="Finds the tenant ID of every tenant that has a domain or admin email but no tenant ID yet"></button><button class="link-btn" id="go-bin"></button><button class="btn primary" id="add-tenant">${icon('plus')}Add tenant</button><button class="icon-btn" id="detail-toggle" aria-pressed="false">${icon('panel')}</button></div>
             </div>
             <div class="table-wrap" id="twrap"></div>
           </div>
           <aside class="detail" id="detail"></aside>
         </div>`;
+      // Hide or show the details panel on the right; remembered.
+      const setDetail = (hidden) => {
+        $('.tenants', el).classList.toggle('nodetail', hidden);
+        const b = $('#detail-toggle', el);
+        b.title = hidden ? 'Show the details panel' : 'Hide the details panel';
+        b.setAttribute('aria-label', b.title);
+        b.setAttribute('aria-pressed', String(!hidden));
+        try {
+          localStorage.setItem('tenanthop.detailHidden', hidden ? '1' : '0');
+        } catch {
+          /* ignore */
+        }
+      };
+      let hiddenNow = false;
+      try {
+        hiddenNow = localStorage.getItem('tenanthop.detailHidden') === '1';
+      } catch {
+        /* ignore */
+      }
+      setDetail(hiddenNow);
+      $('#detail-toggle', el).onclick = () => setDetail(!$('.tenants', el).classList.contains('nodetail'));
       const s = $('#tsearch', el);
       s.value = state.query;
       s.addEventListener('input', () => {

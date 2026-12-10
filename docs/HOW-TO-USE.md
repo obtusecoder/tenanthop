@@ -81,6 +81,8 @@ If the newest report is more than 30 days old, the page says so and fades the fi
 
 To change one later, select it and click **Edit** at the bottom of the details panel, or right-click it in the table.
 
+The button at the far right of the toolbar, next to **Add tenant**, hides the details panel so the list uses the whole width; click it again to bring the panel back. TenantHop remembers which you chose.
+
 Tenants without a tenant ID (added before version 1.2, or imported) can be looked up all at once: click **Look up N tenant IDs** above the tenant list. It checks each tenant's domain (or its admin email's domain) with Microsoft, saves the IDs it finds, and lists any domain no Microsoft 365 tenant uses. A tenant with no domain whose admin email domain other saved tenants use too (an MSP's own account, say) is skipped, since that domain would find the MSP's tenant rather than the client's: add the client's domain first. To look up particular tenants, select them (Ctrl+click or Shift+click) and click **Look up tenant IDs** in the details panel, or select one and click **Look up** next to Tenant ID.
 
 ### List, cards or icons

@@ -2,7 +2,8 @@
   {
     "version": "2.5.3",
     "changes": [
-      "Overview: clicking tenants with no report, or reports over 30 days old, lists those tenants to tick the ones to run, instead of running them all straight away."
+      "Overview: clicking tenants with no report, or reports over 30 days old, lists those tenants to tick the ones to run, instead of running them all straight away.",
+      "Tenants: a button at the right of the toolbar hides or shows the details panel, so the list can use the whole width. TenantHop remembers which you chose."
     ]
   },
   {
