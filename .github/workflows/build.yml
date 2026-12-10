@@ -67,6 +67,14 @@ jobs:
           npm install --prefix "$RUNNER_TEMP/pw" --no-save --no-audit --no-fund playwright@1.49.1
           "$RUNNER_TEMP/pw/node_modules/.bin/playwright" install --with-deps chromium
           NODE_PATH="$RUNNER_TEMP/pw/node_modules" node test/ui/smoke.js
+      # Shared page files against Microsoft's real sign-in page, in Electron: three tabs opened and
+      # closed in turn, without and with the cache. Fails the build if the page doesn't load or
+      # can't be typed into.
+      - name: Shared page files live check
+        run: |
+          npm install --no-audit --no-fund
+          USE=off timeout 120 xvfb-run -a npx electron --no-sandbox test/electron/cache-live.js
+          timeout 120 xvfb-run -a npx electron --no-sandbox test/electron/cache-live.js
 
   build:
     needs: test

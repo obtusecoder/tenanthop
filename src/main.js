@@ -292,12 +292,12 @@ let pushTimer = null;
 
 // One encrypted copy of Microsoft's public page code for every tenant's tabs (see pagecache.js).
 let pageCache = null;
-// Turned off in 2.4.1: hooking Chromium's request interception into a tab froze the whole app
-// when the tab loaded (seen in a live check against Microsoft's sign-in page), so sign-in never
-// finished. Left out until it's been rebuilt another way and checked against the real pages.
-const SHARED_PAGE_FILES_AVAILABLE = false;
+// Turned off in 2.4.1 while a stuck sign-in was looked into. Back in 2.5.0, now checked before
+// every release against Microsoft's real sign-in page (test/electron/cache-live.js), with tabs
+// opened and closed in turn. Off unless turned on in Settings.
+const SHARED_PAGE_FILES_AVAILABLE = true;
 function sharedPageFilesOn() {
-  return SHARED_PAGE_FILES_AVAILABLE && settings.pageCache !== false;
+  return SHARED_PAGE_FILES_AVAILABLE && settings.pageCache === true;
 }
 function useSharedPageFiles(tab) {
   if (!pageCache || !sharedPageFilesOn() || tab.cacheOff || tab.view.webContents.isDestroyed()) return;

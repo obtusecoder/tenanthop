@@ -98,9 +98,15 @@ test('page cache: a tab downloads once, another tab is answered from the cache',
   tab1.pause({ requestId: '1', request: req });
   await tick();
   assert.deepEqual(tab1.sent.at(-1), ['Fetch.continueRequest', { requestId: '1' }], 'not cached yet: goes to Microsoft');
-  tab1.pause({ requestId: '1', request: req, responseStatusCode: 200, responseHeaders: resHeaders });
+  tab1.pause({ requestId: '1', request: req, responseStatusCode: 200, responseHeaders: [...resHeaders, { name: 'Content-Encoding', value: 'br' }] });
   await tick();
   assert.equal(cache.stats().files, 1);
+  // The page gets exactly the body that was read, not a response whose body was already taken.
+  const [m1, p1] = tab1.sent.at(-1);
+  assert.equal(m1, 'Fetch.fulfillRequest');
+  assert.equal(Buffer.from(p1.body, 'base64').toString(), 'the code');
+  assert.ok(!p1.responseHeaders.some((h) => /content-encoding/i.test(h.name)), 'decoded body, so no compression header');
+  assert.equal(tab1.sent.filter(([m, x]) => m === 'Fetch.continueRequest' && x.requestId === '1').length, 1, 'only let through before the response, never after its body was read');
 
   const tab2 = fakeDebugger({ body: 'unused' });
   attach(tab2, cache);
