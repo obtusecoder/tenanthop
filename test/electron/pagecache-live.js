@@ -29,14 +29,20 @@ app.whenReady().then(async () => {
   const key = crypto.randomBytes(32);
   const cache = new PageCache({ dir: fs.mkdtempSync(path.join(os.tmpdir(), 'pc-live-')), getKey: () => key });
   let failed = false;
-  for (let round = 1; round <= 3; round++) {
+  setTimeout(() => {
+    console.log('gave up: took over 3 minutes');
+    app.exit(2);
+  }, 180000);
+  // Round 0: no cache at all, to show the check itself works.
+  for (let round = 0; round <= 3; round++) {
     const ses = session.fromPartition(`round-${round}-${Date.now()}`);
     const w = new BrowserWindow({ show: false, width: 1200, height: 900, webPreferences: { session: ses } });
     const errors = [];
     w.webContents.on('console-message', (_e, level, message) => level >= 3 && errors.push(message));
-    const off = attach(w.webContents.debugger, cache);
+    const off = round === 0 ? null : attach(w.webContents.debugger, cache);
     const t = Date.now();
     w.loadURL(URL).catch(() => {});
+    console.log(`round ${round}: loading`);
     const ok = await waitFor(w, "!!document.querySelector('input[name=loginfmt]') && getComputedStyle(document.querySelector('input[name=loginfmt]')).display !== 'none'", 30000);
     const st = cache.stats();
     console.log(`round ${round}: email box ${ok ? 'shown' : 'NOT shown'} in ${Date.now() - t} ms; cache ${st.files} files, ${st.hits} hits, ${st.misses} misses${errors.length ? `; page errors: ${errors.slice(0, 3).join(' | ')}` : ''}`);
