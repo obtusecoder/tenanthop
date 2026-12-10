@@ -115,9 +115,10 @@ function attempt({ ses, parent, title, tenant, loginHint, client, redirectUri, a
  * quiet: give up instead of showing the window when Microsoft needs you (for optional parts).
  * @returns {Promise<{accessToken, expiresAt, tid, upn}>}
  */
-async function getToken(which, { ses, parent, tenantName, tenant, loginHint, allowPasskeys, job, quiet = false }) {
-  const client = oauth.CLIENTS[which];
-  const title = `Sign in to run the report for ${tenantName}`;
+async function getToken(which, { ses, parent, tenantName, tenant, loginHint, allowPasskeys, job, quiet = false, scope = '', purpose = 'run the report' }) {
+  // scope: other permissions than the usual ones (PowerShell jobs ask for what the job needs).
+  const client = scope ? { ...oauth.CLIENTS[which], scope } : oauth.CLIENTS[which];
+  const title = `Sign in to ${purpose} for ${tenantName}`;
   for (const redirectUri of client.redirects) {
     if (job && job.cancelled) throw new Error('REPORT_CANCELLED');
     const r = await attempt({ ses, parent, title, tenant, loginHint, client, redirectUri, allowPasskeys, job, quiet });

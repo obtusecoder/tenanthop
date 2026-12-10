@@ -206,8 +206,8 @@ test('changes: new Global Admin and forwarding outside are urgent', () => {
 test('PowerShell: a job for several tenants signs in to each in turn', () => {
   const ps = require('../src/powershell');
   const sc = ps.buildBulkScript({ targets: [{ tenantName: 'A Ltd', conn: { upn: 'a@a.com', tenant: 'a.com' } }, { tenantName: "B's", conn: { upn: 'me@msp.com', tenant: 'b.com', partner: true, org: 'b.onmicrosoft.com' } }], taskId: 'org-smtpauth', values: { state: 'off' } });
-  assert.equal((sc.match(/Connect-ExchangeOnline/g) || []).length, 2);
-  assert.equal((sc.match(/Disconnect-ExchangeOnline/g) || []).length, 2);
+  assert.equal((sc.match(/Connect-ExchangeOnline @THp/g) || []).length, 2);
+  assert.equal((sc.match(/Disconnect-ExchangeOnline/g) || []).length, 4, 'signed out after each, and if it reached the wrong tenant');
   assert.match(sc, /-DelegatedOrganization 'b\.onmicrosoft\.com'/);
   assert.match(sc, /B''s/);
   assert.throws(() => ps.buildBulkScript({ targets: [{ tenantName: 'A', conn: { upn: 'a@a.com' } }], taskId: 'cal-grant', values: {} }), /PS_BAD_INPUT/, 'jobs with names typed in run for one tenant');

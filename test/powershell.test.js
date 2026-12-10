@@ -16,7 +16,7 @@ test('quoting: values are PowerShell strings, including curly quotes and new lin
 
 test('a job: connects to its service, turns inputs into variables, asks before changing', () => {
   const s = buildScript({ tenantName: 'Contoso', conn, taskId: 'cal-grant', values: { mailbox: "reception@contoso.com'; Remove-Mailbox x; '", user: 'sam@contoso.com', access: 'Reviewer' } });
-  assert.match(s, /Connect-ExchangeOnline -UserPrincipalName 'admin@contoso\.com' -ShowBanner:\$false\n/);
+  assert.match(s, /\$THp = @\{ UserPrincipalName = 'admin@contoso\.com'; ShowBanner = \$false \}\s+.*DisableWAM.*\s+Connect-ExchangeOnline @THp\s/);
   assert.doesNotMatch(s, /DelegatedOrganization/);
   // The odd mailbox name is one string in a variable, not code.
   assert.ok(s.includes("$Mailbox = 'reception@contoso.com''; Remove-Mailbox x; '''"));
@@ -33,7 +33,7 @@ test('a job that only looks does not ask', () => {
 
 test('partner (MSP) account: Exchange is told which customer', () => {
   const s = buildScript({ tenantName: 'Contoso', conn: { ...conn, upn: 'me@ourmsp.com', partner: true }, taskId: 'org-settings' });
-  assert.match(s, /Connect-ExchangeOnline -UserPrincipalName 'me@ourmsp\.com' -ShowBanner:\$false -DelegatedOrganization 'contoso\.onmicrosoft\.com'/);
+  assert.match(s, /UserPrincipalName = 'me@ourmsp\.com'.*\s+.*DisableWAM.*\s+Connect-ExchangeOnline @THp -DelegatedOrganization 'contoso\.onmicrosoft\.com'/);
 });
 
 test('Graph jobs: the tenant, the permissions the job needs, and nothing saved to disk', () => {
@@ -173,4 +173,23 @@ test('jobs write what they did to a log file, for Activity', () => {
   // Several tenants: each tenant's lines are numbered.
   const many = ps.buildBulkScript({ targets: [{ tenantName: 'A', conn }, { tenantName: 'B', conn }], taskId: 'org-mbxaudit', values: {}, logFile: 'x.jsonl' });
   assert.match(many, /\$global:THLogT = 1/);
+});
+
+test('PowerShell: signed in by TenantHop, no Windows account broker, and the tenant checked', () => {
+  const ps = require('../src/powershell');
+  const conn = { upn: 'admin@contoso.com', tenant: 'contoso.com', tid: '9f3c2a1e-77b0-4c1d-8a52-1e0f4d7b0a11', initial: 'contoso.onmicrosoft.com', env: 'TH_0' };
+  const s = ps.buildScript({ tenantName: 'Contoso', conn, services: ['exchange', 'graph', 'compliance'] });
+  assert.ok(s.includes("if ($env:TH_0_EXO -and (Get-Command Connect-ExchangeOnline).Parameters.ContainsKey('AccessToken')) {"), 'an older Exchange module signs in itself');
+  assert.ok(s.includes('$THt = $env:TH_0_EXO; Remove-Item Env:\\TH_0_EXO'), 'read once and removed');
+  assert.ok(s.includes("Connect-ExchangeOnline -AccessToken $THt -Organization 'contoso.onmicrosoft.com'"));
+  assert.match(s, /Connect-MgGraph -AccessToken \(ConvertTo-SecureString \$THt -AsPlainText -Force\)/);
+  assert.match(s, /Set-MgGraphOption -EnableLoginByWAM \$false/, 'no Windows broker when PowerShell signs in itself');
+  assert.match(s, /Connect-IPPSSession @THp/);
+  assert.equal((s.match(/Test-THTenant '(exchange|graph|compliance)' '9f3c2a1e-77b0-4c1d-8a52-1e0f4d7b0a11'/g) || []).length, 3, 'each connection checked against the tenant');
+  assert.match(s, /Signed in by TenantHop as admin@contoso\.com/);
+  assert.doesNotMatch(s, /eyJ/, 'no access key in the script itself');
+  // Without TenantHop's sign-in, PowerShell signs in itself, still without the broker.
+  const own = ps.buildScript({ tenantName: 'Contoso', conn: { upn: 'admin@contoso.com', tenant: 'contoso.com' }, services: ['exchange'] });
+  assert.doesNotMatch(own, /AccessToken/);
+  assert.match(own, /DisableWAM/);
 });

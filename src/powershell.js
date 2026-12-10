@@ -799,15 +799,44 @@ const varName = (name) => name.charAt(0).toUpperCase() + name.slice(1);
  *   org: the domain for -DelegatedOrganization when signing in with a partner (MSP) account;
  *   spoAdmin: SharePoint admin address, if known.
  */
+// Signing in: when TenantHop has signed in already (in its own isolated window, like a tenant
+// tab), it hands over short-lived access keys in environment variables named <env>_EXO and
+// <env>_GRAPH, read once and removed. Otherwise PowerShell signs in itself, with Windows'
+// account broker (WAM) turned off so it can't reuse an account from another tenant.
 function connectLines(service, c, scopes) {
   const deleg = c.partner && c.org ? ` -DelegatedOrganization ${q(c.org)}` : '';
+  const env = c.env || '';
   switch (service) {
     case 'exchange':
-      return `Connect-ExchangeOnline -UserPrincipalName ${q(c.upn)} -ShowBanner:$false${deleg}`;
+      return `${
+        env
+          ? `if ($env:${env}_EXO -and (Get-Command Connect-ExchangeOnline).Parameters.ContainsKey('AccessToken')) {
+  $THt = $env:${env}_EXO; Remove-Item Env:\\${env}_EXO
+  Connect-ExchangeOnline -AccessToken $THt -Organization ${q(c.initial || c.org)} -UserPrincipalName ${q(c.upn)} -ShowBanner:$false
+  $THt = $null
+} else {
+`
+          : ''
+      }$THp = @{ UserPrincipalName = ${q(c.upn)}; ShowBanner = $false }
+if ((Get-Command Connect-ExchangeOnline).Parameters.ContainsKey('DisableWAM')) { $THp.DisableWAM = $true }
+Connect-ExchangeOnline @THp${deleg}${env ? '\n}' : ''}`;
     case 'compliance':
-      return `Connect-IPPSSession -UserPrincipalName ${q(c.upn)}${deleg}`;
+      return `$THp = @{ UserPrincipalName = ${q(c.upn)} }
+if ((Get-Command Connect-IPPSSession).Parameters.ContainsKey('DisableWAM')) { $THp.DisableWAM = $true }
+Connect-IPPSSession @THp${deleg}`;
     case 'graph':
-      return `Connect-MgGraph ${c.tenant ? `-TenantId ${q(c.tenant)} ` : ''}-Scopes ${scopes.map(q).join(', ')} -ContextScope Process -NoWelcome`;
+      return `${
+        env
+          ? `if ($env:${env}_GRAPH) {
+  $THt = $env:${env}_GRAPH; Remove-Item Env:\\${env}_GRAPH
+  try { Connect-MgGraph -AccessToken (ConvertTo-SecureString $THt -AsPlainText -Force) -NoWelcome -ErrorAction Stop }
+  catch [System.Management.Automation.ParameterBindingException] { Connect-MgGraph -AccessToken $THt | Out-Null }
+  $THt = $null
+} else {
+`
+          : ''
+      }if (Get-Command Set-MgGraphOption -ErrorAction SilentlyContinue) { Set-MgGraphOption -EnableLoginByWAM $false -ErrorAction SilentlyContinue }
+Connect-MgGraph ${c.tenant ? `-TenantId ${q(c.tenant)} ` : ''}-Scopes ${scopes.map(q).join(', ')} -ContextScope Process -NoWelcome${env ? '\n}' : ''}`;
     case 'teams':
       return `Connect-MicrosoftTeams ${c.tenant ? `-TenantId ${q(c.tenant)} ` : ''}-AccountId ${q(c.upn)} | Out-Null`;
     case 'sharepoint':
@@ -818,6 +847,21 @@ Connect-SPOService -Url $spo`;
       throw new Error('PS_BAD_INPUT');
   }
 }
+
+// After connecting: is it the right organisation? Stops the job when it isn't.
+const TENANT_CHECK = `function Test-THTenant([string]$Service, [string]$Expect) {
+  if (-not $Expect) { return $true }
+  $got = $null
+  try {
+    if ($Service -eq 'exchange' -or $Service -eq 'compliance') { $got = (Get-ConnectionInformation -ErrorAction Stop | Select-Object -Last 1).TenantID }
+    elseif ($Service -eq 'graph') { $got = (Get-MgContext).TenantId }
+    elseif ($Service -eq 'teams') { $got = (Get-CsTenant -ErrorAction Stop).TenantId }
+  } catch { return $true }
+  if (-not $got -or "$got" -eq $Expect) { return $true }
+  Write-Host "Connected to a different organisation ($got), not this tenant ($Expect). Nothing was changed; signing out of it." -ForegroundColor Red
+  Write-THLog 'failed' "Signed in to the wrong organisation ($got), so nothing ran"
+  return $false
+}`;
 
 const MODULE_HELPER = `function Use-THModule([string]$Name, [string]$Install) {
   if (-not $Install) { $Install = $Name }
@@ -909,9 +953,14 @@ function buildScript({ tenantName, conn, taskId = '', values = {}, services = []
   const L = [];
   L.push(`$Host.UI.RawUI.WindowTitle = ${q(`TenantHop PowerShell: ${tenantName}${task ? ` - ${task.title}` : ''}`)}`);
   L.push(`Write-Host ${q(`${tenantName}${c2(conn)}`)} -ForegroundColor Cyan`);
-  L.push(`Write-Host 'Sign in with ${q(conn.upn).slice(1, -1)} when Microsoft asks. TenantHop never gives PowerShell the password.' -ForegroundColor DarkGray`);
+  L.push(
+    conn.env
+      ? `Write-Host ${q(`Signed in by TenantHop as ${conn.upn}. The sign-in lasts about an hour; after that, run the job again from TenantHop.`)} -ForegroundColor DarkGray`
+      : `Write-Host 'Sign in with ${q(conn.upn).slice(1, -1)} when Microsoft asks. TenantHop never gives PowerShell the password.' -ForegroundColor DarkGray`
+  );
   L.push(MODULE_HELPER);
   L.push(logStart(logFile));
+  L.push(TENANT_CHECK);
   L.push(`Write-THLog 'start' ${q(task ? task.title : 'Typed commands')}`);
   L.push('$THConnected = @{}');
   for (const s of list) {
@@ -920,8 +969,10 @@ function buildScript({ tenantName, conn, taskId = '', values = {}, services = []
     L.push(`if (Use-THModule ${q(svc.module)} ${q(svc.install || svc.module)}) {
   try {
 ${indent(connectLines(s, conn, scopes), 4)}
-    $THConnected[${q(s)}] = $true
-    Write-Host ${q(`Connected to ${svc.name}.`)} -ForegroundColor Green
+    if (Test-THTenant ${q(s)} ${q(conn.tid || '')}) {
+      $THConnected[${q(s)}] = $true
+      Write-Host ${q(`Connected to ${svc.name}.`)} -ForegroundColor Green
+    } else { ${DISCONNECT_LINE(s)} }
   } catch { Write-Host "${svc.name}: $($_.Exception.Message)" -ForegroundColor Red; Write-THLog 'failed' ("Couldn't connect to ${svc.name}: " + $_.Exception.Message) }
 }`);
   }
@@ -967,6 +1018,8 @@ function customiseLines(task, list) {
 // choices and ticks): settings for the whole organisation, mostly.
 const canRunForMany = (task) => !!task && task.inputs.every((i) => i.kind === 'choice' || i.kind === 'check') && !task.servicesFor;
 
+const DISCONNECT_LINE = (s) => DISCONNECT[s] || '';
+
 const DISCONNECT = {
   exchange: 'Disconnect-ExchangeOnline -Confirm:$false -ErrorAction SilentlyContinue',
   compliance: 'Disconnect-ExchangeOnline -Confirm:$false -ErrorAction SilentlyContinue',
@@ -992,12 +1045,13 @@ function buildBulkScript({ targets, taskId, values = {}, logFile = '' }) {
   L.push(`Write-Host 'Each tenant is signed in to, done and signed out of in turn. Sign in with the account shown for each. TenantHop never gives PowerShell the password.' -ForegroundColor DarkGray`);
   L.push(MODULE_HELPER);
   L.push(logStart(logFile));
+  L.push(TENANT_CHECK);
   L.push(`$THReady = $true\n${list.map((x) => `if (-not (Use-THModule ${q(SERVICES[x].module)} ${q(SERVICES[x].install || SERVICES[x].module)})) { $THReady = $false }`).join('\n')}`);
   L.push('$THDone = @()');
   L.push('if ($THReady) {');
   targets.forEach((t, n) => {
     L.push(`Write-Host ''
-Write-Host ${q(`==== ${n + 1} of ${targets.length}: ${t.tenantName} (sign in as ${t.conn.upn})`)} -ForegroundColor Cyan
+Write-Host ${q(`==== ${n + 1} of ${targets.length}: ${t.tenantName} (${t.conn.env ? 'signed in by TenantHop as' : 'sign in as'} ${t.conn.upn})`)} -ForegroundColor Cyan
 $global:THLogT = ${n}
 if ((Read-Host 'Go ahead with this tenant? (Y = yes, N = skip it)') -notmatch '^[Yy]') { $THDone += ${q(`Skipped: ${t.tenantName}`)}; Write-THLog 'skipped' 'This tenant' } else {
 Write-THLog 'start' ${q(task.title)}
@@ -1005,7 +1059,7 @@ $THConnected = @{}`);
     for (const x of list) {
       L.push(`try {
 ${indent(connectLines(x, t.conn, scopes), 2)}
-  $THConnected[${q(x)}] = $true
+  if (Test-THTenant ${q(x)} ${q(t.conn.tid || '')}) { $THConnected[${q(x)}] = $true } else { ${DISCONNECT_LINE(x)} }
 } catch { Write-Host "${SERVICES[x].name}: $($_.Exception.Message)" -ForegroundColor Red; Write-THLog 'failed' ("Couldn't connect to ${SERVICES[x].name}: " + $_.Exception.Message) }`);
     }
     L.push(...customiseLines(task, list));
@@ -1119,4 +1173,13 @@ function menu() {
   };
 }
 
-module.exports = { q, buildScript, buildBulkScript, canRunForMany, encode, scriptFile, windowsLaunch, menu, taskById, cleanValues, TASKS, SERVICES };
+// What a window will connect to, and the Graph permissions it asks for (for signing in first).
+function needsOf({ taskId = '', values = {}, services = [], graphScopes = [] } = {}) {
+  const task = taskId ? taskById(taskId) : null;
+  const list = task ? servicesOf(task, cleanValues(task, values)) : [...new Set(services)].filter((s) => SERVICES[s]);
+  const gs = Array.isArray(graphScopes) ? graphScopes : String(graphScopes || '').split(/[\s,;]+/);
+  const scopes = [...new Set((task && task.scopes ? task.scopes : gs.filter(Boolean).length ? gs : DEFAULT_GRAPH_SCOPES).map((s) => String(s).trim()).filter((s) => /^[A-Za-z.]{3,80}$/.test(s)))];
+  return { services: list, scopes };
+}
+
+module.exports = { needsOf, q, buildScript, buildBulkScript, canRunForMany, encode, scriptFile, windowsLaunch, menu, taskById, cleanValues, TASKS, SERVICES };

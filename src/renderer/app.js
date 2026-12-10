@@ -1431,10 +1431,29 @@
           e.preventDefault();
           try {
             const o = gather();
-            const r = await call('ps:open', o);
+            err.textContent = '';
+            const go = $('form button.primary', root);
+            const label = go.textContent;
+            go.disabled = true;
+            go.textContent = 'Signing in…';
+            let r;
+            try {
+              r = await call('ps:open', o);
+            } finally {
+              go.disabled = false;
+              go.textContent = label;
+            }
             remember(o);
             close(true);
-            toast(o.others ? `PowerShell is opening for ${o.others.length + 1} tenants. It asks before each one, and shows which account to sign in with.` : `PowerShell is opening. Sign in as ${acc().email} when Microsoft asks.${r.copied ? ' The password is copied for 30 seconds.' : ''}`, { ms: 10000 });
+            const n = o.others ? o.others.length + 1 : 1;
+            toast(
+              r.signedIn
+                ? `PowerShell is opening, signed in by TenantHop${n > 1 ? ` (${r.signedIn} of ${n} tenants; it asks before each one)` : ` as ${acc().email}`}. No sign-in needed in PowerShell for Exchange or Graph.`
+                : o.others
+                  ? `PowerShell is opening for ${n} tenants. It asks before each one, and shows which account to sign in with.`
+                  : `PowerShell is opening. Sign in as ${acc().email} when Microsoft asks.${r.copied ? ' The password is copied for 30 seconds.' : ''}`,
+              { ms: 10000 }
+            );
           } catch (ex) {
             err.textContent = friendly(ex);
           }

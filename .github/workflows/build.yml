@@ -70,6 +70,11 @@ jobs:
       # Shared page files against Microsoft's real sign-in page, in Electron: three tabs opened and
       # closed in turn, without and with the cache. Fails the build if the page doesn't load or
       # can't be typed into.
+      # Every PowerShell job's script, as TenantHop writes it, must parse (pwsh is on the runner).
+      - name: PowerShell scripts parse
+        run: |
+          node test/ps/write-scripts.js "$RUNNER_TEMP/ps"
+          pwsh -NoProfile -File test/ps/parse.ps1 -Dir "$RUNNER_TEMP/ps"
       - name: Shared page files live check
         run: |
           npm install --no-audit --no-fund

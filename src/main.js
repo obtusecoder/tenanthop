@@ -743,19 +743,67 @@ function psConnection(tenant, account, partner) {
     partner: !!partner,
     org: onms || tenant.domain || '',
     spoAdmin: onms ? sharePointAdminUrl(onms) : '',
+    // For checking PowerShell reached the right organisation.
+    tid: /^[0-9a-f-]{36}$/i.test(tenant.tenantId || '') ? tenant.tenantId.toLowerCase() : '',
+    initial: onms,
   };
 }
 
-function psScript({ tenantId, accountId, taskId, values, services, graphScopes, partner, others, logFile = '' }) {
-  if (Array.isArray(others) && others.length) return psBulkScript([{ tenantId, accountId, partner }, ...others], taskId, values, logFile);
+// PowerShell signs in through TenantHop: the tenant's own isolated tab (signed in with its saved
+// details, like a report), then short-lived access keys for Exchange and Graph for that tenant
+// only, handed to the PowerShell window in environment variables. PowerShell then never shows
+// its own sign-in or uses Windows' list of accounts, so each window is kept to its tenant.
+// Returns { exo, graph, tid, initial } (any may be missing), or null if it couldn't.
+async function psSignIn(tenant, accountId, { exchange, graph, scopes }) {
+  if (!exchange && !graph) return null;
+  const job = { cancelled: false, status: {} };
+  const account = vault.account(tenant.id, accountId || undefined);
+  let tab = mainTabFor(tenant.id, account && account.id);
+  if (!tab) {
+    openTenant(tenant.id, { accountId: account && account.id });
+    tab = mainTabFor(tenant.id, account && account.id);
+  }
+  if (!tab) return null;
+  send('ui:toast', { text: `Signing in to ${tenant.name} for PowerShell…` });
+  await waitForSignIn(tab, job);
+  const ses = session.fromPartition(tab.partition);
+  const opts = { ses, parent: win, tenantName: tenant.name, tenant: reportAuthority(tenant), loginHint: account.email, allowPasskeys: signInFor(account).allowPasskeys, job, purpose: 'use PowerShell' };
+  // Graph always: it says which organisation this is (for the check) and its .onmicrosoft.com name.
+  const want = [...new Set(['User.Read', ...(graph ? scopes : [])])].map((x) => `https://graph.microsoft.com/${x}`);
+  const g = await reportSignIn.getToken('graph', { ...opts, scope: [...want, 'openid', 'profile'].join(' ') });
+  const out = { tid: g.tid || '', graph: graph ? g.accessToken : '' };
+  try {
+    const r = await net.fetch('https://graph.microsoft.com/v1.0/organization?$select=id,verifiedDomains', { headers: { Authorization: `Bearer ${g.accessToken}` } });
+    const j = await r.json();
+    const o = (j.value || [])[0] || {};
+    out.tid = o.id || out.tid;
+    out.initial = ((o.verifiedDomains || []).find((d) => d.isInitial) || {}).name || '';
+  } catch {
+    /* the check uses the key's own tenant ID */
+  }
+  if (exchange) {
+    try {
+      out.exo = (await reportSignIn.getToken('exchange', { ...opts, tenant: out.tid || opts.tenant })).accessToken;
+    } catch {
+      out.exo = ''; // PowerShell signs in to Exchange itself
+    }
+  }
+  return out;
+}
+
+function psScript({ tenantId, accountId, taskId, values, services, graphScopes, partner, others, logFile = '', signins = null }) {
+  if (Array.isArray(others) && others.length) return psBulkScript([{ tenantId, accountId, partner }, ...others], taskId, values, logFile, signins);
   const tenant = vault.get(tenantId);
   const unclear = cannotIdentify(tenant, vault.list());
   if (unclear) throw Object.assign(new Error('PS_UNCLEAR'), { detail: unclear.replace('run the report again', 'try again') });
   const account = vault.account(tenantId, accountId || undefined);
   if (!account || !account.email) throw Object.assign(new Error('PS_BAD_INPUT'), { detail: 'This tenant has no admin account saved. Add one with Edit.' });
+  const conn = psConnection(tenant, account, partner);
+  const si = signins && signins[0];
+  if (si) Object.assign(conn, { env: 'TH_0', tid: si.tid || conn.tid, initial: si.initial || conn.initial });
   const script = powershell.buildScript({
     tenantName: tenant.name,
-    conn: psConnection(tenant, account, partner),
+    conn,
     taskId,
     values,
     services,
@@ -766,7 +814,7 @@ function psScript({ tenantId, accountId, taskId, values, services, graphScopes, 
 }
 
 // One window running a job for several tenants in turn (each with its own sign-in).
-function psBulkScript(list, taskId, values, logFile = '') {
+function psBulkScript(list, taskId, values, logFile = '', signins = null) {
   const seen = new Set();
   const targets = [];
   for (const x of list.slice(0, 50)) {
@@ -777,7 +825,10 @@ function psBulkScript(list, taskId, values, logFile = '') {
     if (unclear) throw Object.assign(new Error('PS_UNCLEAR'), { detail: `${tenant.name}: ${unclear.replace('run the report again', 'try again')}` });
     const account = vault.account(x.tenantId, x.accountId || undefined);
     if (!account || !account.email) throw Object.assign(new Error('PS_BAD_INPUT'), { detail: `${tenant.name} has no admin account saved. Add one with Edit.` });
-    targets.push({ tenant, tenantName: tenant.name, conn: psConnection(tenant, account, x.partner) });
+    const conn = psConnection(tenant, account, x.partner);
+    const si = signins && signins[targets.length];
+    if (si) Object.assign(conn, { env: `TH_${targets.length}`, tid: si.tid || conn.tid, initial: si.initial || conn.initial });
+    targets.push({ tenant, tenantName: tenant.name, conn });
   }
   const script = powershell.buildBulkScript({ targets, taskId, values, logFile });
   return { script, tenant: targets[0].tenant, account: {}, many: targets.map((t) => t.tenant) };
@@ -788,7 +839,30 @@ function psBulkScript(list, taskId, values, logFile = '') {
 // into Activity (the window can't talk to TenantHop directly).
 const psLogDir = () => path.join(app.getPath('userData'), 'ps-log');
 
-function openPowerShell(opts) {
+async function openPowerShell(opts) {
+  // Checked first (tenant, account, job), before anything signs in.
+  psScript({ ...opts, logFile: '' });
+  // Sign in through TenantHop for each tenant, one after another (see psSignIn). A tenant that
+  // can't be signed in to this way (a partner account, or the sign-in didn't work) signs in in
+  // PowerShell instead, without Windows' account list.
+  const need = powershell.needsOf(opts);
+  const targets = [{ tenantId: opts.tenantId, accountId: opts.accountId, partner: opts.partner }, ...(Array.isArray(opts.others) ? opts.others : [])];
+  const signins = [];
+  const env = {};
+  for (const [i, t] of targets.slice(0, 50).entries()) {
+    let si = null;
+    if (!t.partner && (need.services.includes('exchange') || need.services.includes('graph'))) {
+      try {
+        si = await psSignIn(vault.get(t.tenantId), t.accountId, { exchange: need.services.includes('exchange'), graph: need.services.includes('graph'), scopes: need.scopes });
+      } catch (e) {
+        send('ui:toast', { kind: 'error', text: `${vault.get(t.tenantId).name}: TenantHop couldn't sign in for PowerShell (${e.detail || e.message}), so PowerShell will ask.` });
+      }
+    }
+    signins.push(si);
+    if (si && si.exo) env[`TH_${i}_EXO`] = si.exo;
+    if (si && si.graph) env[`TH_${i}_GRAPH`] = si.graph;
+  }
+  opts = { ...opts, signins };
   // Activity entries first, so the window's log can be filed under them.
   const pre = psScript({ ...opts, logFile: '' });
   const task = opts.taskId ? powershell.taskById(opts.taskId) : null;
@@ -820,7 +894,8 @@ function openPowerShell(opts) {
     const file = path.join(app.getPath('temp'), `tenanthop-ps-${crypto.randomBytes(6).toString('hex')}.ps1`);
     fs.writeFileSync(file, powershell.scriptFile(script), 'utf8');
     const how = powershell.windowsLaunch(exe, file);
-    child = spawn(how.command, how.args, { detached: true, stdio: 'ignore', windowsHide: true, windowsVerbatimArguments: true });
+    // The access keys go to the window in its environment only, never into a file.
+    child = spawn(how.command, how.args, { detached: true, stdio: 'ignore', windowsHide: true, windowsVerbatimArguments: true, env: { ...process.env, ...env } });
     child.on('exit', (code) => {
       if (code) send('ui:toast', { kind: 'error', text: `PowerShell didn't open (Windows said ${code}).` });
     });
@@ -836,11 +911,12 @@ function openPowerShell(opts) {
     ];
     const found = terms.map(([n, a]) => [onPathAny([n]), a]).find(([p]) => p);
     if (!found) throw new Error('PS_NO_TERMINAL');
-    child = spawn(found[0], [...found[1], exe, ...args], { detached: true, stdio: 'ignore' });
+    child = spawn(found[0], [...found[1], exe, ...args], { detached: true, stdio: 'ignore', env: { ...process.env, ...env } });
   }
   child.on('error', () => send('ui:toast', { kind: 'error', text: "PowerShell didn't start." }));
   child.unref();
-  if (opts.copyPassword && account.password && account.method !== 'passkey') copyTemporarily(account.password);
+  // Signed in already: no password needed in PowerShell, so it isn't copied.
+  if (opts.copyPassword && account.password && account.method !== 'passkey' && !signins.some((x) => x && (x.exo || x.graph))) copyTemporarily(account.password);
   // In the activity log: a moment until the window's log says more (read in by importPsLogs).
   try {
     for (const id of ids) vault.activityEnd(id);
@@ -849,7 +925,8 @@ function openPowerShell(opts) {
   }
   void tenant;
   void many;
-  return { exe: path.basename(exe), copied: !!(opts.copyPassword && account.password && account.method !== 'passkey') };
+  const signedIn = signins.filter((x) => x && (x.exo || x.graph)).length;
+  return { exe: path.basename(exe), signedIn, copied: !signedIn && !!(opts.copyPassword && account.password && account.method !== 'passkey') };
 }
 
 // Reads PowerShell job logs into Activity. A window may still be running, so a log is read
