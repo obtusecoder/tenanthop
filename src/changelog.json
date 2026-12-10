@@ -1,5 +1,12 @@
 [
   {
+    "version": "2.4.1",
+    "changes": [
+      "Fixed: opening a tenant could get stuck on Signing in, with Show the page now doing nothing. The shared page files added in 2.3.2 froze TenantHop while the tab loaded, so they're turned off until they can be done another way.",
+      "Bringing old reports up to date after an update no longer holds up the rest of the app while it works."
+    ]
+  },
+  {
     "version": "2.4.0",
     "changes": [
       "Export everything: one password-protected file with all of TenantHop (tenants and logins including the bin, accepted checks, Activity, every saved report, settings, prices and folders). Import it after moving computer or reinstalling Windows to carry on exactly where you were.",

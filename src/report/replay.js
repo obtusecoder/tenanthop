@@ -54,6 +54,8 @@ function replay(tape) {
     const o = {};
     for (const m of methods) {
       o[m] = async (...args) => {
+        // Let the rest of the app run between answers, so rebuilding a big report never holds it up.
+        await new Promise((r) => setImmediate(r));
         const x = tape.calls[keyOf(kind, m, args)];
         if (!x) throw Object.assign(new Error('Added to TenantHop after this report was made.'), { code: 'NOT_RECORDED' });
         if (x.err) throw errIn(x.err);

@@ -211,11 +211,7 @@ TenantHop closes a tenant's tabs (and clears its sign-in) once none of them has 
 
 ### Shared page files
 
-Microsoft's admin centres download the same page code (scripts, styles, fonts and images from Microsoft's content servers) for every tenant. TenantHop keeps one copy of it, encrypted with your vault's key, and every tenant's tab loads it from there, so admin centres open faster after the first time. It's the same thing a normal browser's cache does, shared between tenants.
-
-- Each tenant still has its own memory-only session and signs in with its own saved details. Sign-in and anything about a tenant (users, mail, settings) always come straight from Microsoft and are never kept.
-- Only files Microsoft marks as public and unchanging for at least a day are kept, until the date Microsoft gives. Up to 4 GB (4096 MB) is kept; the least recently used files go first.
-- **Settings → Security → Share Microsoft's page files between tenants** turns it on or off (on by default) and shows its size. **Clear** empties it. Turn it off if a Microsoft page ever misbehaves.
+Turned off in 2.4.1. In 2.3.2 and 2.4.0 it could freeze TenantHop while a tenant was signing in, so it's left out until it can be done another way.
 
 ### The toolbar
 

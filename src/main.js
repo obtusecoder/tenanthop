@@ -291,8 +291,12 @@ let pushTimer = null;
 
 // One encrypted copy of Microsoft's public page code for every tenant's tabs (see pagecache.js).
 let pageCache = null;
+// Turned off in 2.4.1: hooking Chromium's request interception into a tab froze the whole app
+// when the tab loaded (seen in a live check against Microsoft's sign-in page), so sign-in never
+// finished. Left out until it's been rebuilt another way and checked against the real pages.
+const SHARED_PAGE_FILES_AVAILABLE = false;
 function sharedPageFilesOn() {
-  return settings.pageCache !== false;
+  return SHARED_PAGE_FILES_AVAILABLE && settings.pageCache !== false;
 }
 function useSharedPageFiles(tab) {
   if (!pageCache || !sharedPageFilesOn() || tab.cacheOff || tab.view.webContents.isDestroyed()) return;
@@ -2197,7 +2201,8 @@ function appState() {
     licenceLeaveOut: cleanLeaveOut(settings.licenceLeaveOut),
     licencePeriods: cleanPeriods(settings.licencePeriods),
     notifications: settings.notifications !== false,
-    pageCache: settings.pageCache !== false,
+    pageCache: sharedPageFilesOn(),
+    pageCacheAvailable: SHARED_PAGE_FILES_AVAILABLE,
     brand: { name: (settings.brand && settings.brand.name) || '', logo: (settings.brand && settings.brand.logo) || '' },
     passwordDays: PASSWORD_DAYS_CHOICES.includes(Number(settings.passwordDays)) ? Number(settings.passwordDays) : 90,
     update: latestUpdate,
