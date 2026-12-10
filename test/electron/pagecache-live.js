@@ -39,13 +39,46 @@ app.whenReady().then(async () => {
     const w = new BrowserWindow({ show: false, width: 1200, height: 900, webPreferences: { session: ses } });
     const errors = [];
     w.webContents.on('console-message', (_e, level, message) => level >= 3 && errors.push(message));
-    const off = round === 0 ? null : attach(w.webContents.debugger, cache);
+    // Log every message and command, to see where it stops.
+    const real = w.webContents.debugger;
+    const t0 = Date.now();
+    const log = (...x) => console.log(`  [${Date.now() - t0} ms]`, ...x);
+    const dbg = {
+      isAttached: () => real.isAttached(),
+      attach: (v) => {
+        log('attach');
+        return real.attach(v);
+      },
+      detach: () => real.detach(),
+      sendCommand: (m, p) => {
+        log('send', m, p && p.requestId ? p.requestId : '');
+        return real.sendCommand(m, p).then(
+          (r) => {
+            log('done', m);
+            return r;
+          },
+          (e) => {
+            log('FAILED', m, e.message);
+            throw e;
+          }
+        );
+      },
+      on: (ev, fn) => real.on(ev, (...a) => {
+        if (ev === 'message') log('event', a[1], a[2] && a[2].request ? `${a[2].request.url.slice(0, 80)} ${a[2].responseStatusCode || ''}` : '');
+        return fn(...a);
+      }),
+      once: (ev, fn) => real.once(ev, fn),
+      removeListener: () => {},
+    };
+    const off = round === 0 ? null : attach(round === 1 ? dbg : real, cache);
+    const beat = setInterval(() => log('main process alive'), 2000);
     const t = Date.now();
     w.loadURL(URL).catch(() => {});
     console.log(`round ${round}: loading`);
     const ok = await waitFor(w, "!!document.querySelector('input[name=loginfmt]') && getComputedStyle(document.querySelector('input[name=loginfmt]')).display !== 'none'", 30000);
     const st = cache.stats();
     console.log(`round ${round}: email box ${ok ? 'shown' : 'NOT shown'} in ${Date.now() - t} ms; cache ${st.files} files, ${st.hits} hits, ${st.misses} misses${errors.length ? `; page errors: ${errors.slice(0, 3).join(' | ')}` : ''}`);
+    clearInterval(beat);
     if (!ok) failed = true;
     if (off) off();
     w.destroy();
