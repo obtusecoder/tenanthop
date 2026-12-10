@@ -47,6 +47,7 @@ const { renderClient, WHY } = require('./report/client');
 const { renderOverviewReport, overviewCsv } = require('./report/overview');
 const mailcheck = require('./mailcheck');
 const { makeDns } = require('./dnsquery');
+const { makeRdap } = require('./report/rdap');
 
 const CLIPBOARD_CLEAR_MS = 30 * 1000;
 const PASSWORD_FILL_LOADS = 3; // stop re-filling after this many sign-in page loads
@@ -1664,7 +1665,7 @@ async function collectReport(job, tenant, { graphToken, exoToken, exchangeError,
   reportProgress(job, { state: 'running' });
   // Microsoft's answers are kept with the report, so it can be built again with newer logic.
   const billing = billingToken ? billingClient(billingToken.accessToken, fetchFn) : null;
-  const rec = recorder({ graph, exchange, dns: makeDns(), billing });
+  const rec = recorder({ graph, exchange, dns: makeDns(), billing, rdap: makeRdap(fetchFn) });
   const data = await collect(rec.clients, { exchangeError, billingError, tenantId: tid, onProgress: (p) => reportProgress(job, p) });
   rec.tape.billingError = billingError || null;
   rec.tape.exchange = !!exchange;
@@ -2449,7 +2450,7 @@ function registerIpc() {
   });
   handle('reports:overviewPdf', () => saveOverviewPdf());
   handle('reports:overviewCsv', async (kind) => {
-    const NAMES = { security: 'security checks', licences: 'licences', renewals: 'renewals', changes: 'changes', mailboxes: 'mailboxes nearly full', billing: 'billing' };
+    const NAMES = { security: 'security checks', licences: 'licences', renewals: 'renewals', changes: 'changes', mailboxes: 'mailboxes nearly full', billing: 'billing', comingup: 'coming up' };
     if (!NAMES[kind]) throw new Error('BAD_INPUT');
     const r = await dialog.showSaveDialog(win, {
       title: `Export ${NAMES[kind]}`,

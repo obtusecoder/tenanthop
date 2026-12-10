@@ -3163,3 +3163,24 @@ details.pslog li.k-done b {
 .tp-bill .tp-mini {
   margin: 0;
 }
+
+/* Coming up: cards, app sign-ins, domain names, unused seats */
+ul.coming {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+ul.coming li {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+}
+ul.coming li > div {
+  flex: 1;
+  min-width: 0;
+}
+ul.coming li .bdot {
+  margin-top: 6px;
+}

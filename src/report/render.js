@@ -79,11 +79,13 @@ const PART_NAMES = {
   mailChecks: 'Mail domain checks',
   recentMail: 'Recent mail',
   billing: 'Billing',
+  apps: 'App secrets and certificates',
+  domainExpiry: 'Domain name renewals',
 };
 const TAB_OF = {
   org: 'overview', security: 'overview', ca: 'overview', secureScore: 'overview', licences: 'licences', renewals: 'licences', users: 'users', signins: 'users', roles: 'admins', mfa: 'admins',
   groups: 'groups', devices: 'devices', intune: 'devices', mobile: 'devices', exchange: 'mailboxes', mailboxes: 'mailboxes', mailboxSizes: 'mailboxes',
-  protocols: 'mailboxes', permissions: 'mailboxes', contacts: 'contacts', billing: 'billing', mailflow: 'mail', mailChecks: 'mail', dkim: 'mail', mailSettings: 'mail', recentMail: 'recent',
+  protocols: 'mailboxes', permissions: 'mailboxes', contacts: 'contacts', billing: 'billing', apps: 'admins', domainExpiry: 'overview', mailflow: 'mail', mailChecks: 'mail', dkim: 'mail', mailSettings: 'mail', recentMail: 'recent',
 };
 const P1 = 'Microsoft Entra ID P1, which comes with Microsoft 365 Business Premium, E3 and E5';
 
@@ -157,7 +159,7 @@ function overview(d, meta) {
   const domains = d.domains
     .filter((x) => x.verified)
     .sort((a, b) => Number(b.isDefault) - Number(a.isDefault) || Number(a.isInitial) - Number(b.isInitial) || a.name.localeCompare(b.name))
-    .map((x) => `${esc(x.name)}${x.isDefault ? ' <span class="dim">(default)</span>' : ''}${x.type === 'Federated' ? ' <span class="dim">(federated)</span>' : ''}`)
+    .map((x) => `${esc(x.name)}${x.isDefault ? ' <span class="dim">(default)</span>' : ''}${x.type === 'Federated' ? ' <span class="dim">(federated)</span>' : ''}${domainRenewal(d, x.name)}`)
     .join('<br>');
   const caOn = d.security.caPolicies ? d.security.caPolicies.filter((p) => p.state === 'On').length : null;
 
@@ -284,9 +286,39 @@ function licenceTable(list, id, filter = true, now = Date.now()) {
   );
 }
 
+// "renew by 3 Mar 2027" after a domain, from the public registries, if it's the registered name.
+function domainRenewal(d, name) {
+  const x = (d.domainExpiry || []).find((e) => e.domain === String(name).toLowerCase());
+  if (!x || !x.expires) return '';
+  const now = d.generatedAt || Date.now();
+  const soon = x.expires < now + 60 * DAY;
+  return ` <span class="${soon ? 'warn-t' : 'dim'}">${x.expires < now ? 'ran out' : 'renew by'} ${esc(date(x.expires))}${x.registrar ? `, ${esc(x.registrar)}` : ''}</span>`;
+}
+
+// Apps that sign in with a secret or certificate, soonest to run out first.
+function appCredsPart(d) {
+  const list = d.appCreds || [];
+  if (!list.length) return d.notes.apps ? `<section><h2>App secrets and certificates</h2>${note(d, 'apps')}</section>` : '';
+  const now = d.generatedAt || Date.now();
+  const KIND = { secret: 'Secret', certificate: 'Certificate', sso: 'Single sign-on certificate' };
+  return `<section><h2>App secrets and certificates <span class="dim">${list.length}</span></h2>
+    <p class="lead small">Scanners, accounts software, backup tools and other apps sign in to Microsoft 365 with a secret or certificate that runs out. When it does, the app stops working until a new one is made (Entra admin centre, App registrations, the app, Certificates &amp; secrets) and put into the app. The date shown is the latest one the app has.</p>
+    ${table(
+      'appcreds',
+      [{ label: 'App', wide: true }, { label: 'Kind' }, { label: 'Runs out' }, { label: 'Status' }],
+      list.map((c) => [
+        cell(esc(c.app), c.app.toLowerCase()),
+        cell(esc(KIND[c.kind] || c.kind), c.kind),
+        cell(`<span class="nw">${esc(date(c.end))}</span>`, c.end),
+        cell(c.end <= now ? tag('Ran out', 'bad') : c.end < now + 30 * DAY ? tag('Within 30 days', 'warn') : c.end < now + 90 * DAY ? '<span class="dim">Within 90 days</span>' : '<span class="mute">OK</span>', c.end),
+      ]),
+      { filter: list.length > 10 }
+    )}</section>`;
+}
+
 function admins(d) {
   const byId = new Map(d.users.map((u) => [u.id, u]));
-  if (!d.roles.length) return note(d, 'roles') || '<p class="empty">No admin roles found.</p>';
+  if (!d.roles.length) return (note(d, 'roles') || '<p class="empty">No admin roles found.</p>') + appCredsPart(d);
   return (
     note(d, 'roles', 'mfa') +
     d.roles
@@ -307,7 +339,8 @@ function admins(d) {
           { filter: false }
         )}</section>`
       )
-      .join('')
+      .join('') +
+    appCredsPart(d)
   );
 }
 
@@ -995,6 +1028,7 @@ function summary(d) {
       .map((l) => ({ name: l.name, subs: l.subs.filter((x) => !x.ended).map((x) => ({ seats: x.seats, next: x.next || null, created: x.created || null, trial: !!x.trial, autoRenew: x.autoRenew == null ? null : x.autoRenew })) })),
     // Who's billed and how they pay (cards by type and last 4 digits only).
     billing: billingSummary(d),
+    comingUp: comingUp(d),
     renewals: renewals(d),
     users: d.users.filter((u) => !u.guest).length,
     mailboxes: d.notes.exchange || d.notes.mailboxes ? null : d.mailboxes.length,
@@ -1002,6 +1036,66 @@ function summary(d) {
     partial: missing.length > 0,
     missing: missing.map((p) => ({ name: p.name, kind: p.kind })),
   };
+}
+
+// A card's expiry ("03/2028", "3/2028" or "2028-03") as the last moment of that month.
+function cardEnd(expires) {
+  const s = String(expires || '').trim();
+  let m = /^(\d{1,2})\s*\/\s*(\d{2}|\d{4})$/.exec(s);
+  let month;
+  let year;
+  if (m) {
+    month = Number(m[1]);
+    year = Number(m[2].length === 2 ? `20${m[2]}` : m[2]);
+  } else if ((m = /^(\d{4})-(\d{1,2})/.exec(s))) {
+    year = Number(m[1]);
+    month = Number(m[2]);
+  } else return null;
+  if (!(month >= 1 && month <= 12)) return null;
+  return Date.UTC(year, month, 1) - 1;
+}
+
+/**
+ * Dated things coming up for a tenant, for the Overview and tenant page to remind about:
+ * [{ kind: 'card'|'app'|'domain'|'seats', at, text, ... }]. The window decides how near is near.
+ */
+function comingUp(d) {
+  const out = [];
+  const b = d.billing && !d.billing.why ? d.billing : null;
+  // Cards that run out before the next renewal they'd pay for.
+  if (b) {
+    for (const p of b.profiles || []) {
+      const renewing = (b.subs || []).filter((x) => ACTIVE_BILLING(x) && x.autoRenew !== false && x.termEnd && (!x.profileId || !p.id || x.profileId === p.id)).sort((x, y) => x.termEnd - y.termEnd);
+      for (const c of p.cards || []) {
+        const end = cardEnd(c.expires);
+        if (!end) continue;
+        const next = renewing.find((x) => x.termEnd > end) ? renewing.find((x) => x.termEnd > end) : null;
+        const card = `${c.brand || 'Card'}${c.last4 ? ` ending ${c.last4}` : ''}`;
+        out.push({
+          kind: 'card',
+          at: end,
+          card,
+          before: next ? { name: next.name, at: next.termEnd } : null,
+          text: next ? `${card} expires ${c.expires}, before ${next.name} renews` : `${card} expires ${c.expires}`,
+        });
+      }
+    }
+  }
+  // App secrets and certificates.
+  const KIND = { secret: 'secret', certificate: 'certificate', sso: 'single sign-on certificate' };
+  for (const c of d.appCreds || []) out.push({ kind: 'app', at: c.end, text: `${c.app}: its ${KIND[c.kind] || c.kind} runs out` });
+  // Domain names.
+  for (const x of d.domainExpiry || []) if (x.expires) out.push({ kind: 'domain', at: x.expires, text: `${x.domain} has to be renewed${x.registrar ? ` with ${x.registrar}` : ''}` });
+  // Seats nobody uses, before the subscription renews (most can only be lowered then).
+  for (const l of d.licences || []) {
+    if (l.free || !l.total) continue;
+    const spare = Math.max(0, l.total - (l.used || 0));
+    if (!spare) continue;
+    const next = (l.subs || []).filter((x) => !x.ended && !x.trial && x.next && x.autoRenew !== false).sort((x, y) => x.next - y.next)[0];
+    if (!next) continue;
+    out.push({ kind: 'seats', at: next.next, licence: l.name, spare, seats: next.seats, text: `${spare} unused ${l.name} seat${spare === 1 ? '' : 's'}: lower the number before it renews` });
+  }
+  return out.sort((x, y) => x.at - y.at).slice(0, 60);
 }
 
 function billingSummary(d) {

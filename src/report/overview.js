@@ -332,6 +332,11 @@ function overviewCsv(tenants, kind, { now = Date.now(), prices = {}, leaveOut = 
         if (g.n > g.items.length) rows.push([t.name, day(s.changesSince), day(t.meta.createdAt), g.title, `and ${g.n - g.items.length} more (see the report)`]);
       }
     }
+  } else if (kind === 'comingup') {
+    rows.push(['Tenant', 'What', 'Date', 'Kind']);
+    const KIND = { card: 'Card', app: 'App sign-in', domain: 'Domain name', seats: 'Unused seats' };
+    const list = withMeta.flatMap((t) => (t.meta.summary.comingUp || []).map((x) => ({ ...x, tenant: t.name }))).filter((x) => x.at > now - 60 * 864e5 && x.at < now + 90 * 864e5).sort((a, b) => a.at - b.at);
+    for (const x of list) rows.push([x.tenant, x.text, day(x.at), KIND[x.kind] || x.kind]);
   } else if (kind === 'billing') {
     rows.push(['Tenant', 'Billed to', 'Email', 'Cards', 'Active subscriptions', 'Auto-renew off', 'Note']);
     for (const t of withMeta) {

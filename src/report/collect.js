@@ -124,7 +124,7 @@ function friendlyError(e) {
  * @param {{graph, exchange}} clients  exchange may be null (no Exchange sign-in)
  * @param {{onProgress?, now?, exchangeError?}} opts
  */
-async function collect({ graph, exchange, dns = null, billing = null }, { onProgress = () => {}, now = Date.now(), exchangeError = null, billingError = null, tenantId = '' } = {}) {
+async function collect({ graph, exchange, dns = null, billing = null, rdap = null }, { onProgress = () => {}, now = Date.now(), exchangeError = null, billingError = null, tenantId = '' } = {}) {
   const data = {
     generatedAt: now,
     org: null,
@@ -149,6 +149,8 @@ async function collect({ graph, exchange, dns = null, billing = null }, { onProg
     mailSettings: null,
     recentMail: [],
     billing: null, // { accounts, profiles, subs, why } from Microsoft's billing API
+    appCreds: [], // apps that sign in with a secret or certificate, and when it runs out
+    domainExpiry: [], // { domain, expires, registrar } from the public domain registries
     notes: {}, // section -> why it is missing or partial
     noteKinds: {}, // section -> 'licence' | 'permission' | 'error' | 'info'
   };
@@ -715,6 +717,60 @@ async function collect({ graph, exchange, dns = null, billing = null }, { onProg
     });
   }
 
+  // ---------------------------------------------------------- App secrets and certificates
+  // Scanners, Xero, backup tools and the like sign in to Microsoft 365 as an app, with a
+  // secret or certificate that runs out after a year or two; when it does they quietly stop.
+  step('apps', 'App secrets and certificates', async () => {
+    const apps = await graph.all('applications?$select=id,appId,displayName,passwordCredentials,keyCredentials&$top=999');
+    const out = [];
+    for (const a of apps) {
+      for (const [kind, list] of [
+        ['secret', a.passwordCredentials || []],
+        ['certificate', (a.keyCredentials || []).filter((k) => !k.usage || /verify/i.test(k.usage))],
+      ]) {
+        const ends = list.map((c) => ({ end: toMs(c.endDateTime), name: c.displayName || '' })).filter((c) => c.end);
+        if (!ends.length) continue;
+        const latest = ends.reduce((x, y) => (y.end > x.end ? y : x));
+        out.push({ app: a.displayName || a.appId || 'App', appId: a.appId || '', kind, end: latest.end, name: latest.name, count: ends.length });
+      }
+    }
+    // Single sign-on apps (SAML) have a signing certificate of their own.
+    try {
+      const sps = await graph.all("servicePrincipals?$select=appId,displayName,preferredTokenSigningKeyEndDateTime,accountEnabled&$filter=preferredSingleSignOnMode eq 'saml'&$top=999");
+      for (const sp of sps) {
+        const end = toMs(sp.preferredTokenSigningKeyEndDateTime);
+        if (end && sp.accountEnabled !== false) out.push({ app: sp.displayName || sp.appId || 'App', appId: sp.appId || '', kind: 'sso', end, name: '', count: 1 });
+      }
+    } catch (e) {
+      if (e && e.code === 'NOT_RECORDED') throw e;
+      /* single sign-on certificates are a bonus */
+    }
+    data.appCreds = out.sort((x, y) => x.end - y.end);
+  });
+
+  // ---------------------------------------------------------- Domain names
+  // When each of the tenant's domain names has to be renewed with its registrar.
+  if (rdap) {
+    step('domainExpiry', 'Domain names', async () => {
+      const { domainsToCheck } = require('./rdap');
+      const names = domainsToCheck(data.domains);
+      const out = [];
+      let failed = 0;
+      await mapLimit(names.slice(0, 30), 4, async (domain) => {
+        try {
+          const r = await rdap.lookup(domain);
+          out.push({ domain, expires: r.expires, registrar: r.registrar, notFound: !!r.notFound });
+        } catch (e) {
+          if (e && e.code === 'NOT_RECORDED') throw e;
+          failed++;
+          out.push({ domain, expires: null, registrar: '', failed: true });
+        }
+      });
+      data.domainExpiry = out.sort((a, b) => (a.expires || Infinity) - (b.expires || Infinity));
+      if (failed && failed === names.length) throw new Error("The domain registries couldn't be reached");
+    });
+  }
+
   // ---------------------------------------------------------- Billing
   // Who's billed, how they pay and whether each subscription renews by itself. Optional:
   // Microsoft only shares this for billing accounts on the Microsoft Customer Agreement, and
@@ -740,7 +796,7 @@ async function collect({ graph, exchange, dns = null, billing = null }, { onProg
     try {
       await s.fn();
     } catch (e) {
-      note(s.key, friendlyError(e), s.key === 'billing' ? 'info' : errorKind(e, s.key));
+      note(s.key, friendlyError(e), ['billing', 'domainExpiry', 'apps'].includes(s.key) ? 'info' : errorKind(e, s.key));
     }
   }
   onProgress({ step: 'Building the report', done: steps.length, total: steps.length });
@@ -954,6 +1010,19 @@ function findings(d, now = Date.now()) {
   const soon = d.licences.filter((l) => !expiring.includes(l) && l.nextDate && l.nextDate - now <= 30 * DAY && l.nextDate >= now - DAY);
   const trials = soon.filter((l) => l.trial);
   if (trials.length) add('warn', `Trial ending within 30 days: ${trials.map((l) => `${l.name} (${new Date(l.nextDate).toISOString().slice(0, 10)})`).join(', ')}.`, 'licences');
+
+  // App secrets and certificates that have run out or run out within 30 days.
+  const ymd = (ms) => new Date(ms).toISOString().slice(0, 10);
+  const KIND = { secret: 'secret', certificate: 'certificate', sso: 'single sign-on certificate' };
+  const creds = (d.appCreds || []).filter((c) => c.end < now + 30 * DAY && c.end > now - 60 * DAY);
+  const credGone = creds.filter((c) => c.end <= now);
+  const credSoon = creds.filter((c) => c.end > now);
+  if (credGone.length) add('bad', `App ${credGone.length === 1 ? 'sign-in has' : 'sign-ins have'} run out, so ${credGone.length === 1 ? 'that app has' : 'those apps have'} probably stopped working: ${credGone.map((c) => `${c.app} (${KIND[c.kind]}, ${ymd(c.end)})`).join(', ')}.`, 'admins');
+  if (credSoon.length) add('warn', `App ${credSoon.length === 1 ? 'sign-in runs' : 'sign-ins run'} out within 30 days: ${credSoon.map((c) => `${c.app} (${KIND[c.kind]}, ${ymd(c.end)})`).join(', ')}.`, 'admins');
+
+  // Domain names that have to be renewed with the registrar soon.
+  const doms = (d.domainExpiry || []).filter((x) => x.expires && x.expires < now + 60 * DAY);
+  if (doms.length) add(doms.some((x) => x.expires < now + 14 * DAY) ? 'bad' : 'warn', `Domain name${doms.length === 1 ? '' : 's'} to renew with the registrar: ${doms.map((x) => `${x.domain} (${x.expires < now ? 'ran out' : 'runs out'} ${ymd(x.expires)}${x.registrar ? `, ${x.registrar}` : ''})`).join(', ')}. When a domain lapses, its email and website stop.`, 'overview');
   const renewing = soon.filter((l) => !l.trial && !l.free);
   if (renewing.length) add('info', `Renewing or ending within 30 days: ${renewing.map((l) => l.name).join(', ')}.`, 'licences');
 

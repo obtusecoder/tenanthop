@@ -30,6 +30,12 @@ function clients({ noPremium = false, noIntune = false, noExchange = false, evil
       { id: 'contoso.com', isDefault: true, isInitial: false, isVerified: true, authenticationType: 'Managed', supportedServices: ['Email', 'OfficeCommunicationsOnline'] },
       { id: 'contoso.onmicrosoft.com', isDefault: false, isInitial: true, isVerified: true, authenticationType: 'Managed', supportedServices: ['Email'] },
     ]],
+    ['applications', () => [
+      { id: 'a1', appId: 'app-scan', displayName: 'Scan to email', passwordCredentials: [{ displayName: 'old', endDateTime: iso(NOW - 300 * DAY) }, { displayName: 'printer', endDateTime: iso(NOW + 12 * DAY) }], keyCredentials: [] },
+      { id: 'a2', appId: 'app-xero', displayName: 'Xero', passwordCredentials: [{ displayName: 'key', endDateTime: iso(NOW + 400 * DAY) }], keyCredentials: [{ usage: 'Verify', endDateTime: iso(NOW + 20 * DAY) }] },
+      { id: 'a3', appId: 'app-none', displayName: 'No secrets', passwordCredentials: [], keyCredentials: [] },
+    ]],
+    ['servicePrincipals', () => [{ appId: 'sp-sso', displayName: 'Payroll SSO', preferredTokenSigningKeyEndDateTime: iso(NOW + 45 * DAY), accountEnabled: true }]],
     ['subscribedSkus', () => [
       { skuId: SKU.SPB, skuPartNumber: 'SPB', appliesTo: 'User', capabilityStatus: 'Enabled', consumedUnits: 4, prepaidUnits: { enabled: 5, warning: 0, suspended: 0 } },
       { skuId: SKU.EXO, skuPartNumber: 'EXCHANGESTANDARD', appliesTo: 'User', capabilityStatus: 'Enabled', consumedUnits: 1, prepaidUnits: { enabled: 1, warning: 0, suspended: 0 } },

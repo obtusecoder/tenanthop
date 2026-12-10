@@ -2761,6 +2761,10 @@
                     .join('')}</ul></section>`
                 : ''
             }
+            ${(() => {
+              const items = r ? comingSoon(s) : [];
+              return items.length ? `<section class="tp-sec"><div class="tp-sh"><h3>Coming up</h3></div>${comingUpList(items, null, r)}</section>` : '';
+            })()}
             ${r ? `<section class="tp-sec"><div class="tp-sh"><h3>Billing</h3><button class="link-btn" data-ropen="${esc(r.id)}" data-part="billing">Open in the report</button></div>${billingSection(s.billing)}</section>` : ''}
             ${
               (s.mailboxFull || []).length
@@ -2827,6 +2831,50 @@
       };
   }
 
+  // ---- Coming up: cards, app sign-ins, domain names and unused seats, when they're near.
+  // How near counts as near depends on the kind; items stay until they're dealt with.
+  const COMING_KIND = { card: 'Card', app: 'App sign-in', domain: 'Domain name', seats: 'Unused seats' };
+  function comingSoon(s, now = Date.now()) {
+    const D = 864e5;
+    const prices = monthlyPrices();
+    return (s.comingUp || [])
+      .filter((x) => {
+        if (x.kind === 'card') return x.at > now - 30 * D && (x.before ? x.at < now + 90 * D : x.at < now + 30 * D);
+        if (x.kind === 'app') return x.at > now - 60 * D && x.at < now + 30 * D;
+        if (x.kind === 'domain') return x.at > now - 30 * D && x.at < now + 60 * D;
+        if (x.kind === 'seats') return x.at > now && x.at < now + 14 * D;
+        return false;
+      })
+      .map((x) => {
+        const gone = x.at <= now;
+        let when = gone ? `${x.kind === 'card' ? 'Expired' : 'Ran out'} ${shortDate(x.at)}` : `${x.kind === 'seats' ? 'Renews' : x.kind === 'card' ? 'Expires' : 'By'} ${shortDate(x.at)}`;
+        let extra = '';
+        if (x.kind === 'card' && x.before) extra = `${x.before.name} renews ${shortDate(x.before.at)}: update the card first or the payment fails.`;
+        if (x.kind === 'seats') {
+          const save = (prices[x.licence] || 0) * x.spare;
+          extra = `${save ? `Saves ${money(save)} a month. ` : ''}In the admin centre: Billing, Your products, ${x.licence}, lower the number of licences before it renews.`;
+        }
+        if (x.kind === 'domain') extra = 'Renew it with the registrar, or email and the website stop when it lapses.';
+        if (x.kind === 'app') extra = 'Make a new secret or certificate in Entra (App registrations) and put it into the app.';
+        return { ...x, gone, when, extra, level: gone || (x.kind === 'card' && x.before) || x.at < now + 7 * D ? 'bad' : 'warn' };
+      });
+  }
+
+  function comingUpList(items, t, r) {
+    return `<ul class="coming">${items
+      .map(
+        (x) => `<li class="${x.level}"><i class="bdot ${x.level}"></i><div><b>${esc(x.text)}</b> <span class="${x.level === 'bad' ? 'bad-t' : 'warn-text'} small">${esc(x.when)}</span>${t ? ` <span class="muted small">${esc(t.name)}</span>` : ''}<br><span class="muted small">${esc(x.extra)}</span></div>${r ? `<button class="link-btn" data-ropen="${esc(r.id)}" data-part="${x.kind === 'card' || x.kind === 'seats' ? 'billing' : x.kind === 'app' ? 'admins' : 'overview'}">Open</button>` : ''}</li>`
+      )
+      .join('')}</ul>`;
+  }
+
+  function ovComingUp(rows) {
+    const all = rows.flatMap((x) => comingSoon(x.s).map((c) => ({ ...c, t: x.t, r: x.r }))).sort((a, b) => a.at - b.at);
+    if (!all.length) return '<p class="muted">Nothing coming up: no cards expiring before a renewal, app sign-ins running out within 30 days, domain names to renew within 60 days, or unused seats on a subscription renewing in the next 2 weeks.</p>';
+    return `<p class="hint">Cards expiring before a renewal, app secrets and certificates running out within 30 days, domain names to renew within 60 days, and unused seats on subscriptions renewing in the next 2 weeks (most subscriptions can only be lowered at renewal). From each tenant's newest report.</p>
+      ${all.map((c) => comingUpList([c], c.t, c.r)).join('')}`;
+  }
+
   // ---- Today, at the top of the Overview: what needs doing now, across every tenant
   function todayHtml(rows) {
     const now = Date.now();
@@ -2835,9 +2883,11 @@
     const stale = rows.filter((x) => isStale(x.r));
     const never = state.tenants.filter((t) => !rows.some((x) => x.t.id === t.id));
     const toFix = rows.filter((x) => Array.isArray(x.s.baseline) && baseOf(x.t, x.s).some((b) => b.status === 'bad')).length;
+    const coming = rows.reduce((n, x) => n + comingSoon(x.s, now).length, 0);
     const tiles = [
       urgent && { n: urgent, text: `change${urgent === 1 ? '' : 's'} to check today`, cls: 'bad', act: 'urgent' },
       toFix && { n: toFix, text: `tenant${toFix === 1 ? '' : 's'} with something to fix`, cls: 'bad', act: 'security' },
+      coming && { n: coming, text: `thing${coming === 1 ? '' : 's'} coming up`, cls: 'warn', act: 'comingup' },
       renewSoon && { n: renewSoon, text: `renewal${renewSoon === 1 ? '' : 's'} or trial${renewSoon === 1 ? '' : 's'} this week`, cls: 'warn', act: 'renewals' },
       stale.length && { n: stale.length, text: `report${stale.length === 1 ? '' : 's'} over ${REPORT_OLD_DAYS} days old`, cls: '', act: 'stale', ids: stale.map((x) => x.t.id) },
       never.length && { n: never.length, text: `tenant${never.length === 1 ? '' : 's'} with no report`, cls: '', act: 'never', ids: never.map((t) => t.id) },
@@ -2980,6 +3030,7 @@
     ['changes', 'Changes'],
     ['renewals', 'Renewals'],
     ['billing', 'Billing'],
+    ['comingup', 'Coming up'],
     ['mailboxes', 'Mailboxes'],
   ];
 
@@ -3071,7 +3122,7 @@
     const renew = rows.flatMap((x) => (x.s.renewals || []).map((l) => ({ ...l, t: x.t, billing: x.s.billing }))).filter((l) => l.at <= now + 120 * 864e5).sort((a, b) => a.at - b.at);
     const full = rows.flatMap((x) => (x.s.mailboxFull || []).map((m) => ({ ...m, t: x.t, r: x.r }))).sort((a, b) => b.pct - a.pct);
     const toFix = withBase.reduce((n, x) => n + x.base.filter((b) => b.status === 'bad').length, 0);
-    const counts = { security: toFix, licences: paidCount ? (waste ? money(waste) : paidCount) : 0, changes: changed.length, renewals: renew.filter((l) => l.at <= now + 30 * 864e5).length, billing: rows.reduce((n, x) => n + ((x.s.billing && x.s.billing.autoRenewOff) || []).length, 0), mailboxes: full.length };
+    const counts = { security: toFix, licences: paidCount ? (waste ? money(waste) : paidCount) : 0, changes: changed.length, renewals: renew.filter((l) => l.at <= now + 30 * 864e5).length, billing: rows.reduce((n, x) => n + ((x.s.billing && x.s.billing.autoRenewOff) || []).length, 0), comingup: rows.reduce((n, x) => n + comingSoon(x.s, now).length, 0), mailboxes: full.length };
     const tab = ovTab();
     if (rows.length && !seenOverview()) {
       try {
@@ -3098,7 +3149,7 @@
         }
         <div class="ov-tabs" role="tablist">${OV_TABS.map(([k, label]) => `<button role="tab" data-ov-tab="${k}" class="${tab === k ? 'on' : ''}" aria-selected="${tab === k}">${label}${counts[k] ? `<span class="ct${k === 'security' ? ' bad' : ''}">${esc(String(counts[k]))}</span>` : ''}</button>`).join('')}</div>
         <div class="ov-body">${
-          tab === 'security' ? ovSecurity(withBase, rows) : tab === 'licences' ? ovLicences(lic, waste, rows) : tab === 'changes' ? ovChanges(changed) : tab === 'renewals' ? ovRenewals(renew) : tab === 'billing' ? ovBilling(rows) : ovMailboxes(full, rows)
+          tab === 'security' ? ovSecurity(withBase, rows) : tab === 'licences' ? ovLicences(lic, waste, rows) : tab === 'changes' ? ovChanges(changed) : tab === 'renewals' ? ovRenewals(renew) : tab === 'billing' ? ovBilling(rows) : tab === 'comingup' ? ovComingUp(rows) : ovMailboxes(full, rows)
         }</div>
       </div>`;
     paint(el);
