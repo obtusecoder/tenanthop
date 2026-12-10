@@ -24,7 +24,8 @@ app.whenReady().then(async () => {
       return orig(m, p);
     };
     let off = null;
-    if (T !== 'navigation') off = attach(dbg, cache);
+    if (process.env.CLOSE === 'noattach2' && round === 2) log('round 2 without the cache');
+    else if (T !== 'navigation') off = attach(dbg, cache);
     else w.webContents.once('did-start-navigation', () => (off = attach(dbg, cache)));
     log('attached', !!off);
     log(`round ${round} loading`);
@@ -44,6 +45,16 @@ app.whenReady().then(async () => {
       w.destroy();
     } else if (process.env.CLOSE === 'keep') {
       /* leave it open */
+    } else if (process.env.CLOSE === 'wait') {
+      if (off) off();
+      w.destroy();
+      await new Promise((r) => setTimeout(r, 1500));
+      log('waited');
+    } else if (process.env.CLOSE === 'close') {
+      if (off) off();
+      w.webContents.close();
+      w.close();
+      await new Promise((r) => setTimeout(r, 300));
     } else w.destroy();
     if (!ok) app.exit(1);
   }
