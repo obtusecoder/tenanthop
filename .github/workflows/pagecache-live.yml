@@ -12,7 +12,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 20
-      - run: npm ci --no-audit --no-fund
+      - run: npm install --no-audit --no-fund
       - name: Old code (2.4.0)
         continue-on-error: true
         run: xvfb-run -a npx electron --no-sandbox test/electron/pagecache-live.js test/electron/old-pagecache.js
