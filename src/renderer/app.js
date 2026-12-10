@@ -3279,14 +3279,21 @@
         (b.onclick = () => {
           const a = b.dataset.today;
           if (a === 'urgent') return $('#ov-urgent', el) && $('#ov-urgent', el).scrollIntoView({ behavior: 'smooth', block: 'center' });
-          if (a === 'stale' || a === 'never') return runReportsFor(b.dataset.ids.split(','));
+          if (a === 'stale' || a === 'never') {
+            const list = b.dataset.ids.split(',');
+            return runManyDialog({
+              only: list,
+              title: a === 'never' ? 'Tenants with no report' : `Reports over ${REPORT_OLD_DAYS} days old`,
+              lead: a === 'never' ? `${list.length === 1 ? 'This tenant has' : `These ${list.length} tenants have`} no report yet. Tick the ones to run.` : `${list.length === 1 ? "This tenant's newest report is" : `These ${list.length} tenants' newest reports are`} over ${REPORT_OLD_DAYS} days old. Tick the ones to run again.`,
+            });
+          }
           state.overviewTab = a;
           if (a === 'security') state.overviewProblems = true;
           renderOverview(el);
         })
     );
     $$('[data-ov-page]', el).forEach((b) => (b.onclick = () => openTenantPage(b.dataset.ovPage)));
-    $('[data-run-many]', el).onclick = runManyDialog;
+    $('[data-run-many]', el).onclick = () => runManyDialog();
     $('[data-ov-monthly]', el).onclick = () => makeMonthly(el);
     $$('[data-monthly-make]', el).forEach((b) => (b.onclick = () => makeMonthly(el)));
     $$('[data-monthly-skip]', el).forEach(
@@ -3792,7 +3799,7 @@
         <div id="rpeople"></div>
         <div id="rtable"></div>
       </div>`;
-    $('[data-run-many]', el).onclick = runManyDialog;
+    $('[data-run-many]', el).onclick = () => runManyDialog();
     const rs = $('#rsearch', el);
     let timer = null;
     rs.oninput = () => {
@@ -3889,12 +3896,16 @@
   }
 
   // Pick tenants (by tag or one by one) and queue a report for each.
-  async function runManyDialog() {
-    const tenants = [...state.tenants].sort((a, b) => a.name.localeCompare(b.name));
-    if (!tenants.length) return toast('Add a tenant first.');
-    const tags = allTags();
+  // only: show just these tenants (from the Overview's "no report" or "over 30 days old"),
+  // none ticked, so you pick which to run.
+  async function runManyDialog({ only = null, title = 'Run reports for several tenants', lead = '' } = {}) {
+    const tenants = [...state.tenants].filter((t) => !only || only.includes(t.id)).sort((a, b) => a.name.localeCompare(b.name));
+    if (!tenants.length) return toast(only ? 'Those tenants are no longer saved.' : 'Add a tenant first.');
+    const tags = only ? [] : allTags();
     const ids = await modal(
-      `<form novalidate><h2>Run reports for several tenants</h2>
+      `<form novalidate><h2>${esc(title)}</h2>
+        ${lead ? `<p>${esc(lead)}</p>` : ''}
+        ${only ? '<div class="row chips"><button type="button" class="chip" data-pick-all>Tick all</button><button type="button" class="chip" data-pick-none>None</button></div>' : ''}
         <p class="muted">Up to 3 reports run at the same time. Sign-ins happen one tenant at a time: if one needs you to sign in or do MFA, TenantHop opens it and waits for you, then signs in the next while the others carry on.</p>
         ${tags.length ? `<div class="row chips">${tags.map((t) => `<button type="button" class="chip" data-pick-tag="${esc(t)}">${esc(t)}</button>`).join('')}<button type="button" class="chip" data-pick-all>All</button><button type="button" class="chip" data-pick-none>None</button></div>` : ''}
         <div class="picklist">${tenants

@@ -275,7 +275,7 @@ All but the password badge come from the tenant's newest report, so run a report
 
 The **Overview** page puts every tenant side by side, from its newest report (made with 1.8.0 or later; run reports again with 1.9.0 for the newer checks, mailbox sizes and renewals).
 
-**Today**, at the top, counts what needs doing now across every tenant: changes to check, tenants with something to fix, things coming up, renewals or trials this week, reports more than 30 days old and tenants with no report. Click one to go to it (or, for old and missing reports, to run them).
+**Today**, at the top, counts what needs doing now across every tenant: changes to check, tenants with something to fix, things coming up, renewals or trials this week, reports more than 30 days old and tenants with no report. Click one to go to it. For old and missing reports it lists those tenants, so you can tick the ones to run.
 
 **Look at these today** appears at the top when a newest report found a change that is often a sign of a broken-into account: a new Global, Exchange, Security, User or Privileged Role Administrator, or a mailbox that started forwarding mail outside the organisation. The tenant also gets a red badge in the tenant list. Check the change was meant.
 

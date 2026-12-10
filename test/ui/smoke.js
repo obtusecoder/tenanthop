@@ -68,6 +68,11 @@ async function mailResult() {
     await closeModal();
     await step('run-many', () => page.click('[data-run-many]'));
     await closeModal();
+    await step('no-report-list', async () => {
+      await page.click('[data-today=never]');
+      await page.waitForSelector('.picklist');
+    });
+    await closeModal();
     await step('tenant-page', async () => {
       await page.click('[data-ov-tab=security]');
       await page.click(`[data-ov-tenant="${(await page.$('[data-ov-tenant="t1"]')) ? 't1' : (await page.getAttribute('[data-ov-tenant]', 'data-ov-tenant'))}"]`);

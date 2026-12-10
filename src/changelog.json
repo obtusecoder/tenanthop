@@ -1,5 +1,11 @@
 [
   {
+    "version": "2.5.3",
+    "changes": [
+      "Overview: clicking tenants with no report, or reports over 30 days old, lists those tenants to tick the ones to run, instead of running them all straight away."
+    ]
+  },
+  {
     "version": "2.5.2",
     "changes": [
       "Easier to read: grey text (hints, dates, counts) is brighter in both themes, and text is a size bigger throughout, in reports too.",
