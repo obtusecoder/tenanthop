@@ -13,6 +13,6 @@ jobs:
       - run: npm install --no-audit --no-fund
       - name: Variants
         run: |
-          for c in noattach2 wait close plain; do
+          for c in disable blank; do
             CLOSE=$c TIMING=before timeout 90 xvfb-run -a npx electron --no-sandbox test/electron/cache-live.js || echo "close $c exit $?"
           done

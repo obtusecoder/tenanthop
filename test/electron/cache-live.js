@@ -43,6 +43,26 @@ app.whenReady().then(async () => {
       if (off) off();
       log('detached');
       w.destroy();
+    } else if (process.env.CLOSE === 'disable') {
+      try {
+        await dbg.sendCommand('Fetch.disable');
+        log('fetch disabled');
+      } catch (e) {
+        log('disable failed', e.message);
+      }
+      if (off) off();
+      await new Promise((r) => setTimeout(r, 200));
+      w.destroy();
+      log('destroyed');
+    } else if (process.env.CLOSE === 'blank') {
+      try {
+        await dbg.sendCommand('Fetch.disable');
+      } catch {}
+      if (off) off();
+      await w.webContents.loadURL('about:blank').catch(() => {});
+      log('blanked');
+      w.destroy();
+      log('destroyed');
     } else if (process.env.CLOSE === 'keep') {
       /* leave it open */
     } else if (process.env.CLOSE === 'wait') {
