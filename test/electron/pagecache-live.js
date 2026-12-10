@@ -1,0 +1,48 @@
+'use strict';
+// Live check of the shared page files against Microsoft's real sign-in page (run in CI with
+// Electron): the page must show its email box both when filling the cache and when served from it.
+// Usage: electron test/electron/pagecache-live.js <path to pagecache.js>
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const crypto = require('crypto');
+const { app, BrowserWindow, session } = require('electron');
+const { PageCache, attach } = require(path.resolve(process.argv[2] || path.join(__dirname, '../../src/pagecache.js')));
+
+const URL =
+  'https://login.microsoftonline.com/common/oauth2/v2.0/authorize?client_id=14d82eec-204b-4c2f-b7e8-296a70dab67e&response_type=code&redirect_uri=http%3A%2F%2Flocalhost&scope=openid%20profile&prompt=select_account';
+
+async function waitFor(w, js, ms) {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    try {
+      if (await w.webContents.executeJavaScript(js)) return true;
+    } catch {
+      /* navigating */
+    }
+    await new Promise((r) => setTimeout(r, 250));
+  }
+  return false;
+}
+
+app.whenReady().then(async () => {
+  const key = crypto.randomBytes(32);
+  const cache = new PageCache({ dir: fs.mkdtempSync(path.join(os.tmpdir(), 'pc-live-')), getKey: () => key });
+  let failed = false;
+  for (let round = 1; round <= 3; round++) {
+    const ses = session.fromPartition(`round-${round}-${Date.now()}`);
+    const w = new BrowserWindow({ show: false, width: 1200, height: 900, webPreferences: { session: ses } });
+    const errors = [];
+    w.webContents.on('console-message', (_e, level, message) => level >= 3 && errors.push(message));
+    const off = attach(w.webContents.debugger, cache);
+    const t = Date.now();
+    w.loadURL(URL).catch(() => {});
+    const ok = await waitFor(w, "!!document.querySelector('input[name=loginfmt]') && getComputedStyle(document.querySelector('input[name=loginfmt]')).display !== 'none'", 30000);
+    const st = cache.stats();
+    console.log(`round ${round}: email box ${ok ? 'shown' : 'NOT shown'} in ${Date.now() - t} ms; cache ${st.files} files, ${st.hits} hits, ${st.misses} misses${errors.length ? `; page errors: ${errors.slice(0, 3).join(' | ')}` : ''}`);
+    if (!ok) failed = true;
+    if (off) off();
+    w.destroy();
+  }
+  app.exit(failed ? 1 : 0);
+});
