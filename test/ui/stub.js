@@ -61,7 +61,9 @@
     'tenants:lookup': (q) => (String(q).includes('northwind') ? { found: false, domain: 'northwind.com' } : { found: true, tenantId: '11111111-2222-3333-4444-555555555555', domain: String(q).split('@').pop() }),
     'ps:menu': () => JSON.parse(JSON.stringify(window.__TH_PSMENU__)),
     'ps:open': () => ({ exe: 'pwsh.exe', copied: true }),
-    'backups:list': () => ({ dir: 'C:\\TenantHop Backups', items: [] }),
+    'backups:list': () => ({ dir: 'C:\\TenantHop Backups', copyDir: 'C:\\Users\\me\\OneDrive\\TenantHop', reports: 42, items: [{ file: 'TenantHop-backup-2026-12-07_090000.thbak', created: now - 3 * DAY, reason: 'weekly' }] }),
+    'backups:inspect': () => ({ created: now - 3 * DAY, tenants: 17, bin: 1, missingTenants: ['Fabrikam'], accepted: 4, activity: 120, reports: 42, missingReports: 3, settings: true }),
+    'backups:restoreParts': () => ({ tenants: 1, reports: 3, activity: 0, settings: false, state: window.__TH_APP_STATE__ }),
     'activity:list': () => [
       { id: 'act1', tenantId: 't1', name: 'Contoso Ltd (PowerShell: Leaver)', start: now - 3600e3, end: now - 3300e3, durationMs: 300e3, log: [
         { at: now - 3600e3, kind: 'start', text: 'Leaver' },

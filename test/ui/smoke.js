@@ -89,6 +89,17 @@ async function mailResult() {
     await step('powershell-job', () => page.click('[data-task=user-leaver]'));
     await closeModal();
     for (const p of ['tenants', 'reports', 'mail', 'activity', 'settings']) await step(`page-${p}`, () => page.click(`.menu [data-go=${p}]`));
+    await step('backup-bring-back', async () => {
+      await page.waitForSelector('[data-bk-parts]');
+      await page.click('[data-bk-parts]');
+      await page.waitForSelector('.choices');
+    });
+    await closeModal();
+    await step('export-choices', async () => {
+      await page.click('[data-export-full]');
+      await page.waitForSelector('.choices');
+    });
+    await closeModal();
     await step('mail-check', async () => {
       await page.click('.menu [data-go=mail]');
       await page.click('#mc-tenant button');

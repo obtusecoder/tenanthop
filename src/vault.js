@@ -763,7 +763,8 @@ class Vault {
    * is; only its accepted checks are filled in where it has none for that check. Others are added.
    * Returns { idMap: { theirId: ourId }, added, matched, activity }.
    */
-  mergeFull(theirs, now = Date.now()) {
+  mergeFull(theirs, now = Date.now(), parts = {}) {
+    const want = { tenants: true, accepted: true, activity: true, ...parts };
     this.requireUnlocked();
     const lower = (x) => String(x || '').trim().toLowerCase();
     const key = (t) => `${lower(t.name)}|${lower(t.email)}`;
@@ -776,6 +777,10 @@ class Vault {
       const same = ours.find((o) => !o.deletedAt === live && ((o.tenantId && t.tenantId && lower(o.tenantId) === lower(t.tenantId)) || key(o) === key(t)));
       if (same) {
         idMap[t.id] = same.id;
+        if (!want.accepted) {
+          matched++;
+          continue;
+        }
         const acc = { ...(same.accepted || {}) };
         let filled = false;
         for (const [k, v] of Object.entries(t.accepted || {})) {
@@ -788,9 +793,10 @@ class Vault {
         matched++;
         continue;
       }
+      if (!want.tenants || t.onlyAccepted) continue; // only there to carry accepted checks
       let clean;
       try {
-        clean = this.sanitise(t, {}, { imported: true, now });
+        clean = this.sanitise(want.accepted ? t : { ...t, accepted: {} }, {}, { imported: true, now });
       } catch {
         continue;
       }
@@ -815,7 +821,7 @@ class Vault {
     let activity = 0;
     const list = this.activityList();
     const have = new Set(list.map((e) => e.id));
-    for (const e of (theirs && Array.isArray(theirs.activity) ? theirs.activity : [])) {
+    for (const e of want.activity && theirs && Array.isArray(theirs.activity) ? theirs.activity : []) {
       if (!e || !e.id || have.has(e.id) || !Number.isFinite(e.start)) continue;
       list.push({ ...e, tenantId: idMap[e.tenantId] || e.tenantId });
       have.add(e.id);
@@ -835,6 +841,31 @@ class Vault {
       keyfile: fs.readFileSync(this.keyFile, 'utf8'),
       vault: fs.readFileSync(this.vaultFile, 'utf8'),
     };
+  }
+
+  /**
+   * Opens a backup's vault without changing this one: with this vault's key (a backup of the
+   * same vault), or else through Windows like this vault does. Returns { data, key } or throws.
+   */
+  openSnapshot(snap) {
+    if (!snap || typeof snap.keyfile !== 'string' || typeof snap.vault !== 'string') throw new Error('CORRUPT_DATA');
+    const blob = JSON.parse(snap.vault);
+    if (this.key) {
+      try {
+        return { data: c.decryptJSON(blob, this.key), key: Buffer.from(this.key) };
+      } catch {
+        /* another key */
+      }
+    }
+    const kf = JSON.parse(snap.keyfile);
+    if (kf.mode !== 'os') throw new Error('BACKUP_NEEDS_PASSWORD');
+    let key;
+    try {
+      key = this.os.unprotect(kf.os);
+      return { data: c.decryptJSON(blob, key), key };
+    } catch {
+      throw new Error('BACKUP_OTHER_COMPUTER');
+    }
   }
 
   writeSnapshot(snap) {

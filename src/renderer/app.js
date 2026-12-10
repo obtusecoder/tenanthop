@@ -418,6 +418,29 @@
   }
 
   // Asks for a password. Returns the password, or null if cancelled.
+  // Tick boxes: resolves to { key: true|false } for each item, or null when cancelled.
+  function choicesBox({ title, text = '', items, okLabel = 'OK' }) {
+    return modal(
+      `<form novalidate><h2>${esc(title)}</h2>${text ? `<p class="muted">${text}</p>` : ''}
+        <div class="choices">${items
+          .map((x) => `<label class="check"><input type="checkbox" name="${esc(x.key)}" ${x.checked !== false ? 'checked' : ''} ${x.disabled ? 'disabled' : ''} /><span>${esc(x.label)}${x.hint ? `<br><span class="muted small">${esc(x.hint)}</span>` : ''}</span></label>`)
+          .join('')}</div>
+        <p class="error" data-err></p>
+        <div class="modal-actions"><button type="button" class="btn" data-cancel>Cancel</button>
+        <button class="btn primary">${esc(okLabel)}</button></div></form>`,
+      (root, close) => {
+        const form = $('form', root);
+        form.onsubmit = (e) => {
+          e.preventDefault();
+          const out = {};
+          for (const x of items) out[x.key] = !x.disabled && form.elements[x.key].checked;
+          if (!Object.values(out).some(Boolean)) return ($('[data-err]', root).textContent = 'Tick at least one.');
+          close(out);
+        };
+      }
+    );
+  }
+
   function passwordBox({ title, text = '', label = 'Password', confirm = false, min = 0, okLabel = 'OK', check }) {
     return modal(
       `<form autocomplete="off" novalidate><h2>${esc(title)}</h2>${text ? `<p class="muted">${text}</p>` : ''}
@@ -2436,11 +2459,16 @@
     }
     if (!$('#bk-list')) return;
     $('#bk-dir').textContent = backups.dir;
+    const copy = $('#bk-copy');
+    if (copy) copy.textContent = backups.copyDir ? `Also copied to ${backups.copyDir}` : 'Not copied anywhere else yet.';
+    const rc = $('#bk-reports');
+    if (rc) rc.textContent = backups.reports ? `${backups.reports} report${backups.reports === 1 ? '' : 's'} kept in the backups, including any deleted since.` : '';
     box.innerHTML = backups.items.length
       ? `<table class="list compact"><thead><tr><th>Made</th><th>Type</th><th></th></tr></thead><tbody>${backups.items
-          .map((b) => `<tr><td>${esc(fmtDate(b.created))}</td><td class="muted">${esc(b.reason === 'first' ? 'After setup' : b.reason === 'weekly' ? 'Weekly' : b.reason === 'manual' ? 'Made by you' : b.reason || '')}</td><td class="actions"><button class="btn small" data-bk-restore="${esc(b.file)}">Restore</button></td></tr>`)
+          .map((b) => `<tr><td>${esc(fmtDate(b.created))}</td><td class="muted">${esc(b.reason === 'first' ? 'After setup' : b.reason === 'weekly' ? 'Weekly' : b.reason === 'manual' ? 'Made by you' : b.reason || '')}</td><td class="actions"><button class="btn small" data-bk-parts="${esc(b.file)}" title="Choose what to bring back from this backup, without replacing what's here">Bring back…</button><button class="btn small" data-bk-restore="${esc(b.file)}" title="Put the tenants and logins back exactly as they were in this backup">Restore all</button></td></tr>`)
           .join('')}</tbody></table>`
       : '<p class="muted">No backups yet.</p>';
+    $$('[data-bk-parts]', box).forEach((b) => (b.onclick = () => bringBack(b.dataset.bkParts)));
     $$('[data-bk-restore]', box).forEach(
       (b) =>
         (b.onclick = async () => {
@@ -2459,7 +2487,55 @@
     );
   }
 
+  // Choose what to bring back from a backup: only adds what's missing, never replaces.
+  async function bringBack(file) {
+    let info;
+    try {
+      info = await call('backups:inspect', file);
+    } catch (ex) {
+      return showError(ex);
+    }
+    const parts = await choicesBox({
+      title: `Bring back from the backup of ${fmtDate(info.created)}`,
+      text: 'Only what is missing here is added; nothing here is replaced. A backup of how things are now is made first.',
+      items: [
+        { key: 'tenants', label: `Tenants and their logins: ${info.missingTenants.length} missing here`, hint: info.missingTenants.length ? info.missingTenants.slice(0, 6).join(', ') + (info.missingTenants.length > 6 ? ` and ${info.missingTenants.length - 6} more` : '') : 'All of them are here already.', checked: info.missingTenants.length > 0, disabled: !info.missingTenants.length },
+        { key: 'accepted', label: `Accepted checks (${info.accepted} in the backup)`, hint: 'Fills in any a tenant here has lost.', checked: info.accepted > 0, disabled: !info.accepted },
+        { key: 'activity', label: `Activity (${info.activity} entries)`, hint: 'Adds back entries missing here.', checked: info.activity > 0, disabled: !info.activity },
+        { key: 'reports', label: `Reports: ${info.missingReports} missing here`, hint: info.missingReports ? 'Deleted reports kept in the backups.' : 'All of them are here already.', checked: info.missingReports > 0, disabled: !info.missingReports },
+        { key: 'settings', label: 'Settings', hint: info.settings ? 'Prices, your company name and logo, weekly reports and the rest, as they were then. This one replaces your current settings.' : 'This backup was made before settings were backed up.', checked: false, disabled: !info.settings },
+      ],
+      okLabel: 'Bring back',
+    });
+    if (!parts) return;
+    try {
+      const r = await call('backups:restoreParts', { file, parts });
+      state.app = r.state;
+      await loadTenants();
+      await loadReports().catch(() => {});
+      renderAll();
+      const done = [r.tenants && `${r.tenants} tenant${r.tenants === 1 ? '' : 's'}`, r.reports && `${r.reports} report${r.reports === 1 ? '' : 's'}`, r.activity && `${r.activity} Activity entries`, r.settings && 'settings'].filter(Boolean);
+      toast(done.length ? `Brought back: ${done.join(', ')}.` : 'Nothing was missing.', { ms: 9000 });
+    } catch (ex) {
+      showError(ex);
+    }
+  }
+
   function wireBackupSection(el) {
+    $('[data-bk-copy]', el).onclick = async () => {
+      try {
+        const dir = await call('backups:copyFolder', false);
+        if (dir) toast('Backups are now copied there too, and a copy was made just now.');
+        renderBackupList();
+      } catch (ex) {
+        showError(ex);
+      }
+    };
+    $('[data-bk-copy-off]', el).onclick = async () => {
+      await call('backups:copyFolder', true).catch(showError);
+      toast('Backups are no longer copied to a second folder.');
+      renderBackupList();
+    };
     $('[data-bk-now]', el).onclick = async () => {
       try {
         await call('backups:now');
@@ -4341,9 +4417,12 @@
         )}
         ${sec(
           'Backups',
-          'A backup is made after setup and then once a week, and the 6 newest are kept. Backups stay encrypted and can only be restored on this computer and user account. To move to another computer, use an encrypted export.',
+          'A backup is made after setup and then once a week, and the 6 newest are kept. Each has your tenants and logins, accepted checks, Activity and settings; every saved report is kept beside them, including ones deleted since, so anything deleted by accident (or on purpose) can be brought back. Backups stay encrypted and can only be opened on this computer and user account. To move to another computer, use Export everything.',
           `<div class="row"><button class="btn" data-bk-now>Back up now</button><button class="btn" data-bk-open>Open folder</button><button class="btn" data-bk-change>Change folder…</button></div>
            <p class="mono small" id="bk-dir">${esc(a.backupDir)}</p>
+           <p class="muted small" id="bk-reports"></p>
+           <div class="row"><button class="btn" data-bk-copy>Also copy to…</button><button class="btn small" data-bk-copy-off>Stop copying</button><span class="muted small" id="bk-copy"></span></div>
+           <p class="hint">A second copy somewhere else, like OneDrive or a network folder, keeps the backups safe if this folder is deleted.</p>
            <div id="bk-list"></div>`
         )}
         ${sec(
@@ -4654,6 +4733,19 @@
   }
 
   async function exportFull() {
+    const parts = await choicesBox({
+      title: 'Export',
+      text: 'Choose what goes into the file. Everything is ticked; untick what you don\'t want.',
+      items: [
+        { key: 'tenants', label: 'Tenants and their logins', hint: 'Including tenants in the bin.' },
+        { key: 'accepted', label: 'Accepted checks' },
+        { key: 'activity', label: 'Activity' },
+        { key: 'reports', label: 'Saved reports', hint: 'Can make the file large.' },
+        { key: 'settings', label: 'Settings', hint: 'Prices, your company name and logo, weekly reports, folders and the rest.' },
+      ],
+      okLabel: 'Next',
+    });
+    if (!parts) return;
     const pw = await passwordBox({
       title: 'Export everything',
       text: 'Everything in TenantHop goes into one file: tenants and their logins, accepted checks, Activity, every saved report and your settings. Choose a password for it; you will need it to import the file. Keep the file somewhere safe.',
@@ -4665,7 +4757,7 @@
     if (pw === null) return;
     toast('Saving everything…', { ms: 60000 });
     try {
-      const r = await call('data:exportFull', { password: pw, prefs: localPrefs() });
+      const r = await call('data:exportFull', { password: pw, prefs: parts.settings ? localPrefs() : {}, parts });
       if (r) {
         const mb = r.bytes / 1048576;
         toast(`Everything saved, with ${r.reports} report${r.reports === 1 ? '' : 's'} (${mb < 1 ? '<1' : Math.round(mb)} MB).`, { ms: 9000 });

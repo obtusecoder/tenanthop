@@ -30,6 +30,7 @@ const autofill = require('./autofill');
 const { portalLinks, portalByKey, userPageFor, sharePointAdminUrl } = require('./portals');
 const { PageCache, attach: attachPageCache } = require('./pagecache');
 const fullExport = require('./fullexport');
+const c = require('./crypto');
 const { lookupTenant } = require('./lookup');
 const updates = require('./updates');
 const { idleGroupsToClose } = require('./idle');
@@ -1180,15 +1181,103 @@ function clearOurClipboard() {
 
 // ---------------------------------------------------------------- backups
 
+// A backup of everything: the vault, the settings (encrypted with the vault's key) and copies of
+// the saved reports, then all of it to the second folder if one is set.
+function fullBackup(reason) {
+  backups.setDir(backupDir());
+  const extra = vault.isUnlocked ? { settings: c.encryptJSON(fullExport.settingsForExport(settings), vault.key) } : {};
+  const file = backups.create(vault.snapshot(), reason, new Date(), extra);
+  backups.syncReports(path.join(dataDir, 'reports'));
+  const copy = settings.backupCopyDir;
+  if (copy) {
+    try {
+      backups.mirror(copy);
+    } catch (e) {
+      send('ui:toast', { kind: 'error', text: `Backup saved, but couldn't be copied to ${copy}: ${e.message}` });
+    }
+  }
+  return file;
+}
+
 function runBackupIfDue(reason = 'weekly') {
   try {
     if (vault && vault.exists() && backups.isDue()) {
-      backups.create(vault.snapshot(), reason);
+      fullBackup(reason);
       send('backups:changed');
     }
   } catch (e) {
     send('ui:toast', { kind: 'error', text: `Automatic backup failed: ${e.message}` });
   }
+}
+
+/**
+ * What a backup holds, for choosing what to bring back: counts, and what's missing here.
+ */
+function inspectBackup(file) {
+  backups.setDir(backupDir());
+  const body = backups.readBody(file);
+  const { data } = vault.openSnapshot(body.snapshot);
+  const here = vault.fullData();
+  const key = (t) => `${String(t.name || '').toLowerCase()}|${String(t.email || '').toLowerCase()}|${String(t.tenantId || '').toLowerCase()}`;
+  const ours = new Set(here.tenants.map(key));
+  const live = data.tenants.filter((t) => !t.deletedAt);
+  const reportIds = backups.reportIds();
+  const have = new Set(reports.list().map((m) => m.id));
+  return {
+    created: Date.parse(body.created) || 0,
+    tenants: live.length,
+    bin: data.tenants.length - live.length,
+    missingTenants: data.tenants.filter((t) => !ours.has(key(t))).map((t) => t.name).slice(0, 50),
+    accepted: data.tenants.reduce((n, t) => n + Object.keys(t.accepted || {}).length, 0),
+    activity: (data.activity || []).length,
+    reports: reportIds.length,
+    missingReports: reportIds.filter((id) => !have.has(id)).length,
+    settings: !!body.settings,
+  };
+}
+
+/**
+ * Brings back chosen parts of a backup without overwriting what's here: tenants that are missing,
+ * accepted checks, Activity, reports that are missing, and (if chosen) the settings.
+ */
+async function restoreParts(file, parts = {}) {
+  backups.setDir(backupDir());
+  const body = backups.readBody(file);
+  const { data, key } = vault.openSnapshot(body.snapshot);
+  // A safety copy first, like a full restore.
+  fullBackup('before restore');
+  const merged = vault.mergeFull(data, Date.now(), { tenants: !!parts.tenants, accepted: !!parts.accepted, activity: !!parts.activity });
+  let reportsBack = 0;
+  if (parts.reports) {
+    const from = new ReportStore(backups.reportsDir, () => key);
+    const have = new Set(reports.list().map((m) => m.id));
+    for (const id of backups.reportIds()) {
+      if (have.has(id)) continue;
+      const p = from.rawParts(id);
+      if (!p) continue;
+      try {
+        if (reports.saveRaw({ ...p, meta: { ...p.meta, tenantId: merged.idMap[p.meta.tenantId] || p.meta.tenantId } })) reportsBack++;
+      } catch {
+        /* a damaged copy is skipped */
+      }
+    }
+    if (reportsBack) send('reports:changed', {});
+  }
+  let settingsBack = false;
+  if (parts.settings && body.settings) {
+    const old = c.decryptJSON(body.settings, key);
+    for (const k of fullExport.SETTINGS) {
+      if (old[k] === undefined) continue;
+      if (k === 'backupDir') continue; // the backups being restored from stay where they are
+      settings[k] = old[k];
+    }
+    if (settings.weekly && settings.weekly.folder && !isWritable(settings.weekly.folder)) settings.weekly = { ...settings.weekly, folder: '' };
+    saveSettings();
+    nativeTheme.themeSource = settings.theme || 'system';
+    settingsBack = true;
+  }
+  key.fill(0);
+  return { tenants: merged.added, accepted: parts.accepted ? merged.matched : 0, activity: merged.activity, reports: reportsBack, settings: settingsBack, state: appState() };
 }
 
 // ---------------------------------------------------------------- locking
@@ -1770,8 +1859,7 @@ async function importFull(file, password) {
   if (!password) throw new Error('PASSWORD_REQUIRED');
   await fullExport.readFull(file, password, () => {});
   try {
-    backups.setDir(backupDir());
-    backups.create(vault.snapshot(), 'before import');
+    fullBackup('before import');
   } catch {
     /* the import still only adds */
   }
@@ -2010,8 +2098,8 @@ async function saveMonthlyPdfs(ids) {
     let month = { label: monthLabel(null, newest.createdAt), since: null, groups: [], count: null };
     if (older) {
       try {
-        const c = compareReports(older.id, newest.id);
-        month = { label: monthLabel(c.since, c.until), since: c.since, groups: c.groups.map((g) => ({ title: g.title, n: g.items.length, items: g.items.slice(0, 8) })), count: c.count };
+        const cmp = compareReports(older.id, newest.id);
+        month = { label: monthLabel(cmp.since, cmp.until), since: cmp.since, groups: cmp.groups.map((g) => ({ title: g.title, n: g.items.length, items: g.items.slice(0, 8) })), count: cmp.count };
       } catch {
         month = { label: monthLabel(older.createdAt, newest.createdAt), since: newest.summary.changesSince || null, groups: newest.summary.changeGroups || [], count: newest.summary.changes };
       }
@@ -2664,7 +2752,8 @@ function registerIpc() {
   });
 
   // Everything in one password-protected file: tenants, accepted checks, Activity, reports, settings.
-  handle('data:exportFull', async ({ password, prefs } = {}) => {
+  handle('data:exportFull', async ({ password, prefs, parts } = {}) => {
+    const want = { tenants: true, accepted: true, activity: true, reports: true, settings: true, ...(parts || {}) };
     if (!password || String(password).length < 8) throw new Error('EXPORT_PASSWORD_SHORT');
     const r = await dialog.showSaveDialog(win, {
       title: 'Save full export',
@@ -2672,11 +2761,18 @@ function registerIpc() {
       filters: [{ name: 'TenantHop export', extensions: ['tenanthop'] }],
     });
     if (r.canceled || !r.filePath) return null;
-    const list = reports.list().filter((m) => !m.unreadable);
-    function* parts() {
+    const list = want.reports ? reports.list().filter((m) => !m.unreadable) : [];
+    // Only the parts ticked: tenants (with or without their accepted checks), Activity.
+    const all = vault.fullData();
+    const data = {
+      ...all,
+      tenants: want.tenants ? all.tenants.map((t) => (want.accepted ? t : { ...t, accepted: {} })) : want.accepted ? all.tenants.map((t) => ({ id: t.id, name: t.name, email: t.email, tenantId: t.tenantId, accepted: t.accepted || {}, onlyAccepted: true })) : [],
+      activity: want.activity ? all.activity || [] : [],
+    };
+    function* reportParts() {
       for (const m of list) yield reports.rawParts(m.id);
     }
-    const out = await fullExport.writeFull(r.filePath, { password, appVersion: app.getVersion(), vault: vault.fullData(), settings, prefs: cleanPrefs(prefs), reports: parts() });
+    const out = await fullExport.writeFull(r.filePath, { password, appVersion: app.getVersion(), vault: data, settings: want.settings ? settings : {}, prefs: want.settings ? cleanPrefs(prefs) : {}, reports: reportParts() });
     return { file: r.filePath, ...out };
   });
 
@@ -2724,11 +2820,25 @@ function registerIpc() {
   // ---- backups
   handle('backups:list', () => {
     backups.setDir(backupDir());
-    return { dir: backups.dir, items: backups.list().map(({ file, created, reason }) => ({ file, created, reason })) };
+    return { dir: backups.dir, copyDir: settings.backupCopyDir || '', reports: backups.reportIds().length, items: backups.list().map(({ file, created, reason }) => ({ file, created, reason })) };
   });
-  handle('backups:now', () => {
-    backups.setDir(backupDir());
-    return backups.create(vault.snapshot(), 'manual');
+  handle('backups:now', () => fullBackup('manual'));
+  handle('backups:inspect', (file) => inspectBackup(String(file || '')));
+  handle('backups:restoreParts', ({ file, parts } = {}) => restoreParts(String(file || ''), parts || {}));
+  handle('backups:copyFolder', async (clear) => {
+    if (clear) {
+      settings.backupCopyDir = '';
+      saveSettings();
+      return '';
+    }
+    const r = await dialog.showOpenDialog(win, { title: 'Choose a second folder for backups (OneDrive, a network folder)', properties: ['openDirectory', 'createDirectory'], defaultPath: settings.backupCopyDir || app.getPath('documents') });
+    if (r.canceled || !r.filePaths[0]) return null;
+    if (!isWritable(r.filePaths[0])) throw new Error('FOLDER_NOT_WRITABLE');
+    if (path.resolve(r.filePaths[0]) === path.resolve(backupDir())) throw Object.assign(new Error('BAD_INPUT'), { detail: "That's the backup folder itself. Choose somewhere else, ideally not on this computer's own drive." });
+    settings.backupCopyDir = r.filePaths[0];
+    saveSettings();
+    fullBackup('manual');
+    return settings.backupCopyDir;
   });
   handle('backups:openFolder', () => shell.openPath(backupDir()));
   handle('backups:changeFolder', async () => {

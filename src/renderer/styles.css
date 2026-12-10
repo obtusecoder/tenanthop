@@ -3184,3 +3184,13 @@ ul.coming li > div {
 ul.coming li .bdot {
   margin-top: 6px;
 }
+
+/* Tick-box dialogs */
+.choices {
+  display: grid;
+  gap: 8px;
+  margin: 8px 0 4px;
+}
+.choices .check {
+  align-items: flex-start;
+}
