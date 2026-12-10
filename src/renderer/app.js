@@ -4390,6 +4390,13 @@
           'Appearance',
           '',
           `<div class="seg">${['system', 'light', 'dark'].map((t) => `<button data-theme="${t}" class="${a.theme === t ? 'on' : ''}">${t === 'system' ? 'Match system' : t[0].toUpperCase() + t.slice(1)}</button>`).join('')}</div>
+           <div class="row"><span class="muted">Text size</span><div class="seg">${[
+             [1, 'Normal'],
+             [1.15, 'Larger'],
+             [1.3, 'Largest'],
+           ]
+             .map(([z, label]) => `<button data-text-size="${z}" class="${Number(a.textSize || 1) === z ? 'on' : ''}">${label}</button>`)
+             .join('')}</div></div>
            <div class="row"><label class="check flat">Open on <select data-start-page class="autow"><option value="overview" ${startPage() === 'overview' ? 'selected' : ''}>the Overview (once there's a report)</option><option value="tenants" ${startPage() === 'tenants' ? 'selected' : ''}>the tenant list</option></select></label></div>
            ${startHidden() ? '<div class="row"><button class="btn" data-start-show>Show the getting started list again</button></div>' : ''}`
         )}
@@ -4485,6 +4492,19 @@
     wireBackupSection(el);
 
     $$('[data-theme]', el).forEach((b) => (b.onclick = () => setTheme(b.dataset.theme)));
+    $$('[data-text-size]', el).forEach(
+      (b) =>
+        (b.onclick = async () => {
+          try {
+            state.app.textSize = await call('settings:textSize', Number(b.dataset.textSize));
+            $$('[data-text-size]', el).forEach((x) => x.classList.toggle('on', x === b));
+            lastBounds = '';
+            sendBounds();
+          } catch (ex) {
+            showError(ex);
+          }
+        })
+    );
 
     const pwSet = $('[data-pw-set]', el);
     if (pwSet)

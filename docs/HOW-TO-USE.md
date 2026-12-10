@@ -536,6 +536,8 @@ If a check says it couldn't reach GitHub while you're online, GitHub was probabl
 
 Click the theme button in the top bar to switch between **Match system**, **Light** and **Dark**, or choose in **Settings → Appearance**.
 
+**Settings → Appearance → Text size** makes everything in TenantHop, and the reports it opens, **Larger** or **Largest**. Microsoft's pages in tenant tabs keep their own size (Ctrl and + or − zooms those).
+
 ---
 
 ## 17. Keyboard shortcuts

@@ -78,6 +78,7 @@
     'pagecache:stats': () => ({ files: 412, bytes: 87 * 1048576, hits: 1204, misses: 37 }),
     'pagecache:clear': () => true,
     'settings:pageCache': (on) => on,
+    'settings:textSize': (z) => z,
     'mail:check': () => JSON.parse(JSON.stringify(window.__TH_MAIL__)),
     'mail:tenantDomains': () => ({ domains: ['contoso.com', 'contoso.co.uk'], dkim: [], reportAt: now - 2 * DAY, name: 'Contoso Ltd' }),
     'reports:compare': () => ({ since: now - 30 * DAY, until: now, groups: [{ title: 'Security checks fixed', items: ['Audit log on: was needs fixing, now fine'] }], count: 1 }),

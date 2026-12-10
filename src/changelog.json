@@ -1,5 +1,12 @@
 [
   {
+    "version": "2.5.2",
+    "changes": [
+      "Easier to read: grey text (hints, dates, counts) is brighter in both themes, and text is a size bigger throughout, in reports too.",
+      "Settings, Appearance, Text size: Normal, Larger or Largest, for TenantHop and the reports it opens. Microsoft's pages in tabs keep their own size."
+    ]
+  },
+  {
     "version": "2.5.1",
     "changes": [
       "Unused seats: where Microsoft's billing can be read, TenantHop checks whether the subscription has already been lowered for renewal. If it has, Coming up confirms it instead of asking you to (and it isn't counted as something to do); if only partly, it says how many more to lower. The monthly client summary says the spare licences go at renewal instead of asking."

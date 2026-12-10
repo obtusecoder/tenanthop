@@ -14,10 +14,10 @@
   --raised: #e1e4e6;
   --line: #d3d7da;
   --text: #23282d;
-  --muted: #6a7178;
+  --muted: #50575e;
   --acc: #59626b;
-  --live: #4c7a63;
-  --wait: #85703f;
+  --live: #3f6b55;
+  --wait: #6b592c;
   --danger: #a4473f;
   --mute-to: #8f979e; /* tenant colours are blended towards this grey */
   --mute-amount: 38%;
@@ -33,11 +33,11 @@
     --raised: #1a1e22;
     --line: #21262b;
     --text: #c3c9cf;
-    --muted: #69727b;
+    --muted: #939ca5;
     --acc: #8d99a6;
     --live: #6e9c84;
     --wait: #a8925f;
-    --danger: #c0675e;
+    --danger: #cc7a71;
     --mute-to: #2b3036;
     --mute-amount: 45%;
     --shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
@@ -58,7 +58,7 @@ body {
 body {
   background: var(--base);
   color: var(--text);
-  font: 13px/1.4 'Roboto', 'Segoe UI', system-ui, sans-serif;
+  font: 14px/1.45 'Roboto', 'Segoe UI', system-ui, sans-serif;
   display: flex;
   flex-direction: column;
 }
@@ -66,17 +66,17 @@ body {
   display: none !important;
 }
 h1 {
-  font-size: 20px;
+  font-size: 21px;
   font-weight: 500;
   margin: 0 0 8px;
 }
 h2 {
-  font-size: 17px;
+  font-size: 18px;
   font-weight: 500;
   margin: 0;
 }
 h3 {
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 500;
   margin: 0 0 10px;
 }
@@ -87,7 +87,7 @@ p {
   color: var(--muted);
 }
 .small {
-  font-size: 12px;
+  font-size: 13px;
 }
 .mono {
   font-variant-numeric: tabular-nums;
@@ -100,7 +100,7 @@ p {
 }
 .hint {
   color: var(--muted);
-  font-size: 12px;
+  font-size: 13px;
 }
 .note {
   border-left: 2px solid var(--line);
@@ -121,7 +121,7 @@ label {
   display: block;
   margin: 10px 0;
   font-weight: 500;
-  font-size: 12.5px;
+  font-size: 13.5px;
 }
 input,
 textarea,
@@ -209,7 +209,7 @@ label.check.flat {
 .btn.small {
   height: 26px;
   padding: 0 9px;
-  font-size: 12px;
+  font-size: 13px;
 }
 .btn:disabled {
   opacity: 0.45;
@@ -265,7 +265,7 @@ svg {
 }
 kbd {
   font: inherit;
-  font-size: 11.5px;
+  font-size: 12.5px;
   color: var(--muted);
   border: 1px solid var(--line);
   border-radius: 3px;
@@ -279,7 +279,7 @@ kbd {
   border-radius: 4px;
   background: color-mix(in srgb, var(--t, #777), var(--mute-to) var(--mute-amount));
   color: #fff;
-  font-size: 9px;
+  font-size: 10px;
   font-weight: 700;
   display: inline-grid;
   place-items: center;
@@ -290,7 +290,7 @@ kbd {
   width: 42px;
   height: 42px;
   border-radius: 8px;
-  font-size: 15px;
+  font-size: 16px;
 }
 
 /* ---------- top bar (window title bar) ---------- */
@@ -317,7 +317,7 @@ kbd {
   gap: 8px;
   font-weight: 700;
   font-stretch: 88%;
-  font-size: 14px;
+  font-size: 15px;
   letter-spacing: 0.2px;
   margin-right: 14px;
 }
@@ -515,7 +515,7 @@ kbd {
 .address .who .mark {
   width: 18px;
   height: 18px;
-  font-size: 8.5px;
+  font-size: 9.5px;
 }
 .address .url {
   color: var(--muted);
@@ -549,7 +549,7 @@ kbd {
 }
 .hint-bar {
   padding: 6px 14px;
-  font-size: 12.5px;
+  font-size: 13.5px;
   color: var(--text);
   background: var(--raised);
   border-top: 1px solid var(--line);
@@ -618,7 +618,7 @@ kbd {
   flex: none;
   display: flex;
   align-items: center;
-  font-size: 12px;
+  font-size: 13px;
   color: var(--muted);
   background: var(--base);
   border-top: 1px solid var(--line);
@@ -728,7 +728,7 @@ kbd {
 }
 .chip {
   font: inherit;
-  font-size: 12.5px;
+  font-size: 13.5px;
   height: 28px;
   padding: 0 11px;
   border: 1px solid var(--line);
@@ -762,7 +762,7 @@ th {
   text-align: left;
   font-weight: 500;
   color: var(--muted);
-  font-size: 12px;
+  font-size: 13px;
   padding: 7px 10px;
   border-bottom: 1px solid var(--line);
   white-space: nowrap;
@@ -817,7 +817,7 @@ td.fav button.on svg {
   font-weight: 500;
 }
 .tag {
-  font-size: 12px;
+  font-size: 13px;
   padding: 1px 8px;
   border-radius: 10px;
   border: 1px solid var(--line);
@@ -859,7 +859,7 @@ td.fav button.on svg {
   gap: 12px;
 }
 .dh b {
-  font-size: 18px;
+  font-size: 19px;
   font-weight: 500;
   display: block;
   line-height: 1.25;
@@ -1142,7 +1142,7 @@ dd.one {
   margin-top: 16px;
 }
 .lookup {
-  font-size: 12px;
+  font-size: 13px;
   color: var(--muted);
   margin: -4px 0 6px;
   min-height: 16px;
@@ -1188,7 +1188,7 @@ dd.one {
 .pq input {
   border: 0;
   background: transparent;
-  font-size: 15px;
+  font-size: 16px;
   height: 46px;
   margin: 0;
   padding: 0;
@@ -1202,7 +1202,7 @@ dd.one {
 }
 .pgroup {
   padding: 8px 14px 4px;
-  font-size: 12px;
+  font-size: 13px;
   color: var(--muted);
 }
 .pitem {
@@ -1228,7 +1228,7 @@ dd.one {
   color: var(--muted);
 }
 .pitem .ps {
-  font-size: 12px;
+  font-size: 13px;
   color: var(--muted);
 }
 .pitem .pico {
@@ -1240,7 +1240,7 @@ dd.one {
 .pfoot {
   border-top: 1px solid var(--line);
   padding: 8px 14px;
-  font-size: 12px;
+  font-size: 13px;
   color: var(--muted);
 }
 
@@ -1283,7 +1283,7 @@ dd.one {
 }
 .job span:not(.mark):not(.meter) {
   color: var(--muted);
-  font-size: 12px;
+  font-size: 13px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1371,7 +1371,7 @@ dd.one {
 .notes-head .pin {
   margin-left: auto;
   margin-right: 6px;
-  font-size: 12px;
+  font-size: 13px;
 }
 .notes-head .pin.on {
   color: var(--text);
@@ -1422,10 +1422,10 @@ dd.one {
 }
 .mc-head b {
   font-weight: 500;
-  font-size: 14px;
+  font-size: 15px;
 }
 .pill {
-  font-size: 11.5px;
+  font-size: 12.5px;
   padding: 1px 7px;
   border-radius: 3px;
   background: var(--raised);
@@ -1456,7 +1456,7 @@ dd.one {
 }
 code {
   font-family: Consolas, 'Roboto Mono', monospace;
-  font-size: 12px;
+  font-size: 13px;
 }
 code.wrap {
   overflow-wrap: anywhere;
@@ -1488,7 +1488,7 @@ code.wrap {
 }
 .mc-sub {
   color: var(--muted);
-  font-size: 12px;
+  font-size: 13px;
   margin-bottom: 6px;
 }
 .mc-fix {
@@ -1547,7 +1547,7 @@ code.wrap {
 }
 .more {
   color: var(--muted);
-  font-size: 11.5px;
+  font-size: 12.5px;
   background: var(--raised);
   border-radius: 3px;
   padding: 0 5px;
@@ -1583,7 +1583,7 @@ code.wrap {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: 11.5px;
+  font-size: 12.5px;
   color: var(--muted);
   flex: none;
 }
@@ -1629,7 +1629,7 @@ code.wrap {
 .hb {
   display: inline-block;
   font: inherit;
-  font-size: 11.5px;
+  font-size: 12.5px;
   line-height: 18px;
   padding: 0 7px;
   margin-right: 4px;
@@ -1700,7 +1700,7 @@ td.health {
   text-overflow: ellipsis;
 }
 .acct .how {
-  font-size: 12px;
+  font-size: 13px;
   color: var(--muted);
 }
 .acct .how.warn-text {
@@ -1743,7 +1743,7 @@ td.health {
   border-radius: 3px;
   display: grid;
   place-items: center;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--muted);
   border: 1px solid var(--line);
   flex: none;
@@ -1759,7 +1759,7 @@ td.health {
 }
 .acct-pick .who span {
   color: var(--muted);
-  font-size: 12px;
+  font-size: 13px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1942,7 +1942,7 @@ ul.confirm-list {
 .tc-top .mark.big {
   width: 34px;
   height: 34px;
-  font-size: 13px;
+  font-size: 14px;
 }
 .tc-name {
   display: flex;
@@ -1958,7 +1958,7 @@ ul.confirm-list {
 }
 .tc-name span,
 .tc-acc {
-  font-size: 12.5px;
+  font-size: 13.5px;
   color: var(--muted);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1981,7 +1981,7 @@ ul.confirm-list {
   display: flex;
   justify-content: space-between;
   gap: 8px;
-  font-size: 12px;
+  font-size: 13px;
   margin-top: auto;
   padding-top: 6px;
   border-top: 1px solid var(--line);
@@ -2000,7 +2000,7 @@ ul.confirm-list {
   min-width: 0;
 }
 .ticon .tn {
-  font-size: 12.5px;
+  font-size: 13.5px;
   font-weight: 500;
   line-height: 1.25;
   max-width: 100%;
@@ -2037,7 +2037,7 @@ ul.confirm-list {
 /* Favourites in their own section */
 tr.tgroup td {
   padding: 14px 10px 6px;
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
   color: var(--muted);
   border-bottom: 1px solid var(--line);
@@ -2060,7 +2060,7 @@ tr.tgroup .n,
   margin-left: 4px;
 }
 .tgroup-h {
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
   color: var(--muted);
   margin: 16px 2px 8px;
@@ -2094,7 +2094,7 @@ tr.tgroup .n,
   padding-right: 10px;
 }
 .ps-group {
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
   color: var(--muted);
   margin: 12px 8px 4px;
@@ -2150,7 +2150,7 @@ tr.tgroup .n,
   margin: 6px 0 10px;
 }
 .ps-note {
-  font-size: 12.5px;
+  font-size: 13.5px;
   color: var(--muted);
   display: flex;
   gap: 6px;
@@ -2218,12 +2218,12 @@ tr.tgroup .n,
 table.base {
   border-collapse: collapse;
   width: 100%;
-  font-size: 13px;
+  font-size: 14px;
 }
 table.base th {
   font-weight: 500;
   color: var(--muted);
-  font-size: 12px;
+  font-size: 13px;
   text-align: center;
   padding: 8px 6px;
   border-bottom: 1px solid var(--line);
@@ -2313,7 +2313,7 @@ button.bdot:focus-visible {
   display: flex;
   flex-wrap: wrap;
   gap: 6px 18px;
-  font-size: 12px;
+  font-size: 13px;
   color: var(--muted);
   margin: 8px 0 0;
 }
@@ -2347,7 +2347,7 @@ button.bdot:focus-visible {
   border-radius: 6px;
   background: var(--surface);
   padding: 10px 12px;
-  font-size: 13px;
+  font-size: 14px;
 }
 .ovc-h {
   display: flex;
@@ -2386,7 +2386,7 @@ button.bdot:focus-visible {
   border-left: 3px solid var(--acc);
   border-radius: 6px;
   background: var(--surface);
-  font-size: 13px;
+  font-size: 14px;
 }
 .banner > span {
   flex: 1;
@@ -2415,7 +2415,7 @@ button.bdot:focus-visible {
 .spark .sp-cap {
   display: flex;
   justify-content: space-between;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--muted);
 }
 
@@ -2439,7 +2439,7 @@ button.bdot:focus-visible {
   background: none;
   color: var(--muted);
   font: inherit;
-  font-size: 13px;
+  font-size: 14px;
   padding: 8px 14px 9px;
   border-bottom: 2px solid transparent;
   cursor: pointer;
@@ -2457,7 +2457,7 @@ button.bdot:focus-visible {
   font-weight: 500;
 }
 .ov-tabs .ct {
-  font-size: 11px;
+  font-size: 12px;
   padding: 0 6px;
   border-radius: 9px;
   background: var(--raised);
@@ -2478,13 +2478,13 @@ button.bdot:focus-visible {
 }
 .ov-sum > div b {
   display: block;
-  font-size: 20px;
+  font-size: 21px;
   font-weight: 500;
   line-height: 1.15;
   font-variant-numeric: tabular-nums;
 }
 .ov-sum > div span {
-  font-size: 12px;
+  font-size: 13px;
   color: var(--muted);
 }
 .ov-sum > div.bad b {
@@ -2504,7 +2504,7 @@ button.bdot:focus-visible {
   background: var(--surface);
   padding: 10px 14px;
   margin: 0 0 6px;
-  font-size: 13px;
+  font-size: 14px;
 }
 .urgent-box .ub-h {
   display: flex;
@@ -2538,7 +2538,7 @@ button.bdot:focus-visible {
 table.base tr.bg th {
   border-bottom: 0;
   padding-bottom: 0;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--text);
   text-align: left;
   padding-left: 10px;
@@ -2694,7 +2694,7 @@ details.accept .btn {
 .seg.small button {
   flex: 1;
   padding: 4px 8px;
-  font-size: 12px;
+  font-size: 13px;
 }
 .ps-none {
   margin: 10px 8px;
@@ -2769,7 +2769,7 @@ details.accept .btn {
 }
 .tp-sh h3 {
   margin: 0;
-  font-size: 14px;
+  font-size: 15px;
 }
 .tp-sh .link-btn,
 .tp-sh .hb {
@@ -2804,7 +2804,7 @@ details.accept .btn {
   font-weight: 500;
 }
 .tpc-s {
-  font-size: 12px;
+  font-size: 13px;
   color: var(--muted);
 }
 .tpc.bad .tpc-s {
@@ -2814,12 +2814,12 @@ details.accept .btn {
   color: var(--wait);
 }
 .tpc-d {
-  font-size: 13px;
+  font-size: 14px;
   margin-top: 2px;
   overflow-wrap: anywhere;
 }
 .tpc-w {
-  font-size: 12px;
+  font-size: 13px;
   color: var(--muted);
   margin-top: 3px;
 }
@@ -2841,7 +2841,7 @@ details.accept .btn {
   margin: 2px 0 6px;
   padding-left: 18px;
   color: var(--muted);
-  font-size: 13px;
+  font-size: 14px;
 }
 .tp-score {
   display: flex;
@@ -2861,7 +2861,7 @@ details.accept .btn {
   list-style: none;
   margin: 0;
   padding: 0;
-  font-size: 13px;
+  font-size: 14px;
 }
 .tp-mini li {
   display: flex;
@@ -2875,7 +2875,7 @@ details.accept .btn {
 }
 .tp-dl {
   margin: 10px 0 0;
-  font-size: 13px;
+  font-size: 14px;
 }
 .tp-grid.stale .tp-main,
 .tp-grid.stale .tp-side .tp-sec:first-child {
@@ -2894,7 +2894,7 @@ details.accept .btn {
   background: var(--raised);
   border-radius: 6px;
   padding: 8px 10px;
-  font-size: 13px;
+  font-size: 14px;
 }
 .why-box b {
   font-weight: 500;
@@ -2931,12 +2931,12 @@ table.base tr.stale td.bt {
   border-color: var(--muted);
 }
 .today .tt b {
-  font-size: 18px;
+  font-size: 19px;
   font-weight: 500;
   font-variant-numeric: tabular-nums;
 }
 .today .tt span {
-  font-size: 13px;
+  font-size: 14px;
   color: var(--muted);
 }
 .today .tt.bad b {
@@ -2947,7 +2947,7 @@ table.base tr.stale td.bt {
 }
 .today.calm {
   display: block;
-  font-size: 13px;
+  font-size: 14px;
   color: var(--muted);
 }
 
@@ -2959,7 +2959,7 @@ table.base tr.stale td.bt {
   background: var(--surface);
   padding: 10px 14px;
   margin: 0 0 12px;
-  font-size: 13px;
+  font-size: 14px;
 }
 .start-box .sb-h {
   display: flex;
@@ -3011,7 +3011,7 @@ table.base tr.stale td.bt {
 table.keys {
   border-collapse: collapse;
   width: 100%;
-  font-size: 13px;
+  font-size: 14px;
   margin-bottom: 10px;
 }
 table.keys td {
@@ -3063,7 +3063,7 @@ kbd {
 
 .tp-since select {
   margin-left: 4px;
-  font-size: 12px;
+  font-size: 13px;
   padding: 1px 4px;
 }
 .tp-sh .tp-since {
@@ -3073,7 +3073,7 @@ kbd {
 /* Activity: what a PowerShell job did */
 details.pslog {
   margin-top: 4px;
-  font-size: 12px;
+  font-size: 13px;
 }
 details.pslog summary {
   cursor: pointer;
@@ -3102,7 +3102,7 @@ details.pslog li.k-done b {
   margin: 0 0 8px;
   border-radius: 6px;
   background: var(--raised);
-  font-size: 13px;
+  font-size: 14px;
 }
 .tidy span {
   flex: 1;
@@ -3121,7 +3121,7 @@ details.pslog li.k-done b {
 }
 .mc-rec dt {
   color: var(--muted);
-  font-size: 12px;
+  font-size: 13px;
 }
 .mc-rec dd {
   margin: 0;
@@ -3154,7 +3154,7 @@ details.pslog li.k-done b {
 }
 .tp-bill dt {
   color: var(--muted);
-  font-size: 12px;
+  font-size: 13px;
 }
 .tp-bill dd {
   margin: 0;

@@ -44,6 +44,7 @@ const channels = [
   'tabs:bounds',
   'tabs:hide',
   'settings:theme',
+  'settings:textSize',
   'settings:autoLock',
   'settings:idleClose',
   'settings:checkUpdates',

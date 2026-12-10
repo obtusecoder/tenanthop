@@ -165,10 +165,17 @@ const osProtection = {
 // ---------------------------------------------------------------- window
 
 // Colours for the window's minimise / maximise / close buttons, matching the top bar.
+// Text size: the whole window (and report windows) drawn larger. Microsoft's pages in tabs
+// keep their own size.
+const TEXT_SIZES = [1, 1.15, 1.3];
+function textZoom() {
+  return TEXT_SIZES.includes(Number(settings.textSize)) ? Number(settings.textSize) : 1;
+}
+
 function overlayColors() {
-  return nativeTheme.shouldUseDarkColors
-    ? { color: '#0e1012', symbolColor: '#c3c9cf', height: 38 }
-    : { color: '#eceeef', symbolColor: '#23282d', height: 38 };
+  // The window buttons line up with TenantHop's top bar, which grows with the text size.
+  const height = Math.round(38 * textZoom());
+  return nativeTheme.shouldUseDarkColors ? { color: '#0e1012', symbolColor: '#c3c9cf', height } : { color: '#eceeef', symbolColor: '#23282d', height };
 }
 
 function createWindow() {
@@ -198,6 +205,7 @@ function createWindow() {
     },
   });
   if (b.maximized) win.maximize();
+  win.webContents.on('did-finish-load', () => win.webContents.setZoomFactor(textZoom()));
   win.once('ready-to-show', () => win.show());
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
 
@@ -2188,6 +2196,7 @@ function openReportWindow(id, part) {
   });
   w.reportId = id;
   w.setMenu(null);
+  w.webContents.on('did-finish-load', () => !w.isDestroyed() && w.webContents.setZoomFactor(textZoom()));
   reportWindows.add(w);
   w.on('closed', () => reportWindows.delete(w));
   const wc = w.webContents;
@@ -2341,6 +2350,7 @@ function appState() {
     pageCache: sharedPageFilesOn(),
     pageCacheAvailable: SHARED_PAGE_FILES_AVAILABLE,
     monthlyMade: settings.monthlyMade || '',
+    textSize: textZoom(),
     brand: { name: (settings.brand && settings.brand.name) || '', logo: (settings.brand && settings.brand.logo) || '' },
     passwordDays: PASSWORD_DAYS_CHOICES.includes(Number(settings.passwordDays)) ? Number(settings.passwordDays) : 90,
     update: latestUpdate,
@@ -2690,11 +2700,13 @@ function registerIpc() {
     }
   });
   handle('tabs:bounds', (r) => {
+    // The window's page is drawn at the text size, so its measurements are scaled to the window.
+    const z = textZoom();
     viewBounds = {
-      x: Math.max(0, Math.round(r.x)),
-      y: Math.max(0, Math.round(r.y)),
-      width: Math.max(0, Math.round(r.width)),
-      height: Math.max(0, Math.round(r.height)),
+      x: Math.max(0, Math.round(r.x * z)),
+      y: Math.max(0, Math.round(r.y * z)),
+      width: Math.max(0, Math.round(r.width * z)),
+      height: Math.max(0, Math.round(r.height * z)),
     };
     layoutViews();
   });
@@ -2704,6 +2716,19 @@ function registerIpc() {
     if (!viewsHidden) focusActiveTab();
   });
 
+  handle('settings:textSize', (size) => {
+    if (!TEXT_SIZES.includes(Number(size))) throw new Error('BAD_VALUE');
+    settings.textSize = Number(size);
+    saveSettings();
+    win.webContents.setZoomFactor(textZoom());
+    for (const w of reportWindows) if (!w.isDestroyed()) w.webContents.setZoomFactor(textZoom());
+    try {
+      win.setTitleBarOverlay(overlayColors());
+    } catch {
+      /* not on every system */
+    }
+    return settings.textSize;
+  });
   handle('settings:theme', (theme) => {
     if (!['system', 'light', 'dark'].includes(theme)) throw new Error('BAD_VALUE');
     settings.theme = theme;
