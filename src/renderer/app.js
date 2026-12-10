@@ -2758,9 +2758,10 @@
               renew.length
                 ? `<section class="tp-sec"><div class="tp-sh"><h3>Renewals</h3></div><ul class="tp-mini">${renew
                     .map((x) => `<li><span>${esc(x.name)}${x.total ? ` <span class="muted small">${x.total} seat${x.total === 1 ? '' : 's'}</span>` : ''}</span><span class="${x.state ? 'bad-t' : x.autoRenew === false || x.at - Date.now() <= 30 * 864e5 ? 'warn-text' : 'muted'}">${x.state === 'expired' ? 'Expired' : x.state === 'lapsing' ? 'Not renewed' : x.trial ? `Trial ends ${esc(shortDate(x.at))}` : x.autoRenew === false ? `Ends ${esc(shortDate(x.at))} (auto-renew off)` : x.autoRenew === true ? `Renews ${esc(shortDate(x.at))}` : `Renews or ends ${esc(shortDate(x.at))}`}</span></li>`)
-                    .join('')}</ul>${billingLine(s.billing)}</section>`
+                    .join('')}</ul></section>`
                 : ''
             }
+            ${r ? `<section class="tp-sec"><div class="tp-sh"><h3>Billing</h3><button class="link-btn" data-ropen="${esc(r.id)}" data-part="billing">Open in the report</button></div>${billingSection(s.billing)}</section>` : ''}
             ${
               (s.mailboxFull || []).length
                 ? `<section class="tp-sec"><div class="tp-sh"><h3>Mailboxes nearly full</h3></div><ul class="tp-mini">${s.mailboxFull
@@ -2978,6 +2979,7 @@
     ['licences', 'Licences'],
     ['changes', 'Changes'],
     ['renewals', 'Renewals'],
+    ['billing', 'Billing'],
     ['mailboxes', 'Mailboxes'],
   ];
 
@@ -3069,7 +3071,7 @@
     const renew = rows.flatMap((x) => (x.s.renewals || []).map((l) => ({ ...l, t: x.t, billing: x.s.billing }))).filter((l) => l.at <= now + 120 * 864e5).sort((a, b) => a.at - b.at);
     const full = rows.flatMap((x) => (x.s.mailboxFull || []).map((m) => ({ ...m, t: x.t, r: x.r }))).sort((a, b) => b.pct - a.pct);
     const toFix = withBase.reduce((n, x) => n + x.base.filter((b) => b.status === 'bad').length, 0);
-    const counts = { security: toFix, licences: paidCount ? (waste ? money(waste) : paidCount) : 0, changes: changed.length, renewals: renew.filter((l) => l.at <= now + 30 * 864e5).length, mailboxes: full.length };
+    const counts = { security: toFix, licences: paidCount ? (waste ? money(waste) : paidCount) : 0, changes: changed.length, renewals: renew.filter((l) => l.at <= now + 30 * 864e5).length, billing: rows.reduce((n, x) => n + ((x.s.billing && x.s.billing.autoRenewOff) || []).length, 0), mailboxes: full.length };
     const tab = ovTab();
     if (rows.length && !seenOverview()) {
       try {
@@ -3096,7 +3098,7 @@
         }
         <div class="ov-tabs" role="tablist">${OV_TABS.map(([k, label]) => `<button role="tab" data-ov-tab="${k}" class="${tab === k ? 'on' : ''}" aria-selected="${tab === k}">${label}${counts[k] ? `<span class="ct${k === 'security' ? ' bad' : ''}">${esc(String(counts[k]))}</span>` : ''}</button>`).join('')}</div>
         <div class="ov-body">${
-          tab === 'security' ? ovSecurity(withBase, rows) : tab === 'licences' ? ovLicences(lic, waste, rows) : tab === 'changes' ? ovChanges(changed) : tab === 'renewals' ? ovRenewals(renew) : ovMailboxes(full, rows)
+          tab === 'security' ? ovSecurity(withBase, rows) : tab === 'licences' ? ovLicences(lic, waste, rows) : tab === 'changes' ? ovChanges(changed) : tab === 'renewals' ? ovRenewals(renew) : tab === 'billing' ? ovBilling(rows) : ovMailboxes(full, rows)
         }</div>
       </div>`;
     paint(el);
@@ -3277,14 +3279,29 @@
     return '<span class="hb info" title="Microsoft\'s billing didn\'t say whether auto-renew is on (bought through a supplier, an older billing account, or the admin has no billing role).">Renews or ends</span>';
   }
 
-  // Who the tenant's licences are billed to and the cards on file, for the tenant page.
-  function billingLine(b) {
-    if (!b) return '';
-    if (!b.read || !(b.profiles || []).length) return b.why ? `<p class="muted small">Billing: ${esc(b.why)}</p>` : '';
-    return `<p class="muted small">${b.profiles
-      .map((p) => `Billed to <b>${esc(p.billTo || p.name)}</b>${(p.cards || []).filter((c) => c.last4).length ? `, ${esc(p.cards.filter((c) => c.last4).map((c) => `${c.brand || 'card'} ending ${c.last4}`).join(', '))}` : ', no card on file'}`)
-      .join('. ')}.</p>`;
+  // The tenant page's Billing section: who's billed, the card, and anything set not to renew.
+  function billingSection(b) {
+    if (!b) return '<p class="muted small">This report was made before TenantHop read billing. Run a new report to see who pays, the card on file and auto-renew.</p>';
+    const ps = b.read ? b.profiles || [] : [];
+    if (!ps.length) return `<p class="muted small">${esc(b.why || "Billing couldn't be read for this tenant.")}</p>`;
+    const off = b.autoRenewOff || [];
+    return `<dl class="tp-bill">${ps
+      .map(
+        (p) => `<dt>Billed to</dt><dd>${esc(p.billTo || p.name)}${p.email ? ` <span class="muted small">${esc(p.email)}</span>` : ''}</dd>
+          <dt>Pays with</dt><dd>${
+            (p.cards || []).length
+              ? p.cards.map((c) => `${esc(c.brand || (/card/i.test(c.kind) ? 'Card' : c.kind || 'Payment method'))}${c.last4 ? ` ending <b>${esc(c.last4)}</b>` : ''}${c.expires ? ` <span class="muted small">expires ${esc(c.expires)}</span>` : ''}`).join('<br>')
+              : `<span class="muted small">${esc(p.cardsWhy || 'No card saved (pays by invoice or bank transfer)')}</span>`
+          }</dd>`
+      )
+      .join('')}
+      <dt>Auto-renew</dt><dd>${
+        off.length
+          ? `<ul class="tp-mini">${off.map((o) => `<li><span>${esc(o.name)}${o.seats ? ` <span class="muted small">${o.seats} seat${o.seats === 1 ? '' : 's'}</span>` : ''}</span><span class="warn-text">Off, ends ${esc(shortDate(o.at))}</span></li>`).join('')}</ul>`
+          : `<span class="muted small">On for ${b.active ? `all ${b.active} subscription${b.active === 1 ? '' : 's'}` : 'everything'}</span>`
+      }</dd></dl>`;
   }
+
 
   // Who's billed for a renewal row, and their cards (type and last 4 digits).
   function payerOf(l) {
@@ -3307,6 +3324,41 @@
           const when = l.state === 'expired' && days >= 0 ? `removed ${ago}` : ago;
           const p = anyPayer ? payerOf(l) : null;
           return `<tr><td>${esc(shortDate(l.at))} <span class="muted small">${esc(when)}</span></td><td><span class="nm">${markEl(l.t.name)}${esc(l.t.name)}</span></td><td>${esc(l.name)}</td><td class="num">${l.total || ''}</td>${anyPayer ? `<td>${p ? `${esc(p.to)}${p.cards ? ` <span class="muted small">${esc(p.cards)}</span>` : ''}` : '<span class="muted small">Not known</span>'}</td>` : ''}<td>${renewBadge(l, days)}</td></tr>`;
+        })
+        .join('')}</tbody></table>`;
+  }
+
+  // A short reason billing couldn't be read, with the full one on hover.
+  function billingWhyShort(why) {
+    const w = String(why || '');
+    if (/supplier/i.test(w)) return 'Bought through a supplier';
+    if (/billing account role|can't see billing/i.test(w)) return 'Admin has no billing role';
+    if (/older kind/i.test(w)) return 'Older billing account';
+    if (/sign in again/i.test(w)) return 'Needed you to sign in again';
+    return 'Not read';
+  }
+
+  const cardsText = (p) => (p.cards || []).filter((c) => c.last4).map((c) => `${c.brand || 'Card'} ending ${c.last4}`).join(', ');
+
+  // Every tenant: who it's billed to, the card on file, and subscriptions with auto-renew off.
+  function ovBilling(rows) {
+    if (!rows.length) return '<p class="muted">No reports yet.</p>';
+    const list = [...rows].sort((a, b) => a.t.name.localeCompare(b.t.name));
+    const old = list.filter((x) => !x.s.billing).length;
+    return `<p class="hint">Who each tenant's licences are billed to and the card on file (last 4 digits), from each tenant's newest report, with any subscription set not to renew. Microsoft only shares billing when the tenant buys directly from Microsoft and the admin account has a billing role.${old ? ` ${old === 1 ? "1 tenant's newest report is" : `${old} tenants' newest reports are`} from before billing was read: run a new report to see it.` : ''}</p>
+      <table class="list"><colgroup><col class="c-name" /><col /><col /><col /><col /></colgroup>
+      <thead><tr><th>Tenant</th><th>Billed to</th><th>Pays with</th><th>Auto-renew off</th><th></th></tr></thead><tbody>${list
+        .map((x) => {
+          const b = x.s.billing;
+          const name = `<td><span class="nm">${markEl(x.t.name)}${esc(x.t.name)}</span></td>`;
+          const open = `<td><button class="link-btn" data-ropen="${esc(x.r.id)}" data-part="billing">Open</button></td>`;
+          if (!b) return `<tr>${name}<td colspan="3"><span class="muted small">Run a new report to read billing</span></td>${open}</tr>`;
+          const ps = b.read ? b.profiles || [] : [];
+          if (!ps.length) return `<tr>${name}<td colspan="3"><span class="muted small" title="${esc(b.why || '')}">${esc(billingWhyShort(b.why))}</span></td>${open}</tr>`;
+          const off = b.autoRenewOff || [];
+          return `<tr>${name}<td>${ps.map((p) => `${esc(p.billTo || p.name)}${p.email ? ` <span class="muted small">${esc(p.email)}</span>` : ''}`).join('<br>')}</td>
+            <td>${ps.map((p) => (cardsText(p) ? esc(cardsText(p)) : '<span class="muted small">No card saved</span>')).join('<br>')}</td>
+            <td>${off.length ? off.map((o) => `<span class="warn-text">${esc(o.name)}</span> <span class="muted small">ends ${esc(shortDate(o.at))}</span>`).join('<br>') : `<span class="muted small">None${b.active ? `, ${b.active} renew by themselves` : ''}</span>`}</td>${open}</tr>`;
         })
         .join('')}</tbody></table>`;
   }

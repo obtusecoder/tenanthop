@@ -2449,7 +2449,7 @@ function registerIpc() {
   });
   handle('reports:overviewPdf', () => saveOverviewPdf());
   handle('reports:overviewCsv', async (kind) => {
-    const NAMES = { security: 'security checks', licences: 'licences', renewals: 'renewals', changes: 'changes', mailboxes: 'mailboxes nearly full' };
+    const NAMES = { security: 'security checks', licences: 'licences', renewals: 'renewals', changes: 'changes', mailboxes: 'mailboxes nearly full', billing: 'billing' };
     if (!NAMES[kind]) throw new Error('BAD_INPUT');
     const r = await dialog.showSaveDialog(win, {
       title: `Export ${NAMES[kind]}`,

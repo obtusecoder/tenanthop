@@ -83,7 +83,7 @@ const PART_NAMES = {
 const TAB_OF = {
   org: 'overview', security: 'overview', ca: 'overview', secureScore: 'overview', licences: 'licences', renewals: 'licences', users: 'users', signins: 'users', roles: 'admins', mfa: 'admins',
   groups: 'groups', devices: 'devices', intune: 'devices', mobile: 'devices', exchange: 'mailboxes', mailboxes: 'mailboxes', mailboxSizes: 'mailboxes',
-  protocols: 'mailboxes', permissions: 'mailboxes', contacts: 'contacts', billing: 'licences', mailflow: 'mail', mailChecks: 'mail', dkim: 'mail', mailSettings: 'mail', recentMail: 'recent',
+  protocols: 'mailboxes', permissions: 'mailboxes', contacts: 'contacts', billing: 'billing', mailflow: 'mail', mailChecks: 'mail', dkim: 'mail', mailSettings: 'mail', recentMail: 'recent',
 };
 const P1 = 'Microsoft Entra ID P1, which comes with Microsoft 365 Business Premium, E3 and E5';
 
@@ -364,9 +364,14 @@ function groups(d) {
 
 function licences(d) {
   return `${note(d, 'licences', 'renewals')}${licenceTable(d.licences, 'lic', true, d.generatedAt)}
-    <p class="lead small">Renews or ends: the date each licence's subscriptions in use renew (or end, for a trial or one set not to renew), with how many seats renew that day. ${billingHasSubs(d) ? 'Each active subscription, with its auto-renew setting, is listed under Billing below.' : 'Every subscription, including ones that ended, is listed below.'}</p>
-    ${billingHasSubs(d) ? '' : subscriptionTable(d)}
-    ${billingPart(d)}`;
+    <p class="lead small">Renews or ends: the date each licence's subscriptions in use renew (or end, for a trial or one set not to renew), with how many seats renew that day. Every subscription, including ones that ended, is listed below. Who pays and auto-renew are on the Billing tab.</p>
+    ${subscriptionTable(d)}`;
+}
+
+// The Billing tab: who's billed, the card, and each active subscription with auto-renew.
+function billing(d) {
+  if (!d.billing && !d.notes.billing) return '<p class="note">Billing wasn\'t read for this report: it was made before TenantHop read billing (2.3.0). Run a new report to see it.</p>';
+  return billingPart(d, false);
 }
 
 const cardLine = (c) => {
@@ -380,9 +385,10 @@ const ACTIVE_BILLING = (x) => !/^(deleted|cancelled|canceled|expired|disabled|su
 // When billing was read, its list of active subscriptions replaces the one from the directory.
 const billingHasSubs = (d) => !!(d.billing && !d.billing.why && (d.billing.subs || []).some(ACTIVE_BILLING));
 
-function billingPart(d) {
+function billingPart(d, heading = true) {
   const b = d.billing;
-  if (!b) return d.notes.billing ? `<h3 class="subhead">Billing</h3>${note(d, 'billing')}` : '';
+  const h = heading ? '<h3 class="subhead">Billing</h3>' : '';
+  if (!b) return d.notes.billing ? `${h}${note(d, 'billing')}` : '';
   const now = d.generatedAt || Date.now();
   const profiles = b.profiles || [];
   const accounts = (b.accounts || []).filter((a) => /MicrosoftCustomerAgreement/i.test(a.agreement));
@@ -402,7 +408,7 @@ function billingPart(d) {
       ? facts([['Billing account', esc(accounts.map((a) => a.name || a.soldTo).join(', '))]])
       : '';
   const many = !one && profiles.length > 1;
-  return `<h3 class="subhead">Billing</h3>
+  return `${h}
     ${b.why ? `<p class="note">${esc(b.why)}</p>` : ''}
     ${head}
     ${subs.length
@@ -923,6 +929,7 @@ function render(d, meta) {
     ['users', `Users`, users(d, now)],
     ['groups', 'Groups', groups(d)],
     ['licences', 'Licences', licences(d)],
+    ['billing', 'Billing', billing(d)],
     ['mailboxes', 'Mailboxes', mailboxes(d)],
     ['contacts', 'Contacts', contacts(d)],
     ['devices', 'Devices', devices(d, now)],
@@ -1003,7 +1010,8 @@ function billingSummary(d) {
   return {
     read: true,
     why: b.why || '',
-    profiles: (b.profiles || []).map((p) => ({ name: p.name, billTo: p.billTo, cards: p.cards.map((c) => ({ brand: c.brand, kind: c.kind, last4: c.last4, expires: c.expires })) })),
+    profiles: (b.profiles || []).map((p) => ({ name: p.name, billTo: p.billTo, email: p.email || '', cardsWhy: p.cardsWhy || '', cards: p.cards.map((c) => ({ brand: c.brand, kind: c.kind, last4: c.last4, expires: c.expires })) })),
+    active: (b.subs || []).filter(ACTIVE_BILLING).length,
     autoRenewOff: (b.subs || []).filter((x) => x.autoRenew === false && !/^(deleted|cancelled|expired|disabled)$/i.test(x.status)).map((x) => ({ name: x.name, at: x.termEnd, seats: x.seats })),
   };
 }

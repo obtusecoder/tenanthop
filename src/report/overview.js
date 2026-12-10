@@ -332,6 +332,27 @@ function overviewCsv(tenants, kind, { now = Date.now(), prices = {}, leaveOut = 
         if (g.n > g.items.length) rows.push([t.name, day(s.changesSince), day(t.meta.createdAt), g.title, `and ${g.n - g.items.length} more (see the report)`]);
       }
     }
+  } else if (kind === 'billing') {
+    rows.push(['Tenant', 'Billed to', 'Email', 'Cards', 'Active subscriptions', 'Auto-renew off', 'Note']);
+    for (const t of withMeta) {
+      const b = t.meta.summary.billing;
+      if (!b) {
+        rows.push([t.name, '', '', '', '', '', 'Run a new report to read billing']);
+        continue;
+      }
+      const ps = b.read && (b.profiles || []).length ? b.profiles : [null];
+      for (const p of ps) {
+        rows.push([
+          t.name,
+          p ? p.billTo || p.name : '',
+          p ? p.email || '' : '',
+          p ? (p.cards || []).filter((c) => c.last4).map((c) => `${c.brand || 'Card'} ending ${c.last4}${c.expires ? ` (expires ${c.expires})` : ''}`).join(', ') : '',
+          b.read ? b.active || 0 : '',
+          (b.autoRenewOff || []).map((x) => `${x.name}${x.at ? ` ends ${day(x.at)}` : ''}`).join('; '),
+          b.why || '',
+        ]);
+      }
+    }
   } else if (kind === 'mailboxes') {
     rows.push(['Tenant', 'Mailbox', 'Address', 'Type', 'Size (GB)', 'Quota (GB)', '% full']);
     const gb = (b) => (b ? Math.round((b / 1024 ** 3) * 10) / 10 : '');

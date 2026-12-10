@@ -58,7 +58,7 @@ async function mailResult() {
       await page.waitForSelector('.menu [data-go=overview]');
     });
     await step('overview', () => page.click('.menu [data-go=overview]'));
-    for (const t of ['licences', 'changes', 'renewals', 'mailboxes', 'security']) await step(`overview-${t}`, () => page.click(`[data-ov-tab=${t}]`));
+    for (const t of ['licences', 'changes', 'renewals', 'billing', 'mailboxes', 'security']) await step(`overview-${t}`, () => page.click(`[data-ov-tab=${t}]`));
     await step('baseline-detail', () => page.click('[data-ov-cell]'));
     await closeModal();
     await step('licence-prices', async () => {

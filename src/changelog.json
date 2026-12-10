@@ -1,5 +1,12 @@
 [
   {
+    "version": "2.4.2",
+    "changes": [
+      "Billing is easier to find: its own tab in each report, a Billing section on the tenant page, and a Billing tab on the Overview listing every tenant with who's billed, the card on file and anything set not to renew.",
+      "Tenants whose newest report is from before billing was read say Run a new report, instead of showing nothing."
+    ]
+  },
+  {
     "version": "2.4.1",
     "changes": [
       "Fixed: opening a tenant could get stuck on Signing in, with Show the page now doing nothing. The shared page files added in 2.3.2 froze TenantHop while the tab loaded, so they're turned off until they can be done another way.",

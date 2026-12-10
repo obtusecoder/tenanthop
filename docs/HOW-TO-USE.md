@@ -281,6 +281,7 @@ The rest is in tabs:
 | **Licences** | Paid licences nobody is assigned to, and licences on blocked users, for every tenant. Click **Add licence prices…** to type what each costs you, a month or a year (for annual subscriptions paid up front), and it adds up the money spent on them each month and year. Free licences and nonprofit grants are listed, greyed out, but not added up; in the same window, untick **Count** to do the same for any other licence, or tick it for one you do pay for. |
 | **Changes** | Each tenant's changes since its report before. |
 | **Renewals** | Paid licences and trials that renew or end in the next 4 months, and licences that have expired or not been renewed, across every tenant, soonest first. **Renews** and **Ends** mean auto-renew is on or off, read from Microsoft's billing; **Renews or ends** means billing couldn't be read for that tenant. **Billed to** shows who pays and the card's last 4 digits. For an expired licence, the date is when Microsoft turns it off or deletes it. |
+| **Billing** | Every tenant: who its licences are billed to, the card on file (last 4 digits) and any subscription with auto-renew off. A tenant whose newest report is older than 2.3.0 says **Run a new report**; one where billing couldn't be read says why (bought through a supplier, the admin has no billing role, or an older billing account). **Export to Excel** includes it. |
 | **Mailboxes** | Mailboxes 80% full or more, across every tenant. |
 
 In the **Security** tab, green is fine, amber could be better, red needs fixing, a hollow circle means the report couldn't tell (no permission, or the tenant doesn't have that part) and a circle with a line is an accepted exception. Tick **Only tenants with something to look at** to hide the rest. Click any result for the details:
@@ -368,7 +369,7 @@ Good to know:
 
 ### Billing: who pays and auto-renew
 
-Reports also read Microsoft's billing, where Microsoft shares it: the billing profile, who it's billed to, the cards on file (type, last 4 digits and expiry, never the full number) and whether each subscription renews by itself. It's in the report's **Licences** tab under **Billing**, on the tenant page under **Renewals**, and on the Overview's **Renewals** tab. **What changed** notes when auto-renew is turned off or the card changes.
+Reports also read Microsoft's billing, where Microsoft shares it: the billing profile, who it's billed to, the cards on file (type, last 4 digits and expiry, never the full number) and whether each subscription renews by itself. It's in three places: the report's own **Billing** tab; the **Billing** section on the tenant page (who's billed, the card, and anything set not to renew, with **Open in the report**); and the Overview's **Billing** tab, with every tenant in one list. Reports made before 2.3.0 don't have billing: those say **Run a new report**. The Overview's **Renewals** tab also shows who's billed for each renewal. **What changed** notes when auto-renew is turned off or the card changes.
 
 Microsoft only shares billing when:
 

@@ -3144,3 +3144,22 @@ details.pslog li.k-done b {
 .mc-open {
   margin-top: 8px;
 }
+
+/* Tenant page: Billing */
+.tp-bill {
+  display: grid;
+  grid-template-columns: 90px 1fr;
+  gap: 6px 12px;
+  margin: 4px 0 0;
+}
+.tp-bill dt {
+  color: var(--muted);
+  font-size: 12px;
+}
+.tp-bill dd {
+  margin: 0;
+  min-width: 0;
+}
+.tp-bill .tp-mini {
+  margin: 0;
+}

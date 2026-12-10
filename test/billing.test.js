@@ -61,6 +61,12 @@ test('billing: who pays, the card and auto-renew, matched to the subscription', 
   assert.match(html, /Off: ends on this date/);
   const csv = overviewCsv([{ name: 'Contoso', meta: { createdAt: NOW, summary: s } }], 'renewals', { now: NOW });
   assert.match(csv, /Microsoft 365 Business Premium.*Ends.*Off.*Contoso Ltd.*Visa ending 4242/);
+  assert.match(html, /id="t-billing"/, 'billing has its own tab');
+  assert.equal(s.billing.active, 1);
+  assert.equal(s.billing.profiles[0].email, 'accounts@contoso.example');
+  const bcsv = overviewCsv([{ name: 'Contoso', meta: { createdAt: NOW, summary: s } }, { name: 'Old', meta: { createdAt: NOW, summary: {} } }], 'billing', { now: NOW });
+  assert.match(bcsv, /Contoso.*Contoso Ltd.*accounts@contoso.example.*Visa ending 4242 \(expires 03\/2028\).*Microsoft 365 Business Premium ends/);
+  assert.match(bcsv, /Old.*Run a new report to read billing/);
 });
 
 test('billing: no access, older billing accounts and no billing sign-in are explained, not failures', async () => {
