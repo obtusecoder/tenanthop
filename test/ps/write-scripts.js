@@ -8,7 +8,8 @@ const out = process.argv[2];
 fs.mkdirSync(out, { recursive: true });
 const conn = { upn: 'admin@contoso.com', tenant: 'contoso.com', tid: '9f3c2a1e-77b0-4c1d-8a52-1e0f4d7b0a11', initial: 'contoso.onmicrosoft.com', org: 'contoso.onmicrosoft.com', spoAdmin: 'https://contoso-admin.sharepoint.com' };
 let n = 0;
-const fill = (t) => Object.fromEntries(t.inputs.map((i) => [i.name, i.kind === 'check' ? true : i.kind === 'choice' ? (i.options[0] && (i.options[0].value ?? i.options[0])) : i.kind === 'textarea' ? 'a@contoso.com' : 'someone@contoso.com']));
+const SAMPLE = { username: 'jo.bloggs', domain: 'contoso.com', first: 'Jo', last: 'Bloggs' };
+const fill = (t) => Object.fromEntries(t.inputs.map((i) => [i.name, i.kind === 'check' ? true : i.kind === 'choice' ? i.options[0][0] : i.kind === 'textarea' ? 'a@contoso.com' : SAMPLE[i.name] || 'someone@contoso.com']));
 for (const t of ps.TASKS) {
   for (const env of ['', 'TH_0']) {
     try {
