@@ -211,7 +211,13 @@ TenantHop closes a tenant's tabs (and clears its sign-in) once none of them has 
 
 ### Shared page files
 
-Turned off in 2.4.1. In 2.3.2 and 2.4.0 it could freeze TenantHop while a tenant was signing in, so it's left out until it can be done another way.
+Microsoft's admin centres download the same page code (scripts, styles, fonts and images from Microsoft's content servers) for every tenant. With **Settings → Security → Share Microsoft's page files between tenants** ticked, TenantHop keeps one copy of it, encrypted with your vault's key, and every tenant's tab loads from there, so admin centres open faster after the first time.
+
+- It's **off** unless you turn it on.
+- Each tenant still has its own memory-only session and signs in with its own saved details. Sign-in and anything about a tenant (users, mail, settings) always come straight from Microsoft and are never kept.
+- Only files Microsoft marks as public and unchanging for at least a day are kept, until the date Microsoft gives. Up to 4 GB is kept; the least recently used files go first. **Clear** empties it.
+- Before each release it's checked against Microsoft's real sign-in page: three tabs opened and closed in turn, with and without it.
+- If a Microsoft page ever misbehaves, untick it.
 
 ### The toolbar
 
@@ -269,7 +275,7 @@ All but the password badge come from the tenant's newest report, so run a report
 
 The **Overview** page puts every tenant side by side, from its newest report (made with 1.8.0 or later; run reports again with 1.9.0 for the newer checks, mailbox sizes and renewals).
 
-**Today**, at the top, counts what needs doing now across every tenant: changes to check, tenants with something to fix, renewals or trials this week, reports more than 30 days old and tenants with no report. Click one to go to it (or, for old and missing reports, to run them).
+**Today**, at the top, counts what needs doing now across every tenant: changes to check, tenants with something to fix, things coming up, renewals or trials this week, reports more than 30 days old and tenants with no report. Click one to go to it (or, for old and missing reports, to run them).
 
 **Look at these today** appears at the top when a newest report found a change that is often a sign of a broken-into account: a new Global, Exchange, Security, User or Privileged Role Administrator, or a mailbox that started forwarding mail outside the organisation. The tenant also gets a red badge in the tenant list. Check the change was meant.
 
@@ -282,6 +288,7 @@ The rest is in tabs:
 | **Changes** | Each tenant's changes since its report before. |
 | **Renewals** | Paid licences and trials that renew or end in the next 4 months, and licences that have expired or not been renewed, across every tenant, soonest first. **Renews** and **Ends** mean auto-renew is on or off, read from Microsoft's billing; **Renews or ends** means billing couldn't be read for that tenant. **Billed to** shows who pays and the card's last 4 digits. For an expired licence, the date is when Microsoft turns it off or deletes it. |
 | **Billing** | Every tenant: who its licences are billed to, the card on file (last 4 digits) and any subscription with auto-renew off. A tenant whose newest report is older than 2.3.0 says **Run a new report**; one where billing couldn't be read says why (bought through a supplier, the admin has no billing role, or an older billing account). **Export to Excel** includes it. |
+| **Coming up** | Dated things to deal with before they bite, from each tenant's newest report: a **card** on file that expires before the next renewal it pays for (shown from 90 days before), an **app secret or certificate** running out within 30 days (scanners, accounts software, backup tools and other apps that sign in to Microsoft 365 stop working when it does), a **domain name** to renew with its registrar within 60 days (its email and website stop if it lapses), and **unused seats** on a subscription renewing in the next 2 weeks, with what they cost if you've added prices (most subscriptions can only be lowered at renewal). The tenant page has the same list under **Coming up**. |
 | **Mailboxes** | Mailboxes 80% full or more, across every tenant. |
 
 In the **Security** tab, green is fine, amber could be better, red needs fixing, a hollow circle means the report couldn't tell (no permission, or the tenant doesn't have that part) and a circle with a line is an accepted exception. Tick **Only tenants with something to look at** to hide the rest. Click any result for the details:
@@ -292,7 +299,7 @@ In the **Security** tab, green is fine, amber could be better, red needs fixing,
 
 Tenants without a report that has these checks are listed underneath, with a button to run them. A tenant whose newest report is more than 30 days old is faded, and its **Report** column says how old it is: click it to run the report again. Hover over a column heading or a result to see why that check matters; the details window says so too.
 
-**Export to Excel…** saves the tab you're on as a CSV file that opens in Excel (Security, Licences, Renewals, Changes or Mailboxes).
+**Export to Excel…** saves the tab you're on as a CSV file that opens in Excel.
 
 **Save as PDF…** at the top saves an A4 landscape PDF to share inside the business (with your boss, say): the headline numbers (including what unused licences cost, if you added prices), anything to look at today, the most common problems, every customer's results, what was fixed or is new since earlier reports, a list per customer of what needs changing (with the TenantHop job that does it), licences, renewals in the next 60 days, nearly full mailboxes, accepted exceptions, and which customers have no report or one older than 30 days.
 
@@ -314,6 +321,18 @@ The report's Secure Score section has a chart of the last 90 days (Microsoft kee
 ### A summary for the client
 
 **Summary PDF…** (on the Reports page and in the details panel) saves a short A4 PDF in plain words: the Secure Score and its chart, each security check with what it means, licences that could be saved and what changed. It leaves out admin detail, so it can go straight to the client. It needs a report made with 1.8.0 or later. Accepted exceptions show as *Agreed exception*, with the reason.
+
+### Monthly summaries for clients
+
+**Monthly summaries…** on the Overview saves a summary PDF for every client into a folder you choose, one file each, named with the month. Each covers:
+
+- what changed over the month (compared with the report about a month before),
+- the Secure Score and security checks in plain words,
+- licences, with what they cost a month if you've added prices, and what removing the spare ones would save,
+- **For you to decide**: licences paid for but not used, subscriptions set not to renew, and checks that need fixing,
+- **Coming up**: a card expiring before a renewal, a domain name to renew, an app that needs a new sign-in key.
+
+In the first 10 days of each month the Overview reminds you, until they're made or you click **Not this month**. Run reports first so they use this month's figures.
 
 **Settings → Your company** adds your company name ("Prepared by…") and logo (PNG or JPEG, up to 300 KB) to the customer summary, and your name to the overview PDF.
 
@@ -377,6 +396,12 @@ Microsoft only shares billing when:
 - the admin account has a billing role on that billing account. If it doesn't, the report says so: in the admin centre go to **Billing → Billing accounts**, open the account and give it **Billing account reader** (or higher) under **Roles**.
 
 Billing never asks you to sign in again: if Microsoft wants you to, it's left out of that report and the rest carries on. It doesn't make a report count as incomplete.
+
+
+### App secrets, certificates and domain names
+
+- The report's **Admins** tab lists every app that signs in to Microsoft 365 with a secret or certificate (scanners, accounts software, backup tools), and single sign-on apps' certificates, with when each runs out. One running out within 30 days, or that ran out recently, is in **Things to check**. To renew one: Entra admin centre, App registrations, the app, Certificates & secrets; then put the new one into the app.
+- Each of the tenant's own domain names is looked up in the public domain registries (no sign-in needed), and the Overview tab of the report shows when it has to be renewed, and with which registrar. One within 60 days is in **Things to check**.
 
 ### Old reports get the newer checks
 
@@ -452,9 +477,16 @@ C:\Users\<you>\AppData\Local\Programs\TenantHop Backups
 
 They sit beside the app folder, not inside it, because updates replace the app folder and would otherwise delete them. If that folder can't be written to, TenantHop uses a `Backups` folder in its data folder instead.
 
-In **Settings → Backups** you can **Back up now**, **Open folder**, **Change folder**, or **Restore** any backup.
+Each backup has everything: tenants and their logins (including the bin), accepted checks, Activity and settings. Every saved report is copied into a **reports** folder beside the backups, and a report stays there even after it's deleted in TenantHop, so it can be brought back.
 
-Backups are encrypted exactly like your live data, which means **they can only be restored on the same computer and user account**. To move to another computer or reinstall Windows, use **Export everything** (below).
+In **Settings → Backups** you can **Back up now**, **Open folder** and **Change folder**. For each backup:
+
+- **Bring back…** shows what the backup has that's missing here (tenants, accepted checks, Activity, reports) and adds back what you tick, without replacing anything here. Settings can be put back as they were too. A backup of how things are now is made first. Use this when something was deleted by accident, or on purpose.
+- **Restore all** puts the tenants and logins back exactly as they were in that backup, replacing what's here.
+
+**Also copy to…** picks a second folder, such as OneDrive or a network share. Every backup, and the reports, are copied there too, so deleting the backup folder doesn't lose them. **Stop copying** turns it off.
+
+Backups are encrypted exactly like your live data, which means **they can only be opened on the same computer and user account**. To move to another computer or reinstall Windows, use **Export everything** (below).
 
 ---
 
@@ -462,7 +494,7 @@ Backups are encrypted exactly like your live data, which means **they can only b
 
 In **Settings → Import and export**:
 
-- **Export everything:** saves one `.tenanthop` file, protected by a password you choose (at least 8 characters), with all of TenantHop:
+- **Export everything:** first tick what to include (everything is ticked), then choose a password (at least 8 characters). It saves one `.tenanthop` file with, when all are ticked, all of TenantHop:
   - every tenant and all its logins, tags, notes and domains, including tenants in the bin
   - checks accepted for each tenant, with the reasons
   - Activity, including what PowerShell jobs did

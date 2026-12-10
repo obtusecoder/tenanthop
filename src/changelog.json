@@ -1,9 +1,17 @@
 [
   {
-    "version": "2.4.2",
+    "version": "2.5.0",
     "changes": [
+      "Backups now have everything: tenants and logins, accepted checks, Activity, settings, and every saved report. A report stays in the backups after it's deleted.",
+      "Bring back… on a backup adds back what's missing (tenants, accepted checks, Activity, reports, and settings if you choose) without replacing anything, for when something was deleted by accident or on purpose.",
+      "Backups can also be copied to a second folder, like OneDrive or a network share.",
+      "Export everything has tick boxes to choose what goes in.",
+      "Coming up, on the Overview and tenant page: a card that expires before the renewal it pays for, app secrets and certificates running out (scanners, accounts software, backup tools), domain names to renew, and unused seats before a subscription renews, with what they cost.",
+      "Reports list every app's secrets and certificates with when they run out, and when each domain name has to be renewed with its registrar.",
+      "Monthly summaries for clients: one PDF each with what changed over the month, licences and their cost, what's coming up and what they need to decide. The Overview reminds you at the start of each month.",
       "Billing is easier to find: its own tab in each report, a Billing section on the tenant page, and a Billing tab on the Overview listing every tenant with who's billed, the card on file and anything set not to renew.",
-      "Tenants whose newest report is from before billing was read say Run a new report, instead of showing nothing."
+      "Tenants whose newest report is from before billing was read say Run a new report, instead of showing nothing.",
+      "Shared page files are back, off unless turned on in Settings, and checked against Microsoft's real sign-in page before every release."
     ]
   },
   {

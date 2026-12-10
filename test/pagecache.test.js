@@ -81,7 +81,7 @@ function fakeDebugger(network) {
   d.pause = (p) => d.emit('message', {}, 'Fetch.requestPaused', p);
   return d;
 }
-const tick = () => new Promise((r) => setTimeout(r, 5));
+const tick = () => new Promise((r) => setTimeout(r, 30));
 
 test('page cache: a tab downloads once, another tab is answered from the cache', async () => {
   const key = crypto.randomBytes(32);
