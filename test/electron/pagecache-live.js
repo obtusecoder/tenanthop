@@ -7,7 +7,7 @@ const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
 const { app, BrowserWindow, session } = require('electron');
-const { PageCache, attach } = require(path.resolve(process.argv[2] || path.join(__dirname, '../../src/pagecache.js')));
+const { PageCache, attach } = require(path.resolve(process.argv.slice(2).reverse().find((x) => /pagecache\.js$/.test(x)) || path.join(__dirname, '../../src/pagecache.js')));
 
 const URL =
   'https://login.microsoftonline.com/common/oauth2/v2.0/authorize?client_id=14d82eec-204b-4c2f-b7e8-296a70dab67e&response_type=code&redirect_uri=http%3A%2F%2Flocalhost&scope=openid%20profile&prompt=select_account';
