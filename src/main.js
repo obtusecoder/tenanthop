@@ -604,6 +604,9 @@ function wireTab(tab) {
     } else if (input.alt && key === 'arrowleft' && wc.navigationHistory.canGoBack()) {
       e.preventDefault();
       wc.navigationHistory.goBack();
+    } else if (input.alt && key === 'arrowright' && wc.navigationHistory.canGoForward()) {
+      e.preventDefault();
+      wc.navigationHistory.goForward();
     }
   });
 

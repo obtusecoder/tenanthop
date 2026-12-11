@@ -22,11 +22,11 @@
         <button data-go="settings">Settings</button>
       </nav>
       <div class="grow"></div>
-      <button class="jump" id="btn-palette" hidden title="Search tenants and commands">
+      <button class="jump" id="btn-palette" hidden title="Search tenants, people and commands, or jump to a page (Ctrl+K)">
         <span class="ico" data-icon="search"></span>Search or jump to<kbd>Ctrl K</kbd>
       </button>
       <button class="icon-btn" id="btn-theme" hidden></button>
-      <button class="icon-btn" id="btn-lock" title="Lock now" hidden></button>
+      <button class="icon-btn" id="btn-lock" title="Lock TenantHop now. It asks for the app password to open again" hidden></button>
       <div class="winspace"></div>
     </header>
 
@@ -80,25 +80,25 @@
 
       <div class="toolbar" id="toolbar" hidden>
         <button class="icon-btn" data-nav="back" title="Back (Alt+Left)"></button>
-        <button class="icon-btn" data-nav="forward" title="Forward"></button>
-        <button class="icon-btn" data-nav="reload" title="Reload (F5)"></button>
-        <button class="icon-btn" data-nav="home" title="Back to this tenant's start page"></button>
+        <button class="icon-btn" data-nav="forward" title="Forward (Alt+Right)"></button>
+        <button class="icon-btn" data-nav="reload" title="Reload the page (F5 or Ctrl+R)"></button>
+        <button class="icon-btn" data-nav="home" title="Go to this tenant's start page"></button>
         <div class="address"><span class="who" id="addr-who"></span><span class="url" id="address"></span></div>
-        <button class="btn quiet" id="tb-zoom" title="Zoom (Ctrl + / Ctrl -). Click to go back to 100%" hidden></button>
+        <button class="btn quiet" id="tb-zoom" title="Page zoom. Ctrl+ and Ctrl− change it; click here to go back to 100%" hidden></button>
         <button class="btn quiet" id="tb-portals" title="Open another admin centre for this tenant"><span class="ico" data-icon="grid"></span>Admin centres</button>
         <button class="btn quiet" id="tb-signin" title="Sign this tenant out and sign in again"><span class="ico" data-icon="signin"></span>Sign in again</button>
         <span class="vsep"></span>
-        <button class="icon-btn" id="tb-copy-email" title="Copy admin email"></button>
-        <button class="icon-btn" id="tb-copy-pw" title="Copy password (cleared after 30 seconds)"></button>
-        <button class="icon-btn" id="tb-notes" title="Show notes for this tenant"></button>
+        <button class="icon-btn" id="tb-copy-email" title="Copy the email of the account signed in here"></button>
+        <button class="icon-btn" id="tb-copy-pw" title="Copy the password of the account signed in here (cleared from the clipboard after 30 seconds)"></button>
+        <button class="icon-btn" id="tb-notes" title="Show or hide this tenant's notes"></button>
         <button class="icon-btn" id="tb-fullscreen" title="Full screen (F11)"></button>
       </div>
       <div class="find-bar" id="find-bar" hidden>
         <input type="search" id="find-input" placeholder="Find on this page" autocomplete="off" spellcheck="false" />
         <span class="muted small" id="find-count"></span>
-        <button class="icon-btn" id="find-prev" title="Previous (Shift+Enter)"></button>
-        <button class="icon-btn" id="find-next" title="Next (Enter)"></button>
-        <button class="icon-btn" id="find-close" title="Close (Esc)"></button>
+        <button class="icon-btn" id="find-prev" title="Previous match (Shift+Enter)"></button>
+        <button class="icon-btn" id="find-next" title="Next match (Enter)"></button>
+        <button class="icon-btn" id="find-close" title="Close the search (Esc)"></button>
       </div>
       <div class="hint-bar" id="signin-hint" hidden>Complete the sign-in on the page below: approve on your phone or type the code.</div>
       <div class="edge" id="edge" hidden></div>

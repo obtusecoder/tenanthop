@@ -3205,3 +3205,22 @@ ul.coming li .bdot {
 #detail-toggle[aria-pressed='true'] {
   color: var(--text);
 }
+
+/* Renewals that already happened: folded away under the upcoming ones */
+details.past-renew {
+  margin-top: 18px;
+}
+details.past-renew summary {
+  cursor: pointer;
+  color: var(--muted);
+  padding: 6px 0;
+}
+details.past-renew[open] summary {
+  margin-bottom: 6px;
+}
+.tp-sec details.past-renew {
+  margin-top: 6px;
+}
+.tp-sec details.past-renew ul {
+  padding-left: 0;
+}

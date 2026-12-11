@@ -195,25 +195,25 @@
         out.push({ level: 'bad', text: 'Same tenant ID as another', title: `${twins.map((x) => x.name).join(', ')} ${twins.length === 1 ? 'has' : 'have'} the same tenant ID. Only one can be right: check the domain and tenant ID in Edit, and clear the wrong one.` });
       }
     }
-    if (s.urgent && s.urgent.length) out.push({ level: 'bad', text: `${s.urgent.length} change${s.urgent.length === 1 ? '' : 's'} to check`, title: `${s.urgent.join('\n')}\n\nOften a sign that someone else got into an account. Check they were meant.`, part: 'changes' });
-    if (s.expired && s.expired.length) out.push({ level: 'bad', text: 'Licence expired', title: `Expired or suspended: ${s.expired.join(', ')}`, part: 'licences' });
-    if (s.lapsing && s.lapsing.length) out.push({ level: 'warn', text: 'Licence lapsing', title: `Not renewed, in the grace period: ${s.lapsing.join(', ')}`, part: 'licences' });
+    if (s.urgent && s.urgent.length) out.push({ level: 'bad', text: `${s.urgent.length} change${s.urgent.length === 1 ? '' : 's'} to check`, title: `${s.urgent.join('\n')}\n\nChanges like these are often a sign that someone else got into an account. Check each one was meant to happen. Click to see them in the report.`, part: 'changes' });
+    if (s.expired && s.expired.length) out.push({ level: 'bad', text: 'Licence expired', title: `Expired or suspended, so people with it have lost what it gives them: ${s.expired.join(', ')}. Click to see it in the report.`, part: 'licences' });
+    if (s.lapsing && s.lapsing.length) out.push({ level: 'warn', text: 'Licence lapsing', title: `Not renewed. It still works for now (Microsoft's grace period), then it's turned off: ${s.lapsing.join(', ')}. Click to see it in the report.`, part: 'licences' });
     if (s.mail && s.mail.fix) {
       out.push({ level: 'bad', text: `${s.mail.fix} mail domain${s.mail.fix === 1 ? '' : 's'} to fix`, title: `Needs fixing: ${(s.mail.fixDomains || []).join(', ')}. Open the report's Mail settings tab, or use Mail check.`, part: 'mail' });
     }
     if (s.score) {
       const pct = s.score.pct;
-      out.push({ level: pct < 40 ? 'bad' : pct < 60 ? 'warn' : 'ok', text: `Score ${pct}%`, title: `Secure Score ${s.score.current} of ${s.score.max} on ${shortDate(r.createdAt)}`, part: 'overview' });
+      out.push({ level: pct < 40 ? 'bad' : pct < 60 ? 'warn' : 'ok', text: `Score ${pct}%`, title: `Microsoft Secure Score: ${s.score.current} of ${s.score.max} on ${shortDate(r.createdAt)}. Higher is better. Click to open the report.`, part: 'overview' });
     }
     const soon = (x) => x && x.at - Date.now() <= SOON_DAYS * 864e5 && x.at >= Date.now() - 864e5;
-    if (soon(s.trial)) out.push({ level: 'warn', text: `Trial ends ${shortDate(s.trial.at)}`, title: `${s.trial.name}: the trial ends on ${shortDate(s.trial.at)}`, part: 'licences' });
-    if (soon(s.renewal)) out.push({ level: 'info', text: `Renews ${shortDate(s.renewal.at)}`, title: `${s.renewal.name} renews or ends on ${shortDate(s.renewal.at)}`, part: 'licences' });
+    if (soon(s.trial)) out.push({ level: 'warn', text: `Trial ends ${shortDate(s.trial.at)}`, title: `${s.trial.name} is a free trial that ends on ${shortDate(s.trial.at)} unless it's bought. Click to see it in the report.`, part: 'licences' });
+    if (soon(s.renewal)) out.push({ level: 'info', text: `Renews ${shortDate(s.renewal.at)}`, title: `${s.renewal.name} renews or ends on ${shortDate(s.renewal.at)}. The Renewals tab in Overview shows whether auto-renew is on.`, part: 'licences' });
     const old = accountsOf(t).filter(passwordIsOld);
     if (old.length) {
       const oldest = Math.max(...old.map((a) => passwordAge(a).days));
-      out.push({ level: 'warn', text: `Password ${oldest} days old`, title: old.map((a) => `${accountName(a)}: saved ${passwordAge(a).text} ago`).join('\n') });
+      out.push({ level: 'warn', text: `Password ${oldest} days old`, title: `${old.map((a) => `${accountName(a)}: saved ${passwordAge(a).text} ago`).join('\n')}\n\nTime to change it. Settings sets how old counts as old.` });
     }
-    if (r && daysSince(r.createdAt) > REPORT_OLD_DAYS) out.push({ level: 'info', text: `Report ${daysSince(r.createdAt)} days old`, title: `The newest report is from ${shortDate(r.createdAt)}. Run it again for current figures.` });
+    if (r && daysSince(r.createdAt) > REPORT_OLD_DAYS) out.push({ level: 'info', text: `Report ${daysSince(r.createdAt)} days old`, title: `The newest report is from ${shortDate(r.createdAt)}, so its figures may be out of date. Run the report again to refresh them.` });
     const order = { bad: 0, warn: 1, info: 2, ok: 3 };
     return out.sort((a, b) => order[a.level] - order[b.level]);
   }
@@ -1000,11 +1000,11 @@
         .filter((p) => p.key !== 'm365')
         .map((p) => `<button data-portal="${esc(p.key)}" title="${esc(p.label)}">${esc(p.short)}</button>`)
         .join('')}</div>
-      <button class="btn small ps-open" data-ps title="Settings that can only be changed with PowerShell, or a connected PowerShell window to type into">${icon('terminal')}PowerShell…</button>
+      <button class="btn small ps-open" data-ps title="Jobs for settings that can only be changed with PowerShell, or a PowerShell window signed in to this tenant for typing commands yourself">${icon('terminal')}PowerShell…</button>
       <div class="dsec">Report</div>
       <div id="detail-report">${detailReportHtml(t)}</div>
       ${t.notes ? `<div class="dsec">Notes</div><div class="dnotes">${esc(t.notes)}</div>` : ''}
-      <div class="dfoot"><button class="btn small" data-edit>Edit</button><button class="btn small danger" data-delete title="To delete several, Ctrl+click or Shift+click them in the list">Delete</button></div>`;
+      <div class="dfoot"><button class="btn small" data-edit>Edit</button><button class="btn small danger" data-delete title="Moves it to the recycle bin, where you can restore it for 30 days. To delete several, Ctrl+click or Shift+click them in the list">Delete</button></div>`;
     paint(box);
     $('[data-open]', box).onclick = () => openTenant(t.id);
     $('[data-page]', box).onclick = () => openTenantPage(t.id);
@@ -1718,7 +1718,7 @@
     return `<fieldset class="acct-edit" data-acc-id="${esc(a.id || `new-${++newAccountCount}`)}">
         <div class="acct-head"><span class="acct-n">${i === 0 ? 'Main account' : `Account ${i + 1}`}</span>
           <span class="grow"></span>
-          <button type="button" class="link-btn" data-acc-main ${i === 0 ? 'hidden' : ''} title="Make this the main account: used for reports and when you don't choose">Make main</button>
+          <button type="button" class="link-btn" data-acc-main ${i === 0 ? 'hidden' : ''} title="Make this the main account: reports sign in with it, and it's used unless you pick another">Make main</button>
           <button type="button" class="link-btn danger-text" data-acc-remove>Remove</button></div>
         <div class="grid2">
           <label>Name <span class="muted small">(optional)</span><input name="a_label" maxlength="60" value="${esc(a.label || '')}" placeholder="Global admin, Break-glass, Shared mailbox" /></label>
@@ -1938,7 +1938,7 @@
           (t) => `<div class="tab${t.id === state.activeTabId ? ' on' : ''}" data-tab="${esc(t.id)}" role="tab" title="${esc(t.name)}${t.accountLabel ? ` (${esc(t.accountLabel)})` : ''}${t.pageTitle ? ': ' + esc(t.pageTitle) : ''}">
             ${t.loading ? '<span class="spinner"></span>' : `<span class="bar" data-colour="${esc(t.name)}"></span>`}
             <span class="label">${esc(t.name)}${t.accountLabel ? ` <span class="sub acc">${esc(t.accountLabel)}</span>` : ''}${t.isChild ? ` <span class="sub">${esc(subTitle(t))}</span>` : ''}</span>
-            <button class="icon-btn x" data-close="${esc(t.id)}" title="Close tab (Ctrl+W). Clears its sign-in when it's the tenant's last tab">${icon('close')}</button>
+            <button class="icon-btn x" data-close="${esc(t.id)}" title="Close the tab (Ctrl+W). Closing a tenant's last tab signs it out">${icon('close')}</button>
           </div>`
         )
         .join('');
@@ -1964,8 +1964,10 @@
       const tenant = tenantById(t.tenantId);
       const acc = accountOf(tenant, t.accountId);
       $('#tb-copy-pw').disabled = !acc || !acc.hasPassword;
+      $('#tb-copy-pw').title = acc && acc.hasPassword ? 'Copy the password of the account signed in here (cleared from the clipboard after 30 seconds)' : 'No password is saved for this account';
       $('#tb-copy-email').disabled = !acc || !acc.email;
       $('#tb-notes').disabled = !tenant || !tenant.notes;
+      $('#tb-notes').title = tenant && tenant.notes ? "Show or hide this tenant's notes" : 'No notes for this tenant yet. Add them with Edit';
       $('#tb-signin').disabled = !acc || !acc.email || t.covered;
       $('#tb-zoom').hidden = t.zoomPercent === 100;
       $('#tb-zoom').textContent = `${t.zoomPercent}%`;
@@ -2783,7 +2785,9 @@
         .catch(() => {});
     const fine = base ? base.filter((b) => b.status === 'ok') : [];
     const lic = (s.licenceUse || []).map((l) => ({ ...l, counted: !licenceLeftOut(l) }));
-    const renew = (s.renewals || []).filter((x) => x.at <= Date.now() + 180 * 864e5);
+    const renewAll = (s.renewals || []).filter((x) => x.at <= Date.now() + 180 * 864e5 && x.at >= Date.now() - 90 * 864e5);
+    const renew = renewAll.filter((x) => x.at >= startOfToday());
+    const renewPast = renewAll.filter((x) => x.at < startOfToday()).reverse();
     const gb = (b) => `${(b / 1024 ** 3).toFixed(1)} GB`;
 
     el.innerHTML = `
@@ -2796,7 +2800,7 @@
             <button class="btn" data-tp-ps>${icon('terminal')}PowerShell…</button>
             <button class="btn" data-run-report="${esc(t.id)}" ${job ? 'disabled' : ''}>${job ? 'Report running…' : 'Run report'}</button>
             ${r ? `<button class="btn" data-ropen="${esc(r.id)}">Open report</button>` : ''}
-            ${r && base ? `<button class="btn" data-rclient="${esc(r.id)}" title="A short summary in plain words, to send to the customer">Summary PDF…</button>` : ''}
+            ${r && base ? `<button class="btn" data-rclient="${esc(r.id)}" title="A short summary in plain words, to send to the client">Summary PDF…</button>` : ''}
             <button class="btn" data-tp-edit>Edit</button>
           </div>
         </div>
@@ -2872,10 +2876,16 @@
               <div class="dsec">Other jobs</div>
               <div class="tp-jobs">${COMMON_JOBS.map(([id, label]) => `<button class="btn small" data-tp-job="${esc(id)}">${esc(label)}</button>`).join('')}<button class="btn small" data-tp-ps>All jobs…</button></div></section>
             ${
-              renew.length
-                ? `<section class="tp-sec"><div class="tp-sh"><h3>Renewals</h3></div><ul class="tp-mini">${renew
+              renew.length || renewPast.length
+                ? `<section class="tp-sec"><div class="tp-sh"><h3>Renewals</h3></div>${renew.length ? '' : '<p class="muted small">Nothing renews or ends in the next 6 months.</p>'}<ul class="tp-mini">${renew
                     .map((x) => `<li><span>${esc(x.name)}${x.total ? ` <span class="muted small">${x.total} seat${x.total === 1 ? '' : 's'}</span>` : ''}</span><span class="${x.state ? 'bad-t' : x.autoRenew === false || x.at - Date.now() <= 30 * 864e5 ? 'warn-text' : 'muted'}">${x.state === 'expired' ? 'Expired' : x.state === 'lapsing' ? 'Not renewed' : x.trial ? `Trial ends ${esc(shortDate(x.at))}` : x.autoRenew === false ? `Ends ${esc(shortDate(x.at))} (auto-renew off)` : x.autoRenew === true ? `Renews ${esc(shortDate(x.at))}` : `Renews or ends ${esc(shortDate(x.at))}`}</span></li>`)
-                    .join('')}</ul></section>`
+                    .join('')}</ul>${
+                    renewPast.length
+                      ? `<details class="past-renew"><summary>Already happened in the last 3 months <span class="muted">(${renewPast.length})</span></summary><ul class="tp-mini">${renewPast
+                          .map((x) => `<li><span>${esc(x.name)}${x.total ? ` <span class="muted small">${x.total} seat${x.total === 1 ? '' : 's'}</span>` : ''}</span><span class="muted">${x.state === 'expired' ? 'Expired' : x.state === 'lapsing' ? 'Not renewed' : x.trial ? 'Trial ended' : x.autoRenew === false ? 'Ended' : x.autoRenew === true ? 'Renewed' : 'Renewed or ended'} ${esc(shortDate(x.at))}</span></li>`)
+                          .join('')}</ul></details>`
+                      : ''
+                  }</section>`
                 : ''
             }
             ${(() => {
@@ -3279,7 +3289,7 @@
     const renew = rows.flatMap((x) => (x.s.renewals || []).map((l) => ({ ...l, t: x.t, billing: x.s.billing }))).filter((l) => l.at <= now + 120 * 864e5).sort((a, b) => a.at - b.at);
     const full = rows.flatMap((x) => (x.s.mailboxFull || []).map((m) => ({ ...m, t: x.t, r: x.r }))).sort((a, b) => b.pct - a.pct);
     const toFix = withBase.reduce((n, x) => n + x.base.filter((b) => b.status === 'bad').length, 0);
-    const counts = { security: toFix, licences: paidCount ? (waste ? money(waste) : paidCount) : 0, changes: changed.length, renewals: renew.filter((l) => l.at <= now + 30 * 864e5).length, billing: rows.reduce((n, x) => n + ((x.s.billing && x.s.billing.autoRenewOff) || []).length, 0), comingup: rows.reduce((n, x) => n + comingSoon(x.s, now).filter((c) => c.level !== 'ok').length, 0), mailboxes: full.length };
+    const counts = { security: toFix, licences: paidCount ? (waste ? money(waste) : paidCount) : 0, changes: changed.length, renewals: renew.filter((l) => l.at >= startOfToday() && l.at <= now + 30 * 864e5).length, billing: rows.reduce((n, x) => n + ((x.s.billing && x.s.billing.autoRenewOff) || []).length, 0), comingup: rows.reduce((n, x) => n + comingSoon(x.s, now).filter((c) => c.level !== 'ok').length, 0), mailboxes: full.length };
     const tab = ovTab();
     if (rows.length && !seenOverview()) {
       try {
@@ -3293,7 +3303,7 @@
       <div class="doc">
         <div class="doc-head">
           <div class="dt"><h2>Overview</h2><p class="muted">Every tenant side by side, from its newest report.</p></div>
-          <div class="row"><button class="btn" data-ov-csv ${rows.length ? '' : 'disabled'} title="This tab as a spreadsheet (CSV, opens in Excel)">Export to Excel…</button><button class="btn" data-ov-pdf ${withBase.length ? '' : 'disabled'} title="Everything here, with what needs changing for each customer, as a PDF to share inside the business">Save as PDF…</button><button class="btn" data-ov-monthly ${withBase.length ? '' : 'disabled'} title="A summary PDF for each client: what changed this month, licences and costs, what's coming up and what they need to decide">Monthly summaries…</button><button class="btn" data-run-many>Run reports…</button></div>
+          <div class="row"><button class="btn" data-ov-csv ${rows.length ? '' : 'disabled'} title="Save this tab as a spreadsheet (CSV, opens in Excel)">Export to Excel…</button><button class="btn" data-ov-pdf ${withBase.length ? '' : 'disabled'} title="Everything on this tab, with what needs changing for each client, as a PDF for your own team (not for clients)">Save as PDF…</button><button class="btn" data-ov-monthly ${withBase.length ? '' : 'disabled'} title="A summary PDF for each client: what changed this month, licences and costs, what's coming up and what they need to decide">Monthly summaries…</button><button class="btn" data-run-many>Run reports…</button></div>
         </div>
         ${startChecklistHtml()}
         ${todayHtml(rows)}
@@ -3441,12 +3451,12 @@
                 .map(
                   (x) => `<tr class="${isStale(x.r) ? 'stale' : ''}"><td class="bt"><button class="link-btn nm" data-ov-tenant="${esc(x.t.id)}" title="Open ${esc(x.t.name)}'s page">${markEl(x.t.name)}${esc(x.t.name)}</button></td>${ids
                     .map((id) => {
-                      if (!x.base.some((b) => b.id === id)) return `<td class="${firstOf.has(id) ? 'gs' : ''}" title="${esc(`${label(id)}: doesn't apply to this tenant (its licences don't include what it needs)`)}"></td>`;
+                      if (!x.base.some((b) => b.id === id)) return `<td class="${firstOf.has(id) ? 'gs' : ''}" title="${esc(`${label(id)}: not checked for this tenant. Its licences don't include what the check needs, or its newest report is from before this check was added`)}"></td>`;
                       const v = x.base.find((b) => b.id === id) || { status: 'unknown', detail: '', label: label(id) };
-                      const tip = `${v.status === 'accepted' ? `${v.label}: accepted. ${v.note || ''}` : `${v.label}: ${BASE_WORD[v.status] || ''}. ${v.detail || ''}`}${whyOf(id) ? `\n\nWhy it matters: ${whyOf(id)}` : ''}`;
+                      const tip = `${v.status === 'accepted' ? `${v.label}: accepted. ${v.note || ''}` : `${v.label}: ${BASE_WORD[v.status] || ''}. ${v.detail || ''}`}${whyOf(id) ? `\n\nWhy it matters: ${whyOf(id)}` : ''}\n\nClick for details${v.fix && v.status !== 'accepted' && v.status !== 'ok' ? ' and how to fix it' : ''}.`;
                       return `<td class="${firstOf.has(id) ? 'gs' : ''}"><button class="bdot ${esc(v.status)}${v.fix && v.status !== 'accepted' && v.status !== 'ok' ? ' fixable' : ''}" data-ov-cell="${esc(x.r.id)}|${esc(id)}" title="${esc(tip)}" aria-label="${esc(`${v.label}: ${BASE_WORD[v.status] || ''}`)}"></button></td>`;
                     })
-                    .join('')}<td class="br">${isStale(x.r) ? `<button class="link-btn warn-text" data-run-report="${esc(x.t.id)}" title="The report is ${daysSince(x.r.createdAt)} days old. Click to run it again.">${daysSince(x.r.createdAt)} days old</button>` : `<button class="link-btn" data-ropen="${esc(x.r.id)}">${esc(fmtWhen(x.r.createdAt))}</button>`}</td></tr>`
+                    .join('')}<td class="br">${isStale(x.r) ? `<button class="link-btn warn-text" data-run-report="${esc(x.t.id)}" title="The newest report is ${daysSince(x.r.createdAt)} days old. Click to run it again.">${daysSince(x.r.createdAt)} days old</button>` : `<button class="link-btn" data-ropen="${esc(x.r.id)}">${esc(fmtWhen(x.r.createdAt))}</button>`}</td></tr>`
                 )
                 .join('')}</tbody></table></div>
             <p class="legend"><span><i class="bdot ok"></i>Fine</span><span><i class="bdot warn"></i>Could be better</span><span><i class="bdot bad"></i>Needs fixing</span><span><i class="bdot accepted"></i>Accepted</span><span><i class="bdot unknown"></i>Not known</span><span><i class="bdot bad fixable"></i>Can be fixed from here</span><span>Click a result for the details.</span></p>`
@@ -3500,12 +3510,19 @@
   // What happens on a renewal row's date, as a badge. Auto-renew comes from Microsoft's billing
   // where it could be read; without it, Microsoft's date is the same whether it renews or ends.
   function renewBadge(l, days) {
-    if (l.state === 'expired') return '<span class="hb bad" title="Already expired. The date is Microsoft\'s next step for it: turned off, then deleted.">Expired</span>';
-    if (l.state === 'lapsing') return '<span class="hb warn">Not renewed</span>';
-    if (l.trial) return '<span class="hb warn">Trial ends</span>';
+    if (l.state === 'expired') return '<span class="hb bad" title="This subscription has expired. The date is Microsoft\'s next step for it: first it\'s turned off, later it\'s deleted.">Expired</span>';
+    if (l.state === 'lapsing') return '<span class="hb warn" title="It wasn\'t renewed. It still works until this date (Microsoft\'s grace period), then it\'s turned off unless someone pays for it.">Not renewed</span>';
+    if (days < 0) {
+      // Already happened (shown under "Already happened").
+      if (l.trial) return '<span class="hb">Trial ended</span>';
+      if (l.autoRenew === false) return '<span class="hb">Ended</span>';
+      if (l.autoRenew === true) return '<span class="hb">Renewed</span>';
+      return '<span class="hb" title="Microsoft\'s billing didn\'t say whether auto-renew was on, so this either renewed or ended. The next report shows which.">Renewed or ended</span>';
+    }
+    if (l.trial) return '<span class="hb warn" title="A free trial. It ends on this date unless it\'s bought.">Trial ends</span>';
     if (l.autoRenew === false) return '<span class="hb warn" title="Auto-renew is off, so it ends on this date unless it\'s turned back on.">Ends</span>';
     if (days > 30) return '';
-    if (l.autoRenew === true) return '<span class="hb info" title="Auto-renew is on.">Renews</span>';
+    if (l.autoRenew === true) return '<span class="hb info" title="Auto-renew is on, so it renews on this date and is charged for another term.">Renews</span>';
     return '<span class="hb info" title="Microsoft\'s billing didn\'t say whether auto-renew is on (bought through a supplier, an older billing account, or the admin has no billing role).">Renews or ends</span>';
   }
 
@@ -3541,21 +3558,30 @@
     return { to: p.billTo || p.name, cards: (p.cards || []).filter((c) => c.last4).map((c) => `${c.brand || 'Card'} ending ${c.last4}`).join(', ') };
   }
 
+  // Midnight at the start of today: a renewal dated before this has already happened.
+  const startOfToday = () => new Date().setHours(0, 0, 0, 0);
+
   function ovRenewals(renew) {
-    if (!renew.length) return '<p class="muted">No renewals, trials ending or lapsed licences in the next 4 months, going by the newest reports.</p>';
     const now = Date.now();
-    const anyPayer = renew.some((l) => payerOf(l));
+    const today = startOfToday();
+    const upcoming = renew.filter((l) => l.at >= today);
+    // Already happened: the last 3 months, newest first, folded away under the upcoming ones.
+    const past = renew.filter((l) => l.at < today && l.at >= now - 90 * 864e5).reverse();
+    if (!upcoming.length && !past.length) return '<p class="muted">No renewals, trials ending or lapsed licences in the next 4 months, going by the newest reports.</p>';
+    const anyPayer = [...upcoming, ...past].some((l) => payerOf(l));
+    const table = (list) => `<table class="list"><colgroup><col class="c-date" /><col class="c-name" /><col /><col class="c-num" />${anyPayer ? '<col />' : ''}<col /></colgroup>
+      <thead><tr><th>Date</th><th>Tenant</th><th>Licence</th><th class="num">Seats</th>${anyPayer ? '<th>Billed to</th>' : ''}<th></th></tr></thead><tbody>${list.map(row).join('')}</tbody></table>`;
     return `<p class="hint">Paid licences and trials that renew or end in the next 4 months, from each tenant's newest report. A licence bought several times has a line for each purchase, as each renews on its own date. <b>Renews</b> and <b>Ends</b> come from Microsoft's billing (auto-renew on or off); <b>Renews or ends</b> means billing couldn't be read for that tenant, so check in the admin centre or with the supplier.</p>
-      <table class="list"><colgroup><col class="c-date" /><col class="c-name" /><col /><col class="c-num" />${anyPayer ? '<col />' : ''}<col /></colgroup>
-      <thead><tr><th>Date</th><th>Tenant</th><th>Licence</th><th class="num">Seats</th>${anyPayer ? '<th>Billed to</th>' : ''}<th></th></tr></thead><tbody>${renew
-        .map((l) => {
-          const days = Math.round((l.at - now) / 864e5);
-          const ago = days < 0 ? `${-days} day${days === -1 ? '' : 's'} ago` : days === 0 ? 'today' : `in ${days} day${days === 1 ? '' : 's'}`;
-          const when = l.state === 'expired' && days >= 0 ? `removed ${ago}` : ago;
-          const p = anyPayer ? payerOf(l) : null;
-          return `<tr><td>${esc(shortDate(l.at))} <span class="muted small">${esc(when)}</span></td><td><span class="nm">${markEl(l.t.name)}${esc(l.t.name)}</span></td><td>${esc(l.name)}</td><td class="num">${l.total || ''}</td>${anyPayer ? `<td>${p ? `${esc(p.to)}${p.cards ? ` <span class="muted small">${esc(p.cards)}</span>` : ''}` : '<span class="muted small">Not known</span>'}</td>` : ''}<td>${renewBadge(l, days)}</td></tr>`;
-        })
-        .join('')}</tbody></table>`;
+      ${upcoming.length ? table(upcoming) : '<p class="muted">Nothing renews or ends in the next 4 months.</p>'}
+      ${past.length ? `<details class="past-renew"><summary>Already happened in the last 3 months <span class="muted">(${past.length})</span></summary>${table(past)}</details>` : ''}`;
+
+    function row(l) {
+      const days = Math.round((l.at - now) / 864e5);
+      const ago = days < 0 ? `${-days} day${days === -1 ? '' : 's'} ago` : days === 0 ? 'today' : `in ${days} day${days === 1 ? '' : 's'}`;
+      const when = l.state === 'expired' && days >= 0 ? `removed ${ago}` : ago;
+      const p = anyPayer ? payerOf(l) : null;
+      return `<tr><td>${esc(shortDate(l.at))} <span class="muted small">${esc(when)}</span></td><td><span class="nm">${markEl(l.t.name)}${esc(l.t.name)}</span></td><td>${esc(l.name)}</td><td class="num">${l.total || ''}</td>${anyPayer ? `<td>${p ? `${esc(p.to)}${p.cards ? ` <span class="muted small">${esc(p.cards)}</span>` : ''}` : '<span class="muted small">Not known</span>'}</td>` : ''}<td>${renewBadge(l, days)}</td></tr>`;
+    }
   }
 
   // A short reason billing couldn't be read, with the full one on hover.
@@ -5182,7 +5208,7 @@
     const t = state.app.theme;
     const b = $('#btn-theme');
     b.innerHTML = icon(t === 'light' ? 'sun' : t === 'dark' ? 'moon' : 'auto');
-    b.title = `Theme: ${t === 'system' ? 'match system' : t}. Click to change`;
+    b.title = `Theme: ${t === 'system' ? 'same as your computer' : t}. Click to change it`;
   }
 
   async function setTheme(theme) {

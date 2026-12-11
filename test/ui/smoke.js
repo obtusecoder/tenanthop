@@ -59,6 +59,11 @@ async function mailResult() {
     });
     await step('overview', () => page.click('.menu [data-go=overview]'));
     for (const t of ['licences', 'changes', 'renewals', 'billing', 'comingup', 'mailboxes', 'security']) await step(`overview-${t}`, () => page.click(`[data-ov-tab=${t}]`));
+    await step('overview-renewals-past', async () => {
+      await page.click('[data-ov-tab=renewals]');
+      await page.click('details.past-renew summary');
+    });
+    await page.click('[data-ov-tab=security]');
     await step('baseline-detail', () => page.click('[data-ov-cell]'));
     await closeModal();
     await step('licence-prices', async () => {
