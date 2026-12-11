@@ -91,6 +91,21 @@ async function mailResult() {
       await page.click(`[data-ov-tenant="${(await page.$('[data-ov-tenant="t1"]')) ? 't1' : (await page.getAttribute('[data-ov-tenant]', 'data-ov-tenant'))}"]`);
       await page.waitForSelector('.tpage');
     });
+    await step('tenant-page-report-running', async () => {
+      const tid = 't1'; // the tenant page opened above
+      const fire = async (done) => {
+        await page.evaluate(([t, d]) => window.__stub.fire('report:progress', { tenantId: t, name: 'Test', state: 'running', step: 'Phones and tablets', done: d, total: 26 }), [tid, done]);
+        await page.waitForTimeout(150);
+      };
+      await fire(3);
+      await fire(17);
+      const bar = await page.$('.tpage .tp-job .meter i');
+      if (!bar) throw new Error('No progress bar on the tenant page');
+      const text = await page.textContent('.tpage .tp-job');
+      if (text.includes('<div')) throw new Error('Progress line shows its code');
+      if (!text.includes('18 of 26')) throw new Error('Progress line not updated: ' + text);
+      await page.evaluate((t) => window.__stub.fire('report:progress', { tenantId: t, state: 'cancelled' }), tid);
+    });
     await step('compare', async () => {
       if (!(await page.$('[data-tp-since]'))) throw new Error('No "since" choice on the tenant page');
       await page.$eval('[data-tp-since]', (x) => x.dispatchEvent(new Event('change')));

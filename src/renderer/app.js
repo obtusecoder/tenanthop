@@ -2812,7 +2812,7 @@
         }
         ${
           job
-            ? `<div class="banner">${icon('list')}<span>${esc(reportJobLine(job, { compact: true }))}</span></div>`
+            ? `<div class="banner tp-job">${icon('list')}${reportJobLine(job, { compact: true })}</div>`
             : !r
               ? `<div class="banner">${icon('list')}<span>No report yet. A report fills this page in: security checks, licences, renewals and more. <span class="muted">${esc(need.text)}.</span></span><button class="btn small primary" data-run-report="${esc(t.id)}">Run report</button></div>`
               : isStale(r)
@@ -4424,9 +4424,13 @@
       if (isNew) drawReportTable();
     }
     if (!state.activeTabId && state.page === 'tenant' && state.tenantPageId === j.tenantId) {
-      const line = $('.tpage .banner span');
-      if (isNew || !line) renderTenantPage($('#page'));
-      else line.textContent = reportJobLine(j, { compact: true });
+      const bar = $('.tpage .tp-job');
+      if (isNew || !bar) renderTenantPage($('#page'));
+      else {
+        bar.innerHTML = icon('list') + reportJobLine(j, { compact: true });
+        paintMeters(bar);
+        wireReportButtons(bar);
+      }
     }
     if (!state.activeTabId && state.page === 'tenants' && state.selectedId === j.tenantId) {
       const box = $('#detail-report');

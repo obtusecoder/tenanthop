@@ -3237,3 +3237,12 @@ details.past-renew[open] summary {
 #tp-money .dsec {
   margin-top: 12px;
 }
+
+/* A report running, at the top of the tenant page */
+.banner.tp-job .job {
+  flex: 1;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+}
