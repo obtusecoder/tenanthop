@@ -570,7 +570,7 @@ if ($Groups -eq 'yes') {
         $name = $p['displayName']
         try {
           if ($p['groupTypes'] -contains 'DynamicMembership') { Write-Host "  $($name): dynamic group, left alone (it follows its rules)" -ForegroundColor Yellow; continue }
-          if ($p['onPremisesSyncEnabled']) { Write-Host "  $($name): synced from on-site AD, remove them there" -ForegroundColor Yellow; continue }
+          if ($p['onPremisesSyncEnabled']) { Write-Host "  $($name): synced from the on-site Active Directory, remove them there" -ForegroundColor Yellow; continue }
           if ($p['mailEnabled'] -and -not ($p['groupTypes'] -contains 'Unified')) { Remove-DistributionGroupMember -Identity $p['mail'] -Member $u.UserPrincipalName -BypassSecurityGroupManagerCheck -Confirm:$false }
           else { Remove-MgGroupMemberByRef -GroupId $g.Id -DirectoryObjectId $u.Id }
           Write-Host "  $($name): removed"
@@ -1086,8 +1086,8 @@ function buildBulkScript({ targets, taskId, values = {}, logFile = '' }) {
   L.push(`Write-Host ${q(`${task.title}, for ${targets.length} tenants: ${targets.map((t) => t.tenantName).join(', ')}`)} -ForegroundColor Cyan`);
   L.push(
     targets.some((t) => t.conn.env)
-      ? `Write-Host 'Each tenant is signed in to, done and signed out of in turn. TenantHop has signed in to Exchange and Graph for each; if a sign-in has run out by the time you get to it, sign in with the account shown. TenantHop never gives PowerShell the password.' -ForegroundColor DarkGray`
-      : `Write-Host 'Each tenant is signed in to, done and signed out of in turn. Sign in with the account shown for each. TenantHop never gives PowerShell the password.' -ForegroundColor DarkGray`
+      ? `Write-Host 'Tenants are done one at a time: signed in to, the job run, then signed out. TenantHop has already signed in to Exchange and Graph for each; if that sign-in has run out by the time a tenant comes up, sign in with the account shown. TenantHop never gives PowerShell the password.' -ForegroundColor DarkGray`
+      : `Write-Host 'Tenants are done one at a time: signed in to, the job run, then signed out. Sign in with the account shown for each. TenantHop never gives PowerShell the password.' -ForegroundColor DarkGray`
   );
   L.push(MODULE_HELPER);
   L.push(logStart(logFile));
@@ -1119,7 +1119,7 @@ ${indent(connectLines(x, t.conn, scopes), 2)}
 Write-Host 'Finished:' -ForegroundColor Cyan
 $THDone | ForEach-Object { Write-Host "  $_" }
 try { Set-Clipboard -Value (($THDone + '') -join "\`r\`n") } catch { }
-Write-Host 'The list above is copied, for the ticket. You can close the window.' -ForegroundColor DarkGray`);
+Write-Host 'The list above is copied for the ticket. You can close the window.' -ForegroundColor DarkGray`);
   return L.join('\n');
 }
 

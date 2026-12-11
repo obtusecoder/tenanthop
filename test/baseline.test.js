@@ -136,10 +136,10 @@ test('overview PDF: lists what needs changing, escapes names, notes tenants with
   );
   assert.match(html, /Contoso &lt;Ltd&gt;/);
   assert.doesNotMatch(html, /<Ltd>/);
-  assert.match(html, /What needs changing, by customer/);
+  assert.match(html, /What needs changing, by client/);
   assert.match(html, /No report with security checks: Never, Old One/);
   assert.doesNotMatch(html, /<script/i);
-  assert.match(renderOverviewReport([], { now: NOW }), /No customer has a report/);
+  assert.match(renderOverviewReport([], { now: NOW }), /No client has a report/);
 });
 
 test('baseline: unused accounts, app consent, guest invites, DMARC, audit log, admin accounts', () => {

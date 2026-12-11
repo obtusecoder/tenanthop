@@ -1745,9 +1745,9 @@ async function saveWeeklyOverviewPdf() {
   try {
     const dir = weeklyFolderToday();
     if (!dir) return;
-    await htmlToPdf(overviewHtml(), path.join(dir, 'Customer security overview.pdf'), { landscape: true });
+    await htmlToPdf(overviewHtml(), path.join(dir, 'Client security overview.pdf'), { landscape: true });
     send('ui:toast', { kind: 'info', text: `Weekly reports done. The PDFs are in ${dir}.` });
-    notify('Weekly reports done', `The overview and customer summaries are in ${dir}.`, { always: true });
+    notify('Weekly reports done', `The overview and client summaries are in ${dir}.`, { always: true });
   } catch (e) {
     send('ui:toast', { kind: 'error', text: `The weekly overview couldn't be saved: ${e.message}` });
   }
@@ -2243,7 +2243,7 @@ async function saveOverviewPdf(parent = win) {
   const stamp = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   const r = await dialog.showSaveDialog(parent, {
     title: 'Save the overview as a PDF',
-    defaultPath: path.join(app.getPath('documents'), `Customer security overview ${stamp}.pdf`),
+    defaultPath: path.join(app.getPath('documents'), `Client security overview ${stamp}.pdf`),
     filters: [{ name: 'PDF', extensions: ['pdf'] }],
   });
   if (r.canceled || !r.filePath) return null;

@@ -827,7 +827,7 @@ async function readBilling(billing) {
   }
   const mca = accounts.filter((a) => /MicrosoftCustomerAgreement/i.test((a.properties || {}).agreementType || ''));
   if (!accounts.length) {
-    out.why = "Microsoft shows no billing account to this admin. Usually the licences are bought through a supplier (who bills the customer), or the admin has no billing role.";
+    out.why = "Microsoft shows no billing account to this admin. Usually the licences are bought through a supplier (who bills the client), or the admin has no billing role.";
     return out;
   }
   if (!mca.length) {

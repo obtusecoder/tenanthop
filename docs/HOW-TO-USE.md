@@ -1,6 +1,6 @@
 # TenantHop: how to use it
 
-TenantHop keeps your Microsoft 365 admin logins in one encrypted place and signs you in to each customer tenant in its own private tab. No more signing out and closing the browser to switch tenants.
+TenantHop keeps your Microsoft 365 admin logins in one encrypted place and signs you in to each client tenant in its own private tab. No more signing out and closing the browser to switch tenants.
 
 ---
 
@@ -50,7 +50,7 @@ You can switch between these at any time in **Settings → Security**.
 
 Everything about one tenant is on its page: open it with **Tenant page** in the details panel, by clicking a tenant's name on the Overview, from its right-click menu, or by typing *contoso page* in `Ctrl+K`. It shows:
 
-- Buttons to sign in, open PowerShell, run the report, open the newest report, save the customer Summary PDF and edit the tenant.
+- Buttons to sign in, open PowerShell, run the report, open the newest report, save the client Summary PDF and edit the tenant.
 - Its health badges, and anything to **look at today** (a new Global Admin, forwarding outside).
 - **Security checks**: problems first, each with what was found, why it matters, and **Fix…** where TenantHop has a PowerShell job for it. **Details** shows more, and lets you accept a known exception. The ones that are fine are folded away underneath.
 - **What changed** since the report before. Pick an earlier report in **Since** to compare with that one instead (since last month, say).
@@ -59,7 +59,7 @@ Everything about one tenant is on its page: open it with **Tenant page** in the 
 
 If the newest report is more than 30 days old, the page says so and fades the figures, with a button to run it again. The link at the top goes back to the page you came from.
 
-**Tenant colours.** Each tenant gets a colour and two-letter initials, picked automatically from its name. They appear in the table, on its tabs, beside the address and as a thin line across the top of its page, so you can always see which customer you're working in.
+**Tenant colours.** Each tenant gets a colour and two-letter initials, picked automatically from its name. They appear in the table, on its tabs, beside the address and as a thin line across the top of its page, so you can always see which client you're working in.
 
 ---
 
@@ -307,7 +307,7 @@ Tenants without a report that has these checks are listed underneath, with a but
 
 **Export to Excel…** saves the tab you're on as a CSV file that opens in Excel.
 
-**Save as PDF…** at the top saves an A4 landscape PDF to share inside the business (with your boss, say): the headline numbers (including what unused licences cost, if you added prices), anything to look at today, the most common problems, every customer's results, what was fixed or is new since earlier reports, a list per customer of what needs changing (with the TenantHop job that does it), licences, renewals in the next 60 days, nearly full mailboxes, accepted exceptions, and which customers have no report or one older than 30 days.
+**Save as PDF…** at the top saves an A4 landscape PDF to share inside the business (with your boss, say): the headline numbers (including what unused licences cost, if you added prices), anything to look at today, the most common problems, every client's results, what was fixed or is new since earlier reports, a list per client of what needs changing (with the TenantHop job that does it), licences, renewals in the next 60 days, nearly full mailboxes, accepted exceptions, and which clients have no report or one older than 30 days.
 
 ### Weekly reports
 
@@ -318,7 +318,7 @@ Tenants without a report that has these checks are listed underneath, with a but
 
 Each report compares itself with the one before, so the Overview's **What changed** becomes a weekly summary.
 
-**Save PDFs after weekly reports…** picks a folder. After each weekly run, a dated folder there gets the customer security overview and every customer's summary PDF, ready to send.
+**Save PDFs after weekly reports…** picks a folder. After each weekly run, a dated folder there gets the client security overview and every client's summary PDF, ready to send.
 
 ### Secure Score over time
 
@@ -340,7 +340,7 @@ The report's Secure Score section has a chart of the last 90 days (Microsoft kee
 
 In the first 10 days of each month the Overview reminds you, until they're made or you click **Not this month**. Run reports first so they use this month's figures.
 
-**Settings → Your company** adds your company name ("Prepared by…") and logo (PNG or JPEG, up to 300 KB) to the customer summary, and your name to the overview PDF.
+**Settings → Your company** adds your company name ("Prepared by…") and logo (PNG or JPEG, up to 300 KB) to the client summary, and your name to the overview PDF.
 
 ## 8. Reports
 

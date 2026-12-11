@@ -1,6 +1,6 @@
 'use strict';
 // The Overview page as a PDF for inside the business (A4, landscape): what needs changing in
-// each customer's tenant, from each tenant's newest report. Built from the summaries kept with
+// each client's tenant, from each tenant's newest report. Built from the summaries kept with
 // the reports, so nothing is signed in to.
 
 const { esc, date } = require('./render');
@@ -124,7 +124,7 @@ function renderOverviewReport(tenants, { now = Date.now(), jobTitle = () => '', 
 
   const stat = (n, label, cls = '') => `<div class="${cls}"><b>${n}</b><span>${label}</span></div>`;
 
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8" /><title>Customer security overview ${esc(date(now))}</title>
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8" /><title>Client security overview ${esc(date(now))}</title>
 <style>
 @page{size:A4 landscape;margin:12mm 12mm}
 :root{--text:#1f2428;--mute:#5d646b;--line:#d6dadd;--good:#3f7a5c;--warn:#8a6d2c;--bad:#a4473f}
@@ -168,10 +168,10 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
 .ok-t{color:var(--good)}.bad-t{color:var(--bad)}
 footer{margin-top:18px;padding-top:4px;border-top:1px solid var(--line);color:var(--mute);font-size:8pt}
 </style></head><body>
-<header><h1>Customer security overview</h1><p>${esc(date(now))}${by ? `, ${esc(by)}` : ''}. From each customer's newest Microsoft 365 report.</p></header>
+<header><h1>Client security overview</h1><p>${esc(date(now))}${by ? `, ${esc(by)}` : ''}. From each client's newest Microsoft 365 report.</p></header>
 
 <div class="stats">
-  ${stat(rows.length, 'customers checked')}
+  ${stat(rows.length, 'clients checked')}
   ${stat(withBad, 'with something to fix', withBad ? 'bad' : '')}
   ${stat(fixes, 'things to fix')}
   ${stat(improves, 'could be better')}
@@ -181,7 +181,7 @@ footer{margin-top:18px;padding-top:4px;border-top:1px solid var(--line);color:va
 
 ${
   urgent.length
-    ? `<div class="urgent"><h2>Look at these today</h2><ul>${urgent.map((u) => `<li><b>${esc(u.tenant)}</b>: ${esc(u.text)} <span class="note">(report ${esc(date(u.at))})</span></li>`).join('')}</ul><p class="note">Changes like these are often a sign that someone else got into an account. Check they were meant.</p></div>`
+    ? `<div class="urgent"><h2>Look at these today</h2><ul>${urgent.map((u) => `<li><b>${esc(u.tenant)}</b>: ${esc(u.text)} <span class="note">(report ${esc(date(u.at))})</span></li>`).join('')}</ul><p class="note">Changes like these are often a sign that someone else got into an account. Check each was meant to happen.</p></div>`
     : ''
 }
 
@@ -191,34 +191,34 @@ ${
         .map((c) => `<tr><td>${esc(c.label)}</td><td class="n">${c.bad || ''}</td><td class="n">${c.warn || ''}</td><td class="n">${rows.length}</td></tr>`)
         .join('')}</tbody></table>`
     : rows.length
-      ? '<p>Every check that could be read is fine (or accepted) for every customer.</p>'
+      ? '<p>Every check that could be read is fine (or accepted) for every client.</p>'
       : ''
 }
 
 ${
   rows.length
-    ? `<h2>All customers</h2><table><thead><tr><th>Customer</th>${ids.map((id) => `<th class="c">${esc(SHORT[id] || id)}</th>`).join('')}<th class="n">Report</th></tr></thead><tbody>${rows
+    ? `<h2>All clients</h2><table><thead><tr><th>Client</th>${ids.map((id) => `<th class="c">${esc(SHORT[id] || id)}</th>`).join('')}<th class="n">Report</th></tr></thead><tbody>${rows
         .map((r) => `<tr><td>${esc(r.name)}</td>${ids.map((id) => cell(r, id)).join('')}<td class="n">${esc(date(r.meta.createdAt))}</td></tr>`)
         .join('')}</tbody></table>
-      <p class="legend"><span><span class="m ok">${MARK.ok}</span>Fine</span><span><span class="m warn">${MARK.warn}</span>Could be better</span><span><span class="m bad">${MARK.bad}</span>Needs fixing</span><span><span class="m accepted">${MARK.accepted}</span>Accepted exception</span><span><span class="m unknown">${MARK.unknown}</span>Not known (no permission, or the customer doesn't have that part)</span></p>`
-    : '<p>No customer has a report with security checks yet. Run reports with TenantHop 1.8.0 or later.</p>'
+      <p class="legend"><span><span class="m ok">${MARK.ok}</span>Fine</span><span><span class="m warn">${MARK.warn}</span>Could be better</span><span><span class="m bad">${MARK.bad}</span>Needs fixing</span><span><span class="m accepted">${MARK.accepted}</span>Accepted exception</span><span><span class="m unknown">${MARK.unknown}</span>Not known (no permission, or the tenant doesn't have that part)</span></p>`
+    : '<p>No client has a report with security checks yet.</p>'
 }
 
 ${
   progress.some((p) => p.fixed.length || p.new.length)
-    ? `<h2>Since earlier reports</h2><p class="note">${fixedTotal} fixed, ${newTotal} new, comparing each customer's newest report with one from 3 or more weeks before it.</p><table class="prog"><thead><tr><th>Customer</th><th>Compared with</th><th class="n">Problems then</th><th class="n">Now</th><th>Fixed</th><th>New</th></tr></thead><tbody>${progress
+    ? `<h2>Since earlier reports</h2><p class="note">${fixedTotal} fixed, ${newTotal} new, comparing each client's newest report with one from 3 or more weeks before it.</p><table class="prog"><thead><tr><th>Client</th><th>Compared with</th><th class="n">Problems then</th><th class="n">Now</th><th>Fixed</th><th>New</th></tr></thead><tbody>${progress
         .filter((p) => p.fixed.length || p.new.length)
         .map((p) => `<tr><td>${esc(p.name)}</td><td>${esc(date(p.since))}</td><td class="n">${p.before}</td><td class="n">${p.after}</td><td class="ok-t">${esc(p.fixed.join(', '))}</td><td class="bad-t">${esc(p.new.join(', '))}</td></tr>`)
         .join('')}</tbody></table>`
     : ''
 }
 
-${todo ? `<h2 class="page">What needs changing, by customer</h2>${todo}` : ''}
+${todo ? `<h2 class="page">What needs changing, by client</h2>${todo}` : ''}
 
 ${
   lic.length
     ? `<h2>Licences</h2><p>${paidLic.length ? `${[spare && `${spare} paid licence${spare === 1 ? ' is' : 's are'} not assigned to anyone`, blocked && `${blocked} ${blocked === 1 ? 'is' : 'are'} on blocked users`].filter(Boolean).join('; ')}${priced ? `: ${money(waste, currency)} a month, ${money(waste * 12, currency)} a year, where prices are set` : ''}.` : 'Every paid licence is in use.'}${lic.length > paidLic.length ? ' Free and nonprofit licences are listed but not added up.' : ''}</p>
-      <table><thead><tr><th>Customer</th><th>Licence</th><th class="n">Owned</th><th class="n">In use</th><th class="n">Not assigned</th><th class="n">On blocked users</th>${priced ? '<th class="n">Cost a month</th>' : ''}</tr></thead><tbody>${lic
+      <table><thead><tr><th>Client</th><th>Licence</th><th class="n">Owned</th><th class="n">In use</th><th class="n">Not assigned</th><th class="n">On blocked users</th>${priced ? '<th class="n">Cost a month</th>' : ''}</tr></thead><tbody>${lic
         .map((l) => `<tr${l.counted ? '' : ' class="note"'}><td>${esc(l.tenant)}</td><td>${esc(l.name)}${l.counted ? '' : ` (${esc(leftOutWhy(l).toLowerCase())}, not counted)`}</td><td class="n">${l.total}</td><td class="n">${l.used}</td><td class="n">${l.spare || ''}</td><td class="n">${l.blocked || ''}</td>${priced ? `<td class="n">${l.price ? money((l.spare + l.blocked) * l.price, currency) : ''}</td>` : ''}</tr>`)
         .join('')}</tbody></table>`
     : ''
@@ -228,13 +228,13 @@ ${
   soon.length || full.length
     ? `<div class="cols">${
         soon.length
-          ? `<div><h2>Renewals and trials in the next 60 days</h2><table><thead><tr><th>Date</th><th>Customer</th><th>Licence</th></tr></thead><tbody>${soon
+          ? `<div><h2>Renewals and trials in the next 60 days</h2><table><thead><tr><th>Date</th><th>Client</th><th>Licence</th></tr></thead><tbody>${soon
               .map((x) => `<tr><td>${esc(date(x.at))}</td><td>${esc(x.tenant)}</td><td>${esc(x.name)}${x.total ? ` <span class="note">${x.total} seat${x.total === 1 ? '' : 's'}</span>` : ''}${x.trial ? ' (trial ends)' : ''}${x.state === 'expired' ? ' <span class="bad-t">expired</span>' : x.state === 'lapsing' ? ' <span class="bad-t">not renewed</span>' : x.autoRenew === false ? ' <span class="bad-t">ends, auto-renew off</span>' : ''}</td></tr>`)
               .join('')}</tbody></table></div>`
           : '<div></div>'
       }${
         full.length
-          ? `<div><h2>Mailboxes 90% full or more</h2><table><thead><tr><th>Customer</th><th>Mailbox</th><th class="n">Full</th></tr></thead><tbody>${full
+          ? `<div><h2>Mailboxes 90% full or more</h2><table><thead><tr><th>Client</th><th>Mailbox</th><th class="n">Full</th></tr></thead><tbody>${full
               .map((m) => `<tr><td>${esc(m.tenant)}</td><td>${esc(m.name)} <span class="note">${esc(m.address)}</span></td><td class="n">${m.pct}%</td></tr>`)
               .join('')}</tbody></table></div>`
           : ''
@@ -244,7 +244,7 @@ ${
 
 ${
   accepted.length
-    ? `<h2>Accepted exceptions</h2><table><thead><tr><th>Customer</th><th>Check</th><th>Why</th></tr></thead><tbody>${accepted
+    ? `<h2>Accepted exceptions</h2><table><thead><tr><th>Client</th><th>Check</th><th>Why</th></tr></thead><tbody>${accepted
         .map((a) => `<tr><td>${esc(a.tenant)}</td><td>${esc(a.label)}</td><td>${esc(a.note || '')}</td></tr>`)
         .join('')}</tbody></table>`
     : ''

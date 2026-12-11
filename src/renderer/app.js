@@ -19,7 +19,7 @@
     APP_PASSWORD_SHORT: 'The app password must be at least 8 characters.',
     EXPORT_PASSWORD_SHORT: 'The export password must be at least 8 characters.',
     OS_KEY_MISMATCH: "Your saved logins can't be opened with this computer's protection.",
-    BACKUP_OTHER_COMPUTER: 'That backup was made on another computer or user account, so it cannot be opened here. Use an encrypted export to move logins between computers.',
+    BACKUP_OTHER_COMPUTER: 'That backup is from another computer or user account, so it can\'t be opened here. To move logins between computers, use an encrypted export.',
     CORRUPT_DATA: 'The file is damaged or is not a TenantHop file.',
     DECRYPT_FAILED: 'The file could not be decrypted.',
     UNKNOWN_FORMAT: 'This file is not a TenantHop export, a CSV spreadsheet or a Bitwarden export.',
@@ -33,10 +33,10 @@
     BAD_DOMAIN: 'Enter a domain such as contoso.com or contoso.onmicrosoft.com.',
     LOOKUP_FAILED: "Couldn't reach Microsoft to look up the tenant. Check your internet connection.",
     UPDATE_DOWNLOAD_FAILED: "The update didn't download completely. Check your internet connection and try again.",
-    UPDATE_CHECKSUM_FAILED: "The downloaded update didn't match GitHub's fingerprint for it, so it wasn't installed. Try again later.",
+    UPDATE_CHECKSUM_FAILED: "The downloaded update didn't match the file GitHub published, so it wasn't installed. Try again later.",
     UPDATE_INSTALL_FAILED: "The update couldn't be installed. You can download it from the Releases page instead.",
     NO_UPDATE: 'There is no update to install.',
-    UPDATE_CHECK_FAILED: "Couldn't check GitHub for updates. Either this computer is offline, or GitHub is busy or limiting checks from your internet connection. Try again later.",
+    UPDATE_CHECK_FAILED: "Couldn't check for updates. This computer may be offline, or GitHub may be busy. Try again later.",
     MAILCHECK_NO_DOMAINS: 'Type at least one domain or email address.',
     MAILCHECK_NO_TENANT_DOMAINS: 'This tenant has no domain saved. Add one with Edit, or run a report to check all its domains.',
     MAILCHECK_TOO_MANY: 'Check up to 30 domains at a time.',
@@ -47,9 +47,9 @@
     REPORT_SIGNIN_FAILED: "Microsoft didn't accept the sign-in for the report.",
     REPORT_SIGNIN_REFUSED: 'Microsoft refused the sign-in for the report.',
     REPORT_MISSING: "That report can't be opened. It is missing, or was made before a backup was restored.",
-    REPORT_TOO_OLD: 'That report was made before version 1.8.0, so it has no security checks to summarise. Run the report again.',
+    REPORT_TOO_OLD: 'That report is too old to have security checks. Run the report again.',
     REPORT_FAILED: "The report couldn't be made.",
-    REPORT_WRONG_TENANT: "The report was stopped so it can't read the wrong organisation.",
+    REPORT_WRONG_TENANT: "The report stopped, to avoid reading the wrong organisation.",
     ACCOUNT_NOT_FOUND: 'That account is no longer saved with this tenant.',
     PS_NOT_FOUND: "PowerShell wasn't found on this computer. Windows has it built in; on Linux, install PowerShell (pwsh).",
     PS_BAD_PATH: "PowerShell can't be started from this computer's temporary folder (its path has an unusual character). Use Copy script and paste it into PowerShell instead.",
@@ -1225,7 +1225,7 @@
     const manyHtml = () => {
       const tags = [...new Set(otherChoices.flatMap((x) => x.tags))].sort((a, b) => a.localeCompare(b));
       return `<details class="ps-many" ${others.size ? 'open' : ''}><summary>Also run it for other tenants <span class="muted" data-many-count>${others.size ? `(${others.size} ticked)` : ''}</span></summary>
-        <p class="hint">One PowerShell window goes through them in turn: it signs in to each with its main admin account, does the job (asking before any change, as always) and signs out. You can skip any tenant as it comes up.</p>
+        <p class="hint">One PowerShell window works through them in turn: for each tenant it signs in with the main admin account, runs the job (asking before any change) and signs out. You can skip any tenant.</p>
         ${tags.length ? `<div class="row chips">${tags.map((g) => `<button type="button" class="chip" data-many-tag="${esc(g)}">${esc(g)}</button>`).join('')}<button type="button" class="chip" data-many-none>None</button></div>` : ''}
         <div class="picklist ps-picks">${otherChoices.map((x) => `<label class="check"><input type="checkbox" name="other" value="${esc(x.id)}" ${others.has(x.id) ? 'checked' : ''} /><span class="nm">${markEl(x.name)}${esc(x.name)}</span></label>`).join('')}</div></details>`;
     };
@@ -1764,7 +1764,7 @@
         <div class="accts-edit">
           <div class="acct-list" data-acc-list>${(t.accounts && t.accounts.length ? t.accounts : [{ method: 'password' }]).map((a, i) => accountEditHtml(a, i)).join('')}</div>
           <button type="button" class="link-btn" data-add-acc>+ Add another account</button>
-          <p class="hint">Each account signs in in its own private tab, so two can be open side by side. Choose Passkey for accounts that use Windows Hello, a phone passkey or a security key: TenantHop types the email and Windows asks for the passkey.</p>
+          <p class="hint">Each account has its own private tab, so two can be open side by side. Choose Passkey for accounts that sign in with Windows Hello, a phone or a security key: TenantHop types the email and Windows asks for the passkey.</p>
         </div>
         <label>Tags <span class="muted small">(separate with commas)</span><input name="tags" maxlength="300" value="${esc(t.tags.join(', '))}" placeholder="Retail, Priority" /></label>
         <label>Start page <span class="muted small">(blank opens the Microsoft 365 admin centre)</span>
@@ -2429,7 +2429,7 @@
 
   // What a PowerShell job did (from its window's log), folded under its Activity row.
   function psLogHtml(e) {
-    if (!Array.isArray(e.log) || !e.log.length) return /\(PowerShell/.test(e.name) ? '<div class="muted small">No record from the window (made before 2.2.0, or it closed straight away).</div>' : '';
+    if (!Array.isArray(e.log) || !e.log.length) return /\(PowerShell/.test(e.name) ? '<div class="muted small">No details: the window closed straight away, or the job ran before version 2.2.0.</div>' : '';
     const n = (k) => e.log.filter((l) => l.kind === k).length;
     const parts = [n('done') && `${n('done')} done`, n('skipped') && `${n('skipped')} skipped`, n('failed') && `${n('failed')} didn't work`, n('looked') && 'looked'].filter(Boolean);
     const WORD = { start: 'Started', done: 'Done', skipped: 'Skipped', failed: "Didn't work", looked: 'Looked', finished: 'Finished' };
@@ -2807,7 +2807,7 @@
         ${health.length ? `<div class="hbs">${badgesHtml(health, { reportId: r ? r.id : '' })}</div>` : ''}
         ${
           (s.urgent || []).length
-            ? `<div class="urgent-box"><div class="ub-h">${icon('alert')}<b>Look at ${s.urgent.length === 1 ? 'this' : 'these'} today</b><span class="muted small">Often a sign that someone else got into an account. Check ${s.urgent.length === 1 ? 'it was' : 'they were'} meant.</span></div><ul>${s.urgent.map((u) => `<li><span>${esc(u)}</span><button class="link-btn" data-ropen="${esc(r.id)}" data-part="changes">Open report</button></li>`).join('')}</ul></div>`
+            ? `<div class="urgent-box"><div class="ub-h">${icon('alert')}<b>Look at ${s.urgent.length === 1 ? 'this' : 'these'} today</b><span class="muted small">Often a sign that someone else got into an account. Check ${s.urgent.length === 1 ? 'it was' : 'they were'} meant to happen.</span></div><ul>${s.urgent.map((u) => `<li><span>${esc(u)}</span><button class="link-btn" data-ropen="${esc(r.id)}" data-part="changes">Open report</button></li>`).join('')}</ul></div>`
             : ''
         }
         ${
@@ -3001,8 +3001,8 @@
 
   function ovComingUp(rows) {
     const all = rows.flatMap((x) => comingSoon(x.s).map((c) => ({ ...c, t: x.t, r: x.r }))).sort((a, b) => a.at - b.at);
-    if (!all.length) return '<p class="muted">Nothing coming up: no cards expiring before a renewal, app sign-ins running out within 30 days, domain names to renew within 60 days, or unused seats on a subscription renewing in the next 2 weeks.</p>';
-    return `<p class="hint">Cards expiring before a renewal, app secrets and certificates running out within 30 days, domain names to renew within 60 days, and unused seats on subscriptions renewing in the next 2 weeks (most subscriptions can only be lowered at renewal). From each tenant's newest report.</p>
+    if (!all.length) return '<p class="muted">Nothing coming up in any tenant.</p>';
+    return `<p class="hint">From each tenant's newest report: cards that expire before a renewal, app secrets and certificates that run out within 30 days, domain names due within 60 days, and unused seats on subscriptions that renew within 2 weeks (seats can usually only be lowered at renewal).</p>
       ${all.map((c) => comingUpList([c], c.t, c.r)).join('')}`;
   }
 
@@ -3311,7 +3311,7 @@
         ${monthlyBanner(rows)}
         ${
           urgent.length
-            ? `<div class="urgent-box" id="ov-urgent"><div class="ub-h">${icon('alert')}<b>Look at ${urgent.length === 1 ? 'this' : 'these'} today</b><span class="muted small">Often a sign that someone else got into an account. Check ${urgent.length === 1 ? 'it was' : 'they were'} meant.</span></div>
+            ? `<div class="urgent-box" id="ov-urgent"><div class="ub-h">${icon('alert')}<b>Look at ${urgent.length === 1 ? 'this' : 'these'} today</b><span class="muted small">Often a sign that someone else got into an account. Check ${urgent.length === 1 ? 'it was' : 'they were'} meant to happen.</span></div>
                 <ul>${urgent.map((u) => `<li><button class="link-btn nm" data-ov-page="${esc(u.t.id)}">${markEl(u.t.name)}${esc(u.t.name)}</button><span>${esc(u.text)}</span><button class="link-btn" data-ropen="${esc(u.r.id)}" data-part="changes">Open report</button></li>`).join('')}</ul></div>`
             : ''
         }
@@ -3410,7 +3410,7 @@
   function ovSecurity(withBase, rows) {
     const noBase = state.tenants.filter((t) => !withBase.some((x) => x.t.id === t.id));
     if (!withBase.length) {
-      return `<p class="empty">No reports with security checks yet. Reports made with TenantHop 1.8.0 or later include them.</p>${noBase.length ? `<p><button class="btn primary" data-run-missing="${esc(noBase.map((t) => t.id).join(','))}">Run ${noBase.length} report${noBase.length === 1 ? '' : 's'}</button></p>` : ''}`;
+      return `<p class="empty">No reports with security checks yet.</p>${noBase.length ? `<p><button class="btn primary" data-run-missing="${esc(noBase.map((t) => t.id).join(','))}">Run ${noBase.length} report${noBase.length === 1 ? '' : 's'}</button></p>` : ''}`;
     }
     const ids = Object.keys(BASE_SHORT).filter((id) => withBase.some((x) => x.base.some((b) => b.id === id)));
     const label = (id) => (withBase.map((x) => x.base.find((b) => b.id === id)).find(Boolean) || {}).label || id;
@@ -3475,7 +3475,7 @@
     const blocked = paid.reduce((n, l) => n + l.blocked, 0);
     const anyPrice = paid.some((l) => l.cost);
     const outNote = lic.length > paid.length ? `<p class="hint">Free and nonprofit licences are listed, greyed out, but not added up. <button class="link-btn" data-prices>Choose which count</button></p>` : '';
-    if (!lic.length) return `<p class="muted">${rows.some((x) => x.s.licenceUse) ? 'Every licence is assigned, and none are on blocked users.' : 'Licence details come with reports made with TenantHop 1.8.0 or later.'}</p>`;
+    if (!lic.length) return `<p class="muted">${rows.some((x) => x.s.licenceUse) ? 'Every licence is assigned, and none are on blocked users.' : 'No licence details yet. Run the reports again to see them.'}</p>`;
     return `
       <div class="ov-sum">
         <div><b>${spare}</b><span>paid licence${spare === 1 ? '' : 's'} not assigned</span></div>
@@ -3567,11 +3567,11 @@
     const upcoming = renew.filter((l) => l.at >= today);
     // Past renewals: the last 3 months, newest first, folded away under the upcoming ones.
     const past = renew.filter((l) => l.at < today && l.at >= now - 90 * 864e5).reverse();
-    if (!upcoming.length && !past.length) return '<p class="muted">No renewals, trials ending or lapsed licences in the next 4 months, going by the newest reports.</p>';
+    if (!upcoming.length && !past.length) return '<p class="muted">Nothing renews, ends or lapses in the next 4 months.</p>';
     const anyPayer = [...upcoming, ...past].some((l) => payerOf(l));
     const table = (list) => `<table class="list"><colgroup><col class="c-date" /><col class="c-name" /><col /><col class="c-num" />${anyPayer ? '<col />' : ''}<col /></colgroup>
       <thead><tr><th>Date</th><th>Tenant</th><th>Licence</th><th class="num">Seats</th>${anyPayer ? '<th>Billed to</th>' : ''}<th></th></tr></thead><tbody>${list.map(row).join('')}</tbody></table>`;
-    return `<p class="hint">Paid licences and trials that renew or end in the next 4 months, from each tenant's newest report. A licence bought several times has a line for each purchase, as each renews on its own date. <b>Renews</b> and <b>Ends</b> come from Microsoft's billing (auto-renew on or off); <b>Renews or ends</b> means billing couldn't be read for that tenant, so check in the admin centre or with the supplier.</p>
+    return `<p class="hint">Paid licences and trials that renew or end in the next 4 months, from each tenant's newest report. A licence bought more than once has a line for each purchase. <b>Renews</b> and <b>Ends</b> mean auto-renew is on or off. <b>Renews or ends</b> means billing couldn't be read for that tenant: check in the admin centre or with the supplier.</p>
       ${upcoming.length ? table(upcoming) : '<p class="muted">Nothing renews or ends in the next 4 months.</p>'}
       ${past.length ? `<details class="past-renew"><summary>Past renewals, last 3 months <span class="muted">(${past.length})</span></summary>${table(past)}</details>` : ''}`;
 
@@ -3601,7 +3601,7 @@
     if (!rows.length) return '<p class="muted">No reports yet.</p>';
     const list = [...rows].sort((a, b) => a.t.name.localeCompare(b.t.name));
     const old = list.filter((x) => !x.s.billing).length;
-    return `<p class="hint">Who each tenant's licences are billed to and the card on file (last 4 digits), from each tenant's newest report, with any subscription set not to renew. Microsoft only shares billing when the tenant buys directly from Microsoft and the admin account has a billing role.${old ? ` ${old === 1 ? "1 tenant's newest report is" : `${old} tenants' newest reports are`} from before billing was read: run a new report to see it.` : ''}</p>
+    return `<p class="hint">Who each tenant is billed to, the card on file (last 4 digits) and any subscription set not to renew, from each tenant's newest report. Microsoft only shares billing when the tenant buys direct from Microsoft and the admin account has a billing role.${old ? ` ${old === 1 ? "1 tenant's newest report is" : `${old} tenants' newest reports are`} from before billing was read. Run a new report to see it.` : ''}</p>
       <table class="list"><colgroup><col class="c-name" /><col /><col /><col /><col /></colgroup>
       <thead><tr><th>Tenant</th><th>Billed to</th><th>Pays with</th><th>Auto-renew off</th><th></th></tr></thead><tbody>${list
         .map((x) => {
@@ -3620,7 +3620,7 @@
   }
 
   function ovMailboxes(full, rows) {
-    if (!full.length) return `<p class="muted">${rows.some((x) => x.s.mailboxFull) ? 'No mailbox is 80% full or more.' : 'Mailbox sizes come with reports made with TenantHop 1.9.0 or later.'}</p>`;
+    if (!full.length) return `<p class="muted">${rows.some((x) => x.s.mailboxFull) ? 'No mailbox is 80% full or more.' : 'No mailbox sizes yet. Run the reports again to see them.'}</p>`;
     const gb = (b) => `${(b / 1024 ** 3).toFixed(1)} GB`;
     return `<p class="hint">Mailboxes 80% full or more. A full mailbox stops receiving mail. An archive, or Exchange Online Plan 2 (100 GB), gives more room.</p>
       <table class="list"><colgroup><col class="c-name" /><col /><col class="c-num" /><col class="c-date" /></colgroup>
@@ -3644,7 +3644,7 @@
     const cur = (state.app && state.app.currency) || '£';
     const done = await modal(
       `<form autocomplete="off" novalidate><h2>Licence prices</h2>
-        <p class="muted">What each licence costs you, per user, a month or a year (for annual subscriptions paid up front), to add up the money spent on licences nobody uses. Leave a price blank to skip it. Untick <b>Count</b> to keep a licence on the list but out of the totals. Free licences and nonprofit grants start unticked; tick one if you pay for it.</p>
+        <p class="muted">What each licence costs you per user, a month (or a year, for annual subscriptions paid up front). It's used to add up what unused licences cost. Leave a price blank to skip it. Untick <b>Count</b> to keep a licence listed but out of the totals. Free and nonprofit licences start unticked; tick one if you pay for it.</p>
         <label class="check flat">Currency <select name="currency" class="autow">${['£', '€', '$'].map((c) => `<option ${c === cur ? 'selected' : ''}>${c}</option>`).join('')}</select></label>
         <div class="price-list">${names
           .map(
@@ -3859,7 +3859,7 @@
     el.innerHTML = `
       <div class="doc">
         <div class="doc-head">
-          <div class="dt"><h2>Reports</h2><p class="muted">A report shows a tenant's users, admins and their MFA, licences, groups, mailboxes, devices and mail settings, with what changed since the last one and a list of things worth checking. Right-click a tenant and choose Run report, or run several at once. Reports are saved encrypted on this computer.</p></div>
+          <div class="dt"><h2>Reports</h2><p class="muted">A report covers a tenant's users, admins and their MFA, licences, groups, mailboxes, devices and mail settings, what changed since the last report, and what's worth checking. Right-click a tenant and choose Run report, or run several at once. Reports are saved encrypted on this computer.</p></div>
           <button class="btn" data-run-many>Run for several tenants…</button>
         </div>
         <div class="q wide-q">${icon('search')}<input type="search" id="rsearch" placeholder="Search tenants, or a person or mailbox across the latest reports" value="${esc(state.reportQuery)}" autocomplete="off" spellcheck="false" /></div>
@@ -3957,7 +3957,7 @@
             <td class="actions">${tenantById(h.tenantId) ? `<button class="btn small" data-user="${i}" title="${/mailbox|contact/i.test(h.kind) ? 'Opens the tenant in Exchange, with the address copied for its search box' : 'Opens their user page in Entra'}">Open in ${/mailbox|contact/i.test(h.kind) ? 'Exchange' : 'Entra'}</button>` : ''}<button class="btn small" data-ropen="${esc(h.reportId)}">Open report</button></td></tr>`
           )
           .join('')}</tbody></table>`
-      : `<p class="muted">Nobody called "${esc(q)}" in the latest reports. Reports made before version 1.3.1 can't be searched; run them again to include them.</p>`;
+      : `<p class="muted">Nobody called "${esc(q)}" in the latest reports.</p>`;
     paint(box);
     wireReportButtons(box);
     $$('[data-user]', box).forEach((b) => (b.onclick = () => openUser(hits[Number(b.dataset.user)])));
@@ -4496,9 +4496,9 @@
               <select data-idle class="autow">${[0, 1, 2, 4, 8]
                 .map((h) => `<option value="${h}" ${Number(a.idleCloseHours) === h ? 'selected' : ''}>${h ? h + (h === 1 ? ' hour' : ' hours') : 'Never close them'}</option>`)
                 .join('')}</select></label></div>
-             <p class="hint">Closing a forgotten tab also clears its sign-in. A tenant only closes when none of its tabs has been used for that long.</p>
+             <p class="hint">Closing them also signs them out. A tenant's tabs only close when none of them has been used for that long.</p>
              ${a.pageCacheAvailable ? `<div class="row"><label class="check flat"><input type="checkbox" data-pagecache ${a.pageCache ? 'checked' : ''} /><span>Share Microsoft's page files between tenants</span></label><button class="btn small" data-pagecache-clear>Clear</button><span class="muted small" data-pagecache-size></span></div>
-             <p class="hint">Microsoft's admin centres download the same page code (scripts, styles, fonts) for every tenant. With this on, one encrypted copy is kept on this computer and every tenant's tab loads from it, so they open faster after the first time. Each tenant still has its own sign-in, and nothing about any tenant is kept. Off unless you turn it on; turn it off again if a Microsoft page misbehaves.</p>` : ''}
+             <p class="hint">Microsoft's admin centres download the same page files (scripts, styles, fonts) for every tenant. With this on, one encrypted copy is kept on this computer and every tenant's tabs use it, so they open faster after the first time. Each tenant still has its own sign-in, and nothing about any tenant is kept. If a Microsoft page misbehaves, turn it off.</p>` : ''}
              <div class="row"><label class="check flat">Flag saved passwords older than
               <select data-pwdays class="autow">${[0, 30, 60, 90, 180, 365]
                 .map((d) => `<option value="${d}" ${Number(a.passwordDays) === d ? 'selected' : ''}>${d ? d + ' days' : 'Never flag them'}</option>`)
@@ -4507,7 +4507,7 @@
         )}
         ${sec(
           'Backups',
-          'A backup is made after setup and then once a week, and the 6 newest are kept. Each has your tenants and logins, accepted checks, Activity and settings; every saved report is kept beside them, including ones deleted since, so anything deleted by accident (or on purpose) can be brought back. Backups stay encrypted and can only be opened on this computer and user account. To move to another computer, use Export everything.',
+          'A backup is made after setup and then weekly, and the newest 6 are kept. Each holds your tenants and logins, accepted checks, Activity and settings. Every saved report is kept with them, even ones deleted since, so anything deleted by mistake or on purpose can be brought back. Backups are encrypted and only open on this computer and user account. To move to another computer, use Export everything.',
           `<div class="row"><button class="btn" data-bk-now>Back up now</button><button class="btn" data-bk-open>Open folder</button><button class="btn" data-bk-change>Change folder…</button></div>
            <p class="mono small" id="bk-dir">${esc(a.backupDir)}</p>
            <p class="muted small" id="bk-reports"></p>
@@ -4528,16 +4528,16 @@
            <p class="hint">On that day, or the first time TenantHop is open after it, every tenant without a report that week is due. A reminder shows on the Tenants and Overview pages. Reports only run while TenantHop is open, and a tenant that needs you to sign in waits for you.</p>
            <div class="row"><button class="btn" data-weekly-folder>${weekly.folder ? 'Change folder…' : 'Save PDFs after weekly reports…'}</button>${weekly.folder ? `<button class="btn" data-weekly-folder-clear>Stop saving PDFs</button>` : ''}</div>
            ${weekly.folder ? `<p class="mono small">${esc(weekly.folder)}</p>` : ''}
-           <p class="hint">After a weekly run, the customer security overview and each customer's summary PDF are saved in a dated folder here.</p>
+           <p class="hint">After a weekly run, the client security overview and each client's summary PDF are saved here, in a folder named with the date.</p>
            <div class="row"><label class="check flat"><input type="checkbox" data-notify ${a.notifications !== false ? 'checked' : ''} /><span>Desktop notifications</span></label></div>
            <p class="hint">A notification when a report finds a change to check today (a new Global Admin, forwarding outside), when weekly reports are done, and when several reports finish while TenantHop is in the background. Click one to go to the tenant.</p>`
         )}
         ${sec(
           'Your company',
-          'Shown on the summary PDF you send to customers, and on the overview PDF.',
+          'Shown on the summary PDFs you send to clients, and on the overview PDF.',
           `<div class="row"><label class="flat grow">Name <input data-brand-name maxlength="80" value="${esc((a.brand && a.brand.name) || '')}" placeholder="Your company name" /></label></div>
            <div class="row brand-row">${a.brand && a.brand.logo ? `<img class="brand-logo" src="${esc(a.brand.logo)}" alt="Your logo" />` : ''}<button class="btn" data-brand-logo>${a.brand && a.brand.logo ? 'Change logo…' : 'Add a logo…'}</button>${a.brand && a.brand.logo ? '<button class="btn" data-brand-logo-clear>Remove logo</button>' : ''}</div>
-           <p class="hint">PNG or JPEG, up to 300 KB. It sits in the top right of the customer summary.</p>`
+           <p class="hint">PNG or JPEG, up to 300 KB. It goes in the top right of the client summary.</p>`
         )}
         ${sec(
           'Import and export',
@@ -4838,7 +4838,7 @@
   async function exportFull() {
     const parts = await choicesBox({
       title: 'Export',
-      text: 'Choose what goes into the file. Everything is ticked; untick what you don\'t want.',
+      text: 'Untick anything you don\'t want in the file.',
       items: [
         { key: 'tenants', label: 'Tenants and their logins', hint: 'Including tenants in the bin.' },
         { key: 'accepted', label: 'Accepted checks' },

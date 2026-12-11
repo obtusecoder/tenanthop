@@ -243,7 +243,7 @@ function licenceTable(list, id, filter = true, now = Date.now()) {
     if (l.suspended) return tag(`${l.suspended} suspended`, 'bad');
     if (l.trial) return tag('Trial');
     const over = l.used > l.total && l.total > 0 ? tag(`${l.used - l.total} more assigned than owned`, 'warn') : '';
-    if (l.oldSeats) return `<span class="mute" title="Microsoft keeps a subscription that ended for a while before deleting it. These seats were on it: they aren't the ones in use, and aren't charged.">Active (${plural(l.oldSeats, 'seat')} on a subscription that ended)</span>${over ? `<br>${over}` : ''}`;
+    if (l.oldSeats) return `<span class="mute" title="Microsoft keeps an ended subscription for a while before deleting it. These seats were on it: they aren't in use and aren't charged.">Active (${plural(l.oldSeats, 'seat')} on a subscription that ended)</span>${over ? `<br>${over}` : ''}`;
     if (over) return over;
     return /Enabled/i.test(l.status) || !l.status ? '' : tag(l.status, 'warn');
   };
@@ -302,7 +302,7 @@ function appCredsPart(d) {
   const now = d.generatedAt || Date.now();
   const KIND = { secret: 'Secret', certificate: 'Certificate', sso: 'Single sign-on certificate' };
   return `<section><h2>App secrets and certificates <span class="dim">${list.length}</span></h2>
-    <p class="lead small">Scanners, accounts software, backup tools and other apps sign in to Microsoft 365 with a secret or certificate that runs out. When it does, the app stops working until a new one is made (Entra admin centre, App registrations, the app, Certificates &amp; secrets) and put into the app. The date shown is the latest one the app has.</p>
+    <p class="lead small">Scanners, accounts software, backup tools and other apps sign in to Microsoft 365 with a secret or certificate that runs out. When it runs out, the app stops working until a new one is made (Entra admin centre, App registrations, the app, Certificates &amp; secrets) and put into the app. The date shown is when the app's newest one runs out.</p>
     ${table(
       'appcreds',
       [{ label: 'App', wide: true }, { label: 'Kind' }, { label: 'Runs out' }, { label: 'Status' }],
@@ -397,13 +397,13 @@ function groups(d) {
 
 function licences(d) {
   return `${note(d, 'licences', 'renewals')}${licenceTable(d.licences, 'lic', true, d.generatedAt)}
-    <p class="lead small">Renews or ends: the date each licence's subscriptions in use renew (or end, for a trial or one set not to renew), with how many seats renew that day. Every subscription, including ones that ended, is listed below. Who pays and auto-renew are on the Billing tab.</p>
+    <p class="lead small">Renews or ends: when each licence's subscriptions renew, or end (a trial, or one set not to renew), and how many seats that covers. Every subscription, including ended ones, is listed below. Who pays and auto-renew are on the Billing tab.</p>
     ${subscriptionTable(d)}`;
 }
 
 // The Billing tab: who's billed, the card, and each active subscription with auto-renew.
 function billing(d) {
-  if (!d.billing && !d.notes.billing) return '<p class="note">Billing wasn\'t read for this report: it was made before TenantHop read billing (2.3.0). Run a new report to see it.</p>';
+  if (!d.billing && !d.notes.billing) return '<p class="note">This report is from before TenantHop read billing. Run a new report to see it.</p>';
   return billingPart(d, false);
 }
 
@@ -477,13 +477,13 @@ function subscriptionTable(d) {
   if (!rows.length) return '';
   const many = (d.licences || []).filter((l) => (l.subs || []).filter((x) => !x.ended).length > 1).length;
   const state = (x) => {
-    if (x.ended) return `<span class="mute" title="Microsoft says: ${esc(x.status)}. Not renewed or cancelled; Microsoft deletes it in time.">Ended</span>`;
+    if (x.ended) return `<span class="mute" title="Microsoft says: ${esc(x.status)}. It wasn\'t renewed, or was cancelled. Microsoft deletes it later.">Ended</span>`;
     if (/warning/i.test(x.status)) return tag('Not renewed, still working for now', 'warn');
     if (x.trial) return tag('Trial');
     return '<span class="mute">Active</span>';
   };
   return `<h3 class="subhead">Subscriptions and their dates</h3>
-    ${many ? `<p class="lead small">${many} licence${many === 1 ? ' is' : 's are'} split over several subscriptions, each renewing on its own date. Adding seats to one subscription (Billing, Your products, the licence, Buy licenses), not buying the licence again, keeps them renewing together.</p>` : ''}
+    ${many ? `<p class="lead small">${many} licence${many === 1 ? ' is' : 's are'} split over several subscriptions, each renewing on its own date. To keep future seats renewing together, add them to an existing subscription (Billing, Your products, the licence, Buy licenses) instead of buying the licence again.</p>` : ''}
     ${table(
       'subs',
       [{ label: 'Licence', wide: true }, { label: 'Seats', num: true }, { label: 'Bought' }, { label: 'Renews or ends' }, { label: 'Status' }],
