@@ -1,5 +1,11 @@
 [
   {
+    "version": "2.6.3",
+    "changes": [
+      "Fixed: while a report was running, the tenant page showed the progress line's code instead of a progress bar. It now shows the step, how far through it is, a progress bar and a Cancel button."
+    ]
+  },
+  {
     "version": "2.6.2",
     "changes": [
       "The To do page is gone, and TenantHop opens on the Overview again. The Renewals and billing tab and page search in Ctrl+K stay."
