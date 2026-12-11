@@ -3453,7 +3453,7 @@
                     .map((id) => {
                       if (!x.base.some((b) => b.id === id)) return `<td class="${firstOf.has(id) ? 'gs' : ''}" title="${esc(`${label(id)}: not checked for this tenant. Its licences don't include what the check needs, or its newest report is from before this check was added`)}"></td>`;
                       const v = x.base.find((b) => b.id === id) || { status: 'unknown', detail: '', label: label(id) };
-                      const tip = `${v.status === 'accepted' ? `${v.label}: accepted. ${v.note || ''}` : `${v.label}: ${BASE_WORD[v.status] || ''}. ${v.detail || ''}`}${whyOf(id) ? `\n\nWhy it matters: ${whyOf(id)}` : ''}\n\nClick for details${v.fix && v.status !== 'accepted' && v.status !== 'ok' ? ' and how to fix it' : ''}.`;
+                      const tip = `${v.status === 'accepted' ? `${v.label}: accepted. ${v.note || ''}` : `${v.label}: ${BASE_WORD[v.status] || ''}.${v.detail ? `\nFound: ${v.detail}` : ''}`}${whyOf(id) ? `\n\nWhy it matters: ${whyOf(id)}` : ''}\n\nClick for details${v.fix && v.status !== 'accepted' && v.status !== 'ok' ? ' and how to fix it' : ''}.`;
                       return `<td class="${firstOf.has(id) ? 'gs' : ''}"><button class="bdot ${esc(v.status)}${v.fix && v.status !== 'accepted' && v.status !== 'ok' ? ' fixable' : ''}" data-ov-cell="${esc(x.r.id)}|${esc(id)}" title="${esc(tip)}" aria-label="${esc(`${v.label}: ${BASE_WORD[v.status] || ''}`)}"></button></td>`;
                     })
                     .join('')}<td class="br">${isStale(x.r) ? `<button class="link-btn warn-text" data-run-report="${esc(x.t.id)}" title="The newest report is ${daysSince(x.r.createdAt)} days old. Click to run it again.">${daysSince(x.r.createdAt)} days old</button>` : `<button class="link-btn" data-ropen="${esc(x.r.id)}">${esc(fmtWhen(x.r.createdAt))}</button>`}</td></tr>`
@@ -3706,8 +3706,8 @@
       `<form autocomplete="off"><h2>${esc(v.label)}</h2>
         <p class="muted">${markEl(x.t.name)}${esc(x.t.name)}, report ${esc(fmtWhen(x.r.createdAt))}</p>
         <p><span class="bres ${esc(shown)}"><i class="bdot ${esc(shown)}"></i>${esc(BASE_WORD[shown] || '')}</span>${accepted ? ' <span class="muted">(accepted)</span>' : ''}</p>
-        <p>${esc(v.detail || '')}</p>
-        ${whyOf(cid) ? `<p class="why-box"><b>Why it matters.</b> ${esc(whyOf(cid))}</p>` : ''}
+        ${v.detail && v.detail.replace(/\.$/, '') !== BASE_WORD[shown] ? `<p><b>What the report found:</b> ${esc(v.detail)}</p>` : ''}
+        ${whyOf(cid) ? `<p class="why-box"><b>Why it matters:</b> ${esc(whyOf(cid))}</p>` : ''}
         ${isStale(x.r) ? `<p class="hint warn-text">This is from a report ${daysSince(x.r.createdAt)} days old. Run it again for the current state.</p>` : ''}
         ${accepted ? `<p class="hint">Accepted ${v.note ? `because: ${esc(v.note)}` : 'with no reason given'}. It shows as accepted on the Overview and in both PDFs.</p>` : ''}
         ${
