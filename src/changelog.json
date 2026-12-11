@@ -1,5 +1,11 @@
 [
   {
+    "version": "2.6.2",
+    "changes": [
+      "The To do page is gone, and TenantHop opens on the Overview again. The Renewals and billing tab and page search in Ctrl+K stay."
+    ]
+  },
+  {
     "version": "2.6.1",
     "changes": [
       "Fixed: accepting a security check from the To do page or a tenant's page showed the Overview instead of staying where you were.",
