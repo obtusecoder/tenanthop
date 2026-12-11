@@ -1,5 +1,13 @@
 [
   {
+    "version": "2.6.0",
+    "changes": [
+      "New To do page, first in the top bar: everything that needs action across every tenant in one list, worst first (Do now, Soon, When you have time). Each line has one button to deal with it, plus Done, Not now and Ignore (Accept… for security checks). TenantHop opens on it once there's a report; you can change that in Settings → Appearance.",
+      "Renewals, Billing and Coming up are now one Overview tab, Renewals and billing. The tenant page has one matching section. Export to Excel asks which list to save.",
+      "Ctrl+K finds pages and settings: type billing, renewals, mailboxes full, licence prices, backups, weekly reports, logo or text size to go straight there."
+    ]
+  },
+  {
     "version": "2.5.9",
     "changes": [
       "Each security check's \"Why it matters\" now gives the actual reason, instead of describing what a good result looks like (which could read as if it had been found). This shows on the Overview, the tenant page and the client summary PDF, where the column is now called \"Why it matters\"."
