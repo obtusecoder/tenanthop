@@ -1,5 +1,11 @@
 [
   {
+    "version": "2.5.8",
+    "changes": [
+      "Clicking a security check on the Overview now labels the result as \"What the report found\", so it's clear what the tenant is set to. Hovering a marker shows it too."
+    ]
+  },
+  {
     "version": "2.5.7",
     "changes": [
       "Renewals lists only what's still to come. Renewals whose date has passed in the last 3 months are folded away underneath, under Past renewals, on both the Overview and the tenant page.",
