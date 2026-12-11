@@ -1,5 +1,16 @@
 [
   {
+    "version": "2.5.6",
+    "changes": [
+      "Stop users approving apps now changes only the user consent setting. Before, it also removed owners' consent for their own apps and some Teams consent settings. It also has Microsoft's recommended setting as an option.",
+      "Show users who haven't signed in and Remove guests who haven't signed in now count sign-ins by apps in the background (such as Outlook on a phone), so people who are still using their account aren't listed.",
+      "Leaver warns in red before removing licences if the mailbox isn't shared (without a licence it would be deleted after 30 days), warns when an archive or litigation hold still needs a licence, and leaves licences given by a group alone.",
+      "PowerShell jobs for several tenants ask you to sign in if TenantHop's sign-in has run out by the time a tenant's turn comes, instead of failing.",
+      "Smaller PowerShell fixes: the hacked account sign-in list, Block old sign-in methods with a partner account, Password never expires keeps other password settings, Show who has access to a mailbox includes Send on behalf, and group exports find a moved Downloads folder.",
+      "Clearer job descriptions, including Microsoft turning off password-only SMTP AUTH by default from the end of December 2026."
+    ]
+  },
+  {
     "version": "2.5.5",
     "changes": [
       "Security checks a tenant's licences don't cover (No unused accounts and No unused guests need Entra ID P1's sign-in times) are left out for that tenant instead of showing Not known. They appear once a report finds the licence. Saved reports are updated with this automatically."
