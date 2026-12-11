@@ -6,25 +6,25 @@
 const { esc, scoreChart, date } = require('./render');
 const { leftOut, leftOutWhy } = require('./skus');
 
-// What each baseline check means, for someone who doesn't run Microsoft 365.
+// Why each baseline check matters, for someone who doesn't run Microsoft 365.
 const WHY = {
-  mfa: 'Signing in needs a second step (an app or code), not just a password. This stops most account takeovers.',
-  adminMfa: 'The accounts that can change everything have that second step too.',
-  admins: 'Few people hold full admin rights, with a spare account in case one is locked out.',
-  legacy: 'Old apps that only send a password are blocked, so the second step can’t be skipped.',
-  smtpAuth: 'An old way of sending email with just a password is turned off.',
-  audit: 'Mailbox activity is recorded, so a problem can be looked into afterwards.',
-  mail: 'Email settings (SPF, DKIM and DMARC) make it harder for others to send email pretending to be you.',
-  forwarding: 'No mailbox quietly sends copies of your email to an outside address.',
-  licences: 'You’re not paying for licences on accounts that are switched off.',
-  score: 'Microsoft’s own measure of how well the account is protected.',
-  adminsSeparate: 'Admins use a separate account for admin work, not the one they read email with, so a phishing email can’t reach admin rights.',
-  staleUsers: 'Accounts nobody uses are switched off, so they can’t be broken into unnoticed.',
-  staleGuests: 'Outside people who no longer need access have been removed.',
-  appConsent: 'Staff can’t give outside apps access to company mail and files without an admin checking first.',
-  guestInvites: 'Only staff can invite outside people in, not other guests.',
-  dmarc: 'Email pretending to be from you is rejected or sent to junk, not just reported.',
-  unifiedAudit: 'Activity across Microsoft 365 is recorded, so a problem can be traced afterwards.',
+  mfa: 'Without a second sign-in step (an app or code), a stolen password is enough to get into an account. It stops most account takeovers.',
+  adminMfa: 'Admin accounts can change everything, so they need the second sign-in step most of all.',
+  admins: 'Every full admin account is a way to take over everything, so there should be few. A spare one means nobody is locked out if the main one stops working.',
+  legacy: 'Old apps that only send a password skip the second sign-in step, so leaving them allowed undoes it.',
+  smtpAuth: 'This old way of sending email needs only a password, so a stolen password can be used to send email as you.',
+  audit: 'A record of mailbox activity shows what happened if an account is broken into.',
+  mail: 'SPF, DKIM and DMARC make it harder for others to send email pretending to be you, and help your own email stay out of junk folders.',
+  forwarding: 'A mailbox that quietly sends copies of email to an outside address is a common sign of a hacked account, and leaks company email.',
+  licences: 'Licences on switched-off accounts are still paid for.',
+  score: 'Microsoft’s own measure of how well the account is protected. Higher is better.',
+  adminsSeparate: 'If an admin reads email with their admin account, one phishing email can hand over admin rights. A separate admin account keeps the two apart.',
+  staleUsers: 'Accounts nobody uses can be broken into without anyone noticing.',
+  staleGuests: 'Outside people who no longer need access can still open shared files and Teams.',
+  appConsent: 'If staff can approve outside apps themselves, one phishing email can give an app access to company mail and files.',
+  guestInvites: 'If guests can invite other guests, outsiders can bring in more outsiders.',
+  dmarc: 'Unless DMARC is set to quarantine or reject, email pretending to be from you can still be delivered.',
+  unifiedAudit: 'A record of activity across Microsoft 365 shows what happened after a problem.',
 };
 
 const STATUS = {
@@ -148,7 +148,7 @@ ${
 }
 ${
   checks.length
-    ? `<h2>Security checks</h2><table><thead><tr><th style="width:34%">Check</th><th style="width:18%">Result</th><th>What it means</th></tr></thead><tbody>${checks
+    ? `<h2>Security checks</h2><table><thead><tr><th style="width:34%">Check</th><th style="width:18%">Result</th><th>Why it matters</th></tr></thead><tbody>${checks
         .map((c) => {
           const [label, cls] = STATUS[c.status] || STATUS.unknown;
           const detail = c.status === 'bad' || c.status === 'warn' ? `<div class="d">${esc(c.detail || '')}</div>` : c.status === 'accepted' && c.note ? `<div class="d">Agreed: ${esc(c.note)}</div>` : '';
