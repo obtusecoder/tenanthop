@@ -1,5 +1,11 @@
 [
   {
+    "version": "2.5.9",
+    "changes": [
+      "Each security check's \"Why it matters\" now gives the actual reason, instead of describing what a good result looks like (which could read as if it had been found). This shows on the Overview, the tenant page and the client summary PDF, where the column is now called \"Why it matters\"."
+    ]
+  },
+  {
     "version": "2.5.8",
     "changes": [
       "Clicking a security check on the Overview now labels the result as \"What the report found\", so it's clear what the tenant is set to. Hovering a marker shows it too."
