@@ -70,6 +70,20 @@ async function mailResult() {
     await step('todo-undo', () => page.click('details.todo-hidden [data-todo-mark=""]'));
     await step('todo-fix', () => page.click('.todo-i [data-todo-act]'));
     await closeModal();
+    await step('todo-accept', async () => {
+      await page.click('.todo-i [data-todo-accept]');
+      await page.click('details.accept summary');
+      await page.fill('details.accept [name=note]', 'Known exception');
+      await page.click('[data-accept]');
+      await page.waitForSelector('.todo-find');
+    });
+    await step('palette-backups', async () => {
+      await page.click('.tab');
+      await page.keyboard.press('Control+k');
+      await page.keyboard.type('backups');
+      await page.keyboard.press('Enter');
+      await page.waitForSelector('.menu [data-go=settings].on, #page .section');
+    });
     await step('overview', () => page.click('.menu [data-go=overview]'));
     for (const t of ['licences', 'changes', 'money', 'mailboxes', 'security']) await step(`overview-${t}`, () => page.click(`[data-ov-tab=${t}]`));
     await step('overview-renewals-past', async () => {

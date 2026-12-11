@@ -73,7 +73,6 @@ const NAMES = {
   MCOCAP: 'Teams Shared Devices',
   MTR_PREM: 'Teams Rooms Premium',
   Microsoft_Teams_Rooms_Pro: 'Teams Rooms Pro',
-  Microsoft_Teams_Rooms_Basic: 'Teams Rooms Basic',
   VISIOCLIENT: 'Visio Plan 2',
   VISIOONLINE_PLAN1: 'Visio Plan 1',
   PROJECTPROFESSIONAL: 'Project Plan 3',

@@ -3939,7 +3939,8 @@
         await call('tenants:accept', { tenantId: x.t.id, checkId: cid, note: go === 'unaccept' ? null : go.accept });
         await loadTenants();
         toast(go === 'unaccept' ? 'Taken back. It shows as a problem again.' : 'Accepted.');
-        renderOverview($('#page'));
+        // Redraw whichever page it was opened from (Overview, To do or the tenant page).
+        if (!state.activeTabId) renderPage();
       } catch (ex) {
         showError(ex);
       }
@@ -5182,18 +5183,22 @@
       /* ignore */
     }
     goPage('overview');
-    setTimeout(() => {
-      const el = section && $(`#ov-${section}`);
-      if (el) el.scrollIntoView({ block: 'start' });
-    }, 60);
+    if (section) whenDrawn(() => $(`#ov-${section}`));
   }
 
   function goSettings(title) {
     goPage('settings');
-    setTimeout(() => {
+    whenDrawn(() => {
       const h = $$('#page .section h3').find((x) => x.textContent.trim() === title);
-      if (h) h.closest('.section').scrollIntoView({ block: 'start' });
-    }, 60);
+      return h && h.closest('.section');
+    });
+  }
+
+  // Scrolls to a part of a page once it's drawn (leaving a tenant tab takes a moment).
+  function whenDrawn(find, tries = 25) {
+    const el = find();
+    if (el) return el.scrollIntoView({ block: 'start' });
+    if (tries > 0) setTimeout(() => whenDrawn(find, tries - 1), 40);
   }
 
   const PLACES = [

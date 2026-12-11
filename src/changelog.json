@@ -1,5 +1,13 @@
 [
   {
+    "version": "2.6.1",
+    "changes": [
+      "Fixed: accepting a security check from the To do page or a tenant's page showed the Overview instead of staying where you were.",
+      "Fixed: going to a page from Ctrl+K while a tenant tab was in front sometimes didn't scroll to the right part (Billing, Backups and so on).",
+      "Fixed: Teams Rooms Basic was listed twice in TenantHop's licence names."
+    ]
+  },
+  {
     "version": "2.6.0",
     "changes": [
       "New To do page, first in the top bar: everything that needs action across every tenant in one list, worst first (Do now, Soon, When you have time). Each line has one button to deal with it, plus Done, Not now and Ignore (Accept… for security checks). TenantHop opens on it once there's a report; you can change that in Settings → Appearance.",
