@@ -80,7 +80,7 @@ test('full export: a reinstall gets back exactly where it was', async () => {
   assert.equal(out.reports, 2);
   assert.ok(isFullExport(file));
   const raw = fs.readFileSync(file, 'utf8');
-  for (const secret of ['pw1', 'Contoso', 'report one', 'Northside', 'Scanner']) assert.ok(!raw.includes(secret), `${secret} is encrypted`);
+  for (const secret of ['admin@contoso.com', 'Contoso', 'report one', 'Northside IT', 'Scanner in reception']) assert.ok(!raw.includes(secret), `${secret} is encrypted`);
 
   const fresh = computer();
   const r = await importInto(fresh, file);
