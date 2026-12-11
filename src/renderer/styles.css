@@ -3224,3 +3224,91 @@ details.past-renew[open] summary {
 .tp-sec details.past-renew ul {
   padding-left: 0;
 }
+
+/* To do */
+.menu button .ct {
+  margin-left: 6px;
+  font-size: 12px;
+  padding: 0 6px;
+  border-radius: 9px;
+  line-height: 17px;
+  font-weight: 500;
+  background: color-mix(in srgb, var(--danger) 16%, transparent);
+  color: var(--danger);
+}
+.todo-find {
+  width: 240px;
+}
+.todo-g {
+  margin: 18px 0 6px;
+}
+.todo-g h3 {
+  font-size: 15px;
+  font-weight: 600;
+  margin: 0 0 6px;
+}
+.todo-g h3 .muted {
+  font-weight: 400;
+  margin-left: 4px;
+}
+ul.todo {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--line);
+}
+.todo-i {
+  display: grid;
+  grid-template-columns: 14px 1fr auto;
+  gap: 4px 12px;
+  align-items: start;
+  padding: 10px 2px;
+  border-bottom: 1px solid var(--line);
+}
+.todo-i > .bdot {
+  margin-top: 6px;
+}
+.todo-h {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+}
+.todo-h .nm {
+  font-weight: 500;
+}
+.todo-b .muted.small {
+  margin-top: 2px;
+  max-width: 80ch;
+}
+.todo-a {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+details.todo-hidden {
+  margin-top: 24px;
+}
+details.todo-hidden summary {
+  cursor: pointer;
+  color: var(--muted);
+  padding: 6px 0;
+}
+details.todo-hidden .todo-i {
+  opacity: 0.75;
+}
+
+/* Renewals and billing: one tab with three parts */
+.ov-sec {
+  margin: 4px 0 28px;
+}
+.ov-sec > h3 {
+  font-size: 16px;
+  font-weight: 600;
+  margin: 0 0 8px;
+}
+#tp-money .dsec {
+  margin-top: 12px;
+}

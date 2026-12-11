@@ -103,6 +103,18 @@ function loadSettings() {
   }
 }
 
+// Drops anything malformed, and marks over a year old (a Not now that has run out goes too).
+function cleanTodo(t) {
+  const out = {};
+  const now = Date.now();
+  for (const [k, v] of Object.entries(t && typeof t === 'object' ? t : {})) {
+    if (!v || !['done', 'later', 'ignored'].includes(v.m) || !(v.at > now - 365 * 864e5)) continue;
+    if (v.m === 'later' && !(v.until > now)) continue;
+    out[k] = { m: v.m, at: Number(v.at), ...(v.m === 'later' ? { until: Number(v.until) } : {}) };
+  }
+  return out;
+}
+
 function saveSettings() {
   fs.mkdirSync(dataDir, { recursive: true });
   fs.writeFileSync(settingsFile, JSON.stringify(settings, null, 2));
@@ -2430,6 +2442,7 @@ function appState() {
     pageCache: sharedPageFilesOn(),
     pageCacheAvailable: SHARED_PAGE_FILES_AVAILABLE,
     monthlyMade: settings.monthlyMade || '',
+    todo: cleanTodo(settings.todo),
     textSize: textZoom(),
     brand: { name: (settings.brand && settings.brand.name) || '', logo: (settings.brand && settings.brand.logo) || '' },
     passwordDays: PASSWORD_DAYS_CHOICES.includes(Number(settings.passwordDays)) ? Number(settings.passwordDays) : 90,
@@ -2614,6 +2627,22 @@ function registerIpc() {
     saveSettings();
     return m;
   });
+  // To do: what you marked done, put off or ignored. Keys are tenant ID, kind and a hash of
+  // the item, so no names or addresses are kept here.
+  handle('todo:set', ({ key, mark } = {}) => {
+    if (typeof key !== 'string' || !/^[\w-]{1,64}\|[a-z]{2,20}\|[0-9a-z]{1,16}$/.test(key)) throw new Error('BAD_INPUT');
+    const todo = cleanTodo(settings.todo);
+    const now = Date.now();
+    if (mark === 'done') todo[key] = { m: 'done', at: now };
+    else if (mark === 'later') todo[key] = { m: 'later', at: now, until: now + 7 * 864e5 };
+    else if (mark === 'ignored') todo[key] = { m: 'ignored', at: now };
+    else if (mark === null) delete todo[key];
+    else throw new Error('BAD_INPUT');
+    settings.todo = todo;
+    saveSettings();
+    return todo;
+  });
+
   handle('settings:pageCache', (on) => {
     settings.pageCache = !!on;
     saveSettings();

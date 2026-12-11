@@ -21,7 +21,7 @@ const CHECK = 'TenantHop full export';
 
 // Settings that travel, folders included (a folder is only used again if it exists on the
 // new computer). The window's size and position stay behind, as the screen may be different.
-const SETTINGS = ['licencePrices', 'licencePeriods', 'licenceLeaveOut', 'currency', 'brand', 'reportKeep', 'weekly', 'notifications', 'pageCache', 'passwordDays', 'idleCloseHours', 'autoLockMinutes', 'theme', 'checkUpdates', 'backupDir'];
+const SETTINGS = ['licencePrices', 'licencePeriods', 'licenceLeaveOut', 'currency', 'brand', 'reportKeep', 'weekly', 'notifications', 'pageCache', 'passwordDays', 'idleCloseHours', 'autoLockMinutes', 'theme', 'checkUpdates', 'backupDir', 'todo'];
 
 function settingsForExport(settings) {
   const out = {};
@@ -54,7 +54,7 @@ function mergeSettings(ours, theirs, { folderExists = () => false, defaults = {}
       changed.push(k);
       continue;
     }
-    const isMap = v && typeof v === 'object' && !Array.isArray(v) && ['licencePrices', 'licencePeriods', 'licenceLeaveOut', 'brand'].includes(k);
+    const isMap = v && typeof v === 'object' && !Array.isArray(v) && ['licencePrices', 'licencePeriods', 'licenceLeaveOut', 'brand', 'todo'].includes(k);
     if (isMap) {
       const merged = { ...v, ...(ours[k] || {}) };
       if (JSON.stringify(merged) !== JSON.stringify(ours[k] || {})) {

@@ -161,3 +161,10 @@ test('full export: wrong password, damaged or cut-off files change nothing', asy
   await assert.rejects(writeFull(path.join(dir, 'x'), { password: 'short', vault: {}, settings: {}, reports: [] }), /EXPORT_PASSWORD_SHORT/);
   assert.deepEqual(Object.keys(settingsForExport({ bounds: {}, lastVersion: 'x', currency: '£' })), ['currency']);
 });
+
+test('full export: To do marks come across without replacing ones made here', () => {
+  const ours = { todo: { 'a|check|1': { m: 'done', at: 1 } } };
+  const changed = mergeSettings(ours, { todo: { 'a|check|1': { m: 'ignored', at: 2 }, 'b|full|2': { m: 'later', at: 3, until: 9 } } });
+  assert.deepEqual(changed, ['todo']);
+  assert.deepEqual(ours.todo, { 'a|check|1': { m: 'done', at: 1 }, 'b|full|2': { m: 'later', at: 3, until: 9 } });
+});

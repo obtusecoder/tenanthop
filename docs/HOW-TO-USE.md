@@ -40,7 +40,7 @@ You can switch between these at any time in **Settings → Security**.
 
 | Part of the window | What it's for |
 |---|---|
-| **Top bar** | **Tenants**, **Overview**, **Reports**, **Mail check**, **Activity** and **Settings** pages, the **Search or jump to** box (`Ctrl+K`), the theme button, and the lock button if you use an app password. Drag it to move the window. |
+| **Top bar** | **To do**, **Tenants**, **Overview**, **Reports**, **Mail check**, **Activity** and **Settings** pages, the **Search or jump to** box (`Ctrl+K`), the theme button, and the lock button if you use an app password. Drag it to move the window. |
 | **Tab row** | The first tab shows the page you picked in the top bar (usually **All tenants**). Each tenant you open gets its own tab after it, with that tenant's colour. |
 | **Tenant table** | Every saved tenant: domain, admin account, tags, health badges, when you last opened it, and whether it's open now. |
 | **Details panel** (right) | The selected tenant at a glance: its health badges and accounts, with buttons to sign in, open a specific admin centre, copy an email or password, edit or delete. **Tenant page** (or click its name) opens everything about it on one page. |
@@ -254,7 +254,7 @@ Right-click inside a page for cut, copy, paste, back and reload.
 - **Tag buttons** next to it show only tenants with that tag. **All** shows everything again.
 - **Click a column heading** to sort by it; click again to reverse.
 - **Favourites:** click the ☆ at the start of a row (or on a card). Favourites (★) get their own **Favourites** section at the top of the list, in every view, with everything else under **Other tenants**.
-- **`Ctrl+K`** opens **Search or jump to** from anywhere, even inside a tenant page. Type a tenant, a tenant plus an admin centre, or a command such as *activity*, *settings*, *add tenant* or *theme dark*. With nothing typed it lists your open tabs and recent tenants.
+- **`Ctrl+K`** opens **Search or jump to** from anywhere, even inside a tenant page. Type a tenant, a tenant plus an admin centre, or a command such as *add tenant* or *theme dark*. Type a page or a part of one to go straight there, under **Go to**: *billing*, *renewals*, *coming up*, *mailboxes full*, *licence prices*, *backups*, *weekly reports*, *logo*, *text size*, *to do* and so on. With nothing typed it lists your open tabs and recent tenants.
 - **Find a person:** type 3 or more letters of someone's name or mailbox in `Ctrl+K`. **People in the latest reports** lists matches from each tenant's newest report. Pick one and the tenant opens at their **Entra** user page. Shared and room mailboxes and contacts open the **Exchange** admin centre's mailbox or contact list instead, with the address copied so you can paste it into its search box.
 
 ### Health badges
@@ -277,9 +277,27 @@ All but the password badge come from the tenant's newest report, so run a report
 
 ---
 
-## 7. Overview
+## 7. To do
 
-The **Overview** page puts every tenant side by side, from its newest report (made with 1.8.0 or later; run reports again with 1.9.0 for the newer checks, mailbox sizes and renewals).
+**To do** is the first page in the top bar, and where TenantHop opens once there's a report (change that in **Settings → Appearance**). It lists everything that needs action across every tenant in one place, from each tenant's newest report, worst first:
+
+- **Do now**: changes that are often a sign of a broken-into account, security checks that need fixing, expired licences, and cards, app secrets and domains that run out within a week or have already run out.
+- **Soon**: security checks that could be better, licences not renewed, trials ending within 2 weeks, subscriptions set not to renew within 30 days, unused seats to lower before a renewal, and mailboxes 95% full or more.
+- **When you have time**: reports over 30 days old and tenants with no report (one line each, with **Run reports…**), and saved passwords older than the limit in Settings.
+
+Each line says which tenant (click its name for its page), what was found and why it matters, with one button to deal with it: **Fix…** or **Details…** for a security check, **Open report** at the right part, **Run reports…** or **Edit…**. Then:
+
+- **Done** hides it. If a newer report still finds it, it comes back.
+- **Not now** hides it for a week.
+- **Ignore** hides it for good. For a security check it's **Accept…** instead, which accepts it as a known exception, the same as on the Overview.
+
+**Hidden** at the bottom lists what you've hidden, with **Undo**. **Filter** narrows the list to a tenant or a word. The number on **To do** in the top bar counts what's in Do now and Soon. What you mark is kept in backups and full exports.
+
+---
+
+## 8. Overview
+
+The **Overview** page puts every tenant side by side, from its newest report.
 
 **Today**, at the top, counts what needs doing now across every tenant: changes to check, tenants with something to fix, things coming up, renewals or trials this week, reports more than 30 days old and tenants with no report. Click one to go to it. For old and missing reports it lists those tenants, so you can tick the ones to run.
 
@@ -292,9 +310,7 @@ The rest is in tabs:
 | **Security** | 17 checks for each tenant, grouped: *Sign-in* (MFA required, admins have MFA, old sign-in methods blocked), *Accounts* (2 to 4 Global Administrators, admin accounts not used for email, unused accounts, unused guests, who can approve apps, who can invite guests), *Mail* (SMTP AUTH off, SPF/DKIM/DMARC, DMARC enforced, no forwarding outside), *Logging* (mailbox auditing, the audit log) and *Other* (licences on blocked users, Secure Score 60% or more). Above the table: how many tenants have something to fix, how many problems can be fixed from TenantHop, and how many were fixed since reports 3 or more weeks before. |
 | **Licences** | Paid licences nobody is assigned to, and licences on blocked users, for every tenant. Click **Add licence prices…** to type what each costs you, a month or a year (for annual subscriptions paid up front), and it adds up the money spent on them each month and year. Free licences and nonprofit grants are listed, greyed out, but not added up; in the same window, untick **Count** to do the same for any other licence, or tick it for one you do pay for. |
 | **Changes** | Each tenant's changes since its report before. |
-| **Renewals** | Paid licences and trials that renew or end in the next 4 months, and licences that have expired or not been renewed, across every tenant, soonest first. **Renews** and **Ends** mean auto-renew is on or off, read from Microsoft's billing; **Renews or ends** means billing couldn't be read for that tenant. **Billed to** shows who pays and the card's last 4 digits. For an expired licence, the date is when Microsoft turns it off or deletes it. Ones whose date has passed in the last 3 months are folded away underneath, under **Past renewals**; the tenant page's Renewals section does the same. |
-| **Billing** | Every tenant: who its licences are billed to, the card on file (last 4 digits) and any subscription with auto-renew off. A tenant whose newest report is older than 2.3.0 says **Run a new report**; one where billing couldn't be read says why (bought through a supplier, the admin has no billing role, or an older billing account). **Export to Excel** includes it. |
-| **Coming up** | Dated things to deal with before they bite, from each tenant's newest report: a **card** on file that expires before the next renewal it pays for (shown from 90 days before), an **app secret or certificate** running out within 30 days (scanners, accounts software, backup tools and other apps that sign in to Microsoft 365 stop working when it does), a **domain name** to renew with its registrar within 60 days (its email and website stop if it lapses), and **unused seats** on a subscription renewing in the next 2 weeks, with what they cost if you've added prices (most subscriptions can only be lowered at renewal). Where Microsoft's billing can be read, it checks whether the subscription has already been lowered for renewal: if so it shows in green as done (and isn't counted), and if only partly, how many more to lower. Run a new report after lowering one to see it. The tenant page has the same list under **Coming up**. |
+| **Renewals and billing** | Three parts. **Coming up** comes first (below). **Renewals**: paid licences and trials that renew or end in the next 4 months, and licences that have expired or not been renewed, across every tenant, soonest first. **Renews** and **Ends** mean auto-renew is on or off, read from Microsoft's billing; **Renews or ends** means billing couldn't be read for that tenant. **Billed to** shows who pays and the card's last 4 digits. For an expired licence, the date is when Microsoft turns it off or deletes it. Ones whose date has passed in the last 3 months are folded away underneath, under **Past renewals**; the tenant page's Renewals and billing section does the same. **Billing**: every tenant: who its licences are billed to, the card on file (last 4 digits) and any subscription with auto-renew off. A tenant whose newest report is older than 2.3.0 says **Run a new report**; one where billing couldn't be read says why (bought through a supplier, the admin has no billing role, or an older billing account). **Export to Excel** asks which of the three lists to save. **Coming up**: dated things to deal with before they bite, from each tenant's newest report: a **card** on file that expires before the next renewal it pays for (shown from 90 days before), an **app secret or certificate** running out within 30 days (scanners, accounts software, backup tools and other apps that sign in to Microsoft 365 stop working when it does), a **domain name** to renew with its registrar within 60 days (its email and website stop if it lapses), and **unused seats** on a subscription renewing in the next 2 weeks, with what they cost if you've added prices (most subscriptions can only be lowered at renewal). Where Microsoft's billing can be read, it checks whether the subscription has already been lowered for renewal: if so it shows in green as done (and isn't counted), and if only partly, how many more to lower. Run a new report after lowering one to see it. The tenant page has all three in its **Renewals and billing** section. |
 | **Mailboxes** | Mailboxes 80% full or more, across every tenant. |
 
 In the **Security** tab, green is fine, amber could be better, red needs fixing, a hollow circle means the report couldn't tell (no permission, for example), an empty cell means the check doesn't apply to that tenant (its licences don't include what it needs, such as Entra ID P1 for sign-in times; it appears once a report finds the licence) and a circle with a line is an accepted exception. Tick **Only tenants with something to look at** to hide the rest. Click any result for the details:
@@ -342,7 +358,7 @@ In the first 10 days of each month the Overview reminds you, until they're made 
 
 **Settings → Your company** adds your company name ("Prepared by…") and logo (PNG or JPEG, up to 300 KB) to the client summary, and your name to the overview PDF.
 
-## 8. Reports
+## 9. Reports
 
 A report is a snapshot of one tenant: users, admins and their MFA methods, licences and when they renew, Microsoft Secure Score, groups, mailboxes, devices and mail settings. **What changed** covers everything the report reads: people, admins, licences and subscriptions, groups, devices (and Intune), Conditional Access, security settings, the security checks and Secure Score, mailboxes and their settings (forwarding, access, protocols, holds, addresses), contacts, phones, mail flow rules and connectors, DKIM, Exchange settings and mail DNS. It leaves out numbers that change by themselves (sign-in times, mailbox sizes, recent mail), and parts a report couldn't read aren't counted as removed. A report can only compare with what the one before it kept, so the full list starts from the second report after updating to 2.1.4. At the top it shows **what changed since the tenant's last report** and a list of **things to check** (admins without MFA, mailboxes forwarding mail, DKIM turned off, trials ending, spare licences and so on).
 
@@ -415,7 +431,7 @@ Each report keeps what Microsoft sent it, encrypted alongside the report. When T
 
 ---
 
-## 9. Mail check
+## 10. Mail check
 
 **Mail check** (top bar) checks a domain's mail records in public DNS, the same checks as the Test-MailAuth script:
 
@@ -444,7 +460,7 @@ Every **report** also runs these checks for all of the tenant's mail domains (Ma
 
 ---
 
-## 10. Activity
+## 11. Activity
 
 The **Activity** page shows which tenants you opened and for how long: time runs from opening a tenant until its last tab closes.
 
@@ -458,7 +474,7 @@ The history is kept for a year, encrypted with your logins, and never sent anywh
 
 ---
 
-## 11. Delete and restore
+## 12. Delete and restore
 
 - Select a tenant and click **Delete** in the details panel, or right-click it and choose **Delete**. It isn't asked about first: the status bar offers **Undo** for 12 seconds instead. Deleting several selected tenants still asks, and offers **Undo** too.
 - Removing a tag from several tenants also offers **Undo**.
@@ -467,7 +483,7 @@ The history is kept for a year, encrypted with your logins, and never sent anywh
 
 ---
 
-## 12. Backups
+## 13. Backups
 
 TenantHop backs itself up automatically:
 
@@ -496,7 +512,7 @@ Backups are encrypted exactly like your live data, which means **they can only b
 
 ---
 
-## 13. Import and export
+## 14. Import and export
 
 In **Settings → Import and export**:
 
@@ -516,7 +532,7 @@ In **Settings → Import and export**:
 
 ---
 
-## 14. Moving to a new computer
+## 15. Moving to a new computer
 
 The same steps work for reinstalling Windows.
 
@@ -528,7 +544,7 @@ Everything is back as it was: tenants, logins, reports, Activity, accepted check
 
 ---
 
-## 15. Updates
+## 16. Updates
 
 TenantHop checks GitHub for a new version when it starts and twice a day. When there is one, the status bar says so with an **Update now** button. Click it: a progress bar shows the download, then TenantHop closes, installs the update and reopens, showing what's changed. The download is checked against the fingerprint GitHub publishes for it before anything is installed. Open tenant tabs close (their sign-ins are cleared); your tenants and settings are kept. On Linux with the `.deb`, the button says **Download** instead and opens the release page, because installing a `.deb` needs `sudo`.
 
@@ -538,7 +554,7 @@ If a check says it couldn't reach GitHub while you're online, GitHub was probabl
 
 ---
 
-## 16. Look and feel
+## 17. Look and feel
 
 Click the theme button in the top bar to switch between **Match system**, **Light** and **Dark**, or choose in **Settings → Appearance**.
 
@@ -546,11 +562,11 @@ Click the theme button in the top bar to switch between **Match system**, **Ligh
 
 ---
 
-## 17. Keyboard shortcuts
+## 18. Keyboard shortcuts
 
 | Keys | Action |
 |---|---|
-| `Ctrl+K` | Search or jump to: tenants, admin centres and commands (works inside tenant pages too) |
+| `Ctrl+K` | Search or jump to: tenants, pages, settings, admin centres and commands (works inside tenant pages too) |
 | `Ctrl+F` | Find on the page (on the All tenants page: search the table) |
 | `↑` `↓` then `Enter` | Pick and open from the table search or `Ctrl+K` |
 | `Ctrl+N` | Add a tenant |
@@ -569,7 +585,7 @@ In `Ctrl+K`, add a word after a tenant's name to go straight somewhere: *contoso
 
 ---
 
-## 18. Where your data is kept
+## 19. Where your data is kept
 
 | | Windows | Linux |
 |---|---|---|
@@ -581,7 +597,7 @@ TenantHop only connects to Microsoft's sign-in and admin pages, Microsoft Graph 
 
 ---
 
-## 19. Troubleshooting
+## 20. Troubleshooting
 
 **The email or password isn't filled in.**
 Some tenants sign in through their own system (ADFS, Okta and similar) instead of Microsoft's page. For safety, TenantHop only ever types credentials into Microsoft's own sign-in page. Use the copy password button on the toolbar and paste it in.
@@ -596,7 +612,7 @@ TenantHop forgets the credentials for a tab as soon as you are signed in. Click 
 Check your internet connection and try again. The lookup is only a convenience; the tenant works the same without a tenant ID.
 
 **"Can't open your saved logins" when TenantHop starts.**
-The data folder was copied from another computer or user account, or your Windows profile was rebuilt. Restore an encrypted export (see section 14). Backups won't help here, because they are tied to the old account in the same way.
+The data folder was copied from another computer or user account, or your Windows profile was rebuilt. Restore an encrypted export (see section 15). Backups won't help here, because they are tied to the old account in the same way.
 
 **Linux: the AppImage won't start on Ubuntu 24.04 or newer.**
 Ubuntu blocks the browser sandbox AppImages rely on. Install the `.deb` instead.

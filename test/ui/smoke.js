@@ -57,12 +57,27 @@ async function mailResult() {
       await page.reload();
       await page.waitForSelector('.menu [data-go=overview]');
     });
+    await step('todo', () => page.click('.menu [data-go=todo]'));
+    await step('todo-filter', async () => {
+      await page.fill('.todo-find', 'contoso');
+      await page.waitForTimeout(100);
+    });
+    await step('todo-later', async () => {
+      await page.fill('.todo-find', '');
+      await page.click('.todo-i [data-todo-mark=later]');
+      await page.click('details.todo-hidden summary');
+    });
+    await step('todo-undo', () => page.click('details.todo-hidden [data-todo-mark=""]'));
+    await step('todo-fix', () => page.click('.todo-i [data-todo-act]'));
+    await closeModal();
     await step('overview', () => page.click('.menu [data-go=overview]'));
-    for (const t of ['licences', 'changes', 'renewals', 'billing', 'comingup', 'mailboxes', 'security']) await step(`overview-${t}`, () => page.click(`[data-ov-tab=${t}]`));
+    for (const t of ['licences', 'changes', 'money', 'mailboxes', 'security']) await step(`overview-${t}`, () => page.click(`[data-ov-tab=${t}]`));
     await step('overview-renewals-past', async () => {
-      await page.click('[data-ov-tab=renewals]');
+      await page.click('[data-ov-tab=money]');
       await page.click('details.past-renew summary');
     });
+    await step('overview-money-csv', () => page.click('[data-ov-csv]'));
+    await closeModal();
     await page.click('[data-ov-tab=security]');
     await step('baseline-detail', () => page.click('[data-ov-cell]'));
     await closeModal();
@@ -130,6 +145,15 @@ async function mailResult() {
       await page.keyboard.type('contoso page');
     });
     await closeModal();
+    await step('palette-place', async () => {
+      await page.keyboard.press('Control+k');
+      await page.keyboard.type('billing');
+      await page.waitForTimeout(100);
+    });
+    await step('palette-go', async () => {
+      await page.keyboard.press('Enter');
+      await page.waitForSelector('#ov-billing');
+    });
     await step('shortcuts', async () => {
       await page.click('body', { position: { x: 5, y: 880 } });
       await page.keyboard.press('?');
