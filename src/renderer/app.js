@@ -2881,7 +2881,7 @@
                     .map((x) => `<li><span>${esc(x.name)}${x.total ? ` <span class="muted small">${x.total} seat${x.total === 1 ? '' : 's'}</span>` : ''}</span><span class="${x.state ? 'bad-t' : x.autoRenew === false || x.at - Date.now() <= 30 * 864e5 ? 'warn-text' : 'muted'}">${x.state === 'expired' ? 'Expired' : x.state === 'lapsing' ? 'Not renewed' : x.trial ? `Trial ends ${esc(shortDate(x.at))}` : x.autoRenew === false ? `Ends ${esc(shortDate(x.at))} (auto-renew off)` : x.autoRenew === true ? `Renews ${esc(shortDate(x.at))}` : `Renews or ends ${esc(shortDate(x.at))}`}</span></li>`)
                     .join('')}</ul>${
                     renewPast.length
-                      ? `<details class="past-renew"><summary>Already happened in the last 3 months <span class="muted">(${renewPast.length})</span></summary><ul class="tp-mini">${renewPast
+                      ? `<details class="past-renew"><summary>Past renewals, last 3 months <span class="muted">(${renewPast.length})</span></summary><ul class="tp-mini">${renewPast
                           .map((x) => `<li><span>${esc(x.name)}${x.total ? ` <span class="muted small">${x.total} seat${x.total === 1 ? '' : 's'}</span>` : ''}</span><span class="muted">${x.state === 'expired' ? 'Expired' : x.state === 'lapsing' ? 'Not renewed' : x.trial ? 'Trial ended' : x.autoRenew === false ? 'Ended' : x.autoRenew === true ? 'Renewed' : 'Renewed or ended'} ${esc(shortDate(x.at))}</span></li>`)
                           .join('')}</ul></details>`
                       : ''
@@ -3513,7 +3513,7 @@
     if (l.state === 'expired') return '<span class="hb bad" title="This subscription has expired. The date is Microsoft\'s next step for it: first it\'s turned off, later it\'s deleted.">Expired</span>';
     if (l.state === 'lapsing') return '<span class="hb warn" title="It wasn\'t renewed. It still works until this date (Microsoft\'s grace period), then it\'s turned off unless someone pays for it.">Not renewed</span>';
     if (days < 0) {
-      // Already happened (shown under "Already happened").
+      // Date has passed (shown under "Past renewals").
       if (l.trial) return '<span class="hb">Trial ended</span>';
       if (l.autoRenew === false) return '<span class="hb">Ended</span>';
       if (l.autoRenew === true) return '<span class="hb">Renewed</span>';
@@ -3565,7 +3565,7 @@
     const now = Date.now();
     const today = startOfToday();
     const upcoming = renew.filter((l) => l.at >= today);
-    // Already happened: the last 3 months, newest first, folded away under the upcoming ones.
+    // Past renewals: the last 3 months, newest first, folded away under the upcoming ones.
     const past = renew.filter((l) => l.at < today && l.at >= now - 90 * 864e5).reverse();
     if (!upcoming.length && !past.length) return '<p class="muted">No renewals, trials ending or lapsed licences in the next 4 months, going by the newest reports.</p>';
     const anyPayer = [...upcoming, ...past].some((l) => payerOf(l));
@@ -3573,7 +3573,7 @@
       <thead><tr><th>Date</th><th>Tenant</th><th>Licence</th><th class="num">Seats</th>${anyPayer ? '<th>Billed to</th>' : ''}<th></th></tr></thead><tbody>${list.map(row).join('')}</tbody></table>`;
     return `<p class="hint">Paid licences and trials that renew or end in the next 4 months, from each tenant's newest report. A licence bought several times has a line for each purchase, as each renews on its own date. <b>Renews</b> and <b>Ends</b> come from Microsoft's billing (auto-renew on or off); <b>Renews or ends</b> means billing couldn't be read for that tenant, so check in the admin centre or with the supplier.</p>
       ${upcoming.length ? table(upcoming) : '<p class="muted">Nothing renews or ends in the next 4 months.</p>'}
-      ${past.length ? `<details class="past-renew"><summary>Already happened in the last 3 months <span class="muted">(${past.length})</span></summary>${table(past)}</details>` : ''}`;
+      ${past.length ? `<details class="past-renew"><summary>Past renewals, last 3 months <span class="muted">(${past.length})</span></summary>${table(past)}</details>` : ''}`;
 
     function row(l) {
       const days = Math.round((l.at - now) / 864e5);
