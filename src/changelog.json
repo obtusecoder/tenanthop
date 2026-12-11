@@ -1,5 +1,14 @@
 [
   {
+    "version": "2.5.7",
+    "changes": [
+      "Renewals lists only what's still to come. Renewals whose date has passed in the last 3 months are folded away underneath, under Past renewals, on both the Overview and the tenant page.",
+      "Clearer tooltips throughout. Greyed-out buttons say why they're greyed out, and renewal badges say what happens on the date.",
+      "Alt+Right goes forward in a tenant tab.",
+      "Shorter, plainer wording across the app, reports and PDFs. \"Client\" is used throughout, and the overview PDF is now called Client security overview."
+    ]
+  },
+  {
     "version": "2.5.6",
     "changes": [
       "Stop users approving apps now changes only the user consent setting. Before, it also removed owners' consent for their own apps and some Teams consent settings. It also has Microsoft's recommended setting as an option.",
