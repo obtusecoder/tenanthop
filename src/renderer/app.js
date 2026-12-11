@@ -529,7 +529,7 @@
         // Open on the Overview (once there's a report to show), unless set to the tenant list.
         if (!state.started) {
           state.started = true;
-          if (startPage() !== 'tenants' && state.reports.some((r) => !r.unreadable) && state.page === 'tenants') state.page = startPage();
+          if (startPage() === 'overview' && state.reports.some((r) => !r.unreadable) && state.page === 'tenants') state.page = 'overview';
         }
         renderAll();
         sendBounds();
@@ -542,10 +542,9 @@
   function startPage(next) {
     try {
       if (next) localStorage.setItem('tenanthop.start', next);
-      const v = localStorage.getItem('tenanthop.start');
-      return v === 'tenants' || v === 'overview' ? v : 'todo';
+      return localStorage.getItem('tenanthop.start') === 'tenants' ? 'tenants' : 'overview';
     } catch {
-      return 'todo';
+      return 'overview';
     }
   }
 
@@ -1928,7 +1927,7 @@
     return state.tabs.find((t) => t.id === state.activeTabId) || null;
   }
 
-  const PAGE_TITLES = { todo: 'To do', tenants: 'All tenants', overview: 'Overview', reports: 'Reports', mail: 'Mail check', activity: 'Activity', settings: 'Settings', bin: 'Recycle bin' };
+  const PAGE_TITLES = { tenants: 'All tenants', overview: 'Overview', reports: 'Reports', mail: 'Mail check', activity: 'Activity', settings: 'Settings', bin: 'Recycle bin' };
 
   function renderTabs() {
     const strip = $('#tabstrip');
@@ -2340,7 +2339,6 @@
     if (state.page !== 'tenants') el.innerHTML = '';
     if (state.page === 'activity') return renderActivity(el);
     if (state.page === 'reports') return renderReports(el);
-    if (state.page === 'todo') return renderTodo(el);
     if (state.page === 'overview') return renderOverview(el);
     if (state.page === 'tenant') return renderTenantPage(el);
     if (state.page === 'mail') return renderMailCheck(el);
@@ -3041,173 +3039,6 @@
     } catch (ex) {
       showError(ex);
     }
-  }
-
-  // ---- To do: everything that needs action, across every tenant, worst first
-  // A short hash, so the saved marks (Done, Not now, Ignore) hold no names or addresses.
-  function todoHash(text) {
-    let h = 0x811c9dc5;
-    for (const ch of String(text)) h = Math.imul(h ^ ch.codePointAt(0), 16777619) >>> 0;
-    return h.toString(36);
-  }
-
-  const TODO_LEVELS = [
-    ['bad', 'Do now'],
-    ['warn', 'Soon'],
-    ['info', 'When you have time'],
-  ];
-
-  // Every item, hidden or not. Each says what's wrong, why, and the one thing to do about it.
-  function todoItems() {
-    const rows = overviewRows();
-    const now = Date.now();
-    const D = 864e5;
-    const out = [];
-    const add = (t, kind, subject, x) => out.push({ key: `${t.id}|${kind}|${todoHash(subject)}`, kind, t, ...x });
-    for (const x of rows) {
-      const { t, r, s } = x;
-      for (const u of s.urgent || [])
-        add(t, 'change', u, { level: 'bad', r, title: u, detail: 'Often a sign that someone else got into an account. Check it was meant to happen.', act: { label: 'Open report', part: 'changes' } });
-      if (Array.isArray(s.baseline)) {
-        x.base = baseOf(t, s);
-        for (const b of x.base.filter((y) => y.status === 'bad' || y.status === 'warn'))
-          add(t, 'check', b.id, { level: b.status, r, title: b.detail || b.label, detail: `Security check: ${b.label}.${whyOf(b.id) ? ` ${whyOf(b.id)}` : ''}`, check: { x, id: b.id }, act: { label: b.fix ? 'Fix…' : 'Details…' } });
-      }
-      for (const name of s.expired || []) add(t, 'expired', name, { level: 'bad', r, title: `${name} has expired`, detail: "People who had it have lost what it gives them. Renew it, or remove it from them.", act: { label: 'Open report', part: 'licences' } });
-      for (const name of s.lapsing || []) add(t, 'lapsing', name, { level: 'warn', r, title: `${name} wasn't renewed`, detail: "It still works for now (Microsoft's grace period), then it's turned off.", act: { label: 'Open report', part: 'licences' } });
-      for (const c of comingSoon(s, now).filter((y) => y.level !== 'ok'))
-        add(t, 'coming', `${c.kind}|${c.text}|${c.at}`, { level: c.level, r, at: c.at, title: c.text, when: c.when, detail: c.extra, act: { label: 'Open report', part: c.kind === 'card' || c.kind === 'seats' ? 'billing' : c.kind === 'app' ? 'admins' : 'overview' } });
-      for (const l of s.renewals || []) {
-        if (l.state || l.at < now) continue;
-        if (l.trial && l.at <= now + 14 * D) add(t, 'trial', `${l.name}|${l.at}`, { level: 'warn', r, at: l.at, title: `${l.name}: the trial ends ${shortDate(l.at)}`, detail: "Buy it before then if they want to keep it, or it stops working.", act: { label: 'Open report', part: 'licences' } });
-        else if (!l.trial && l.autoRenew === false && l.at <= now + 30 * D) add(t, 'ends', `${l.name}|${l.at}`, { level: 'warn', r, at: l.at, title: `${l.name} ends ${shortDate(l.at)}`, detail: `${l.total ? `${l.total} seat${l.total === 1 ? '' : 's'}. ` : ''}Auto-renew is off. Turn it back on in the admin centre if they still need it.`, act: { label: 'Open report', part: 'billing' } });
-      }
-      for (const m of (s.mailboxFull || []).filter((y) => y.pct >= 95))
-        add(t, 'full', m.address || m.name, { level: 'warn', r, title: `${m.name}'s mailbox is ${m.pct}% full`, detail: 'A full mailbox stops receiving mail. Archive old mail, or give it more room.', act: { label: 'Open report', part: 'mailboxes' } });
-    }
-    // Reports to run: one line each for old reports and none at all, not one per tenant.
-    const ALL = { id: 'all', name: '' };
-    const stale = rows.filter((x) => isStale(x.r));
-    const never = state.tenants.filter((t) => !rows.some((x) => x.t.id === t.id));
-    const names = (list) => `${list.slice(0, 6).map((t) => t.name).join(', ')}${list.length > 6 ? ` and ${list.length - 6} more` : ''}.`;
-    if (stale.length)
-      add(ALL, 'stale', stale.map((x) => x.r.id).join(','), { level: 'info', title: `${stale.length} report${stale.length === 1 ? ' is' : 's are'} over ${REPORT_OLD_DAYS} days old`, detail: names(stale.map((x) => x.t)), act: { label: 'Run reports…', many: stale.map((x) => x.t.id), manyTitle: `Reports over ${REPORT_OLD_DAYS} days old` } });
-    if (never.length)
-      add(ALL, 'noreport', never.map((t) => t.id).join(','), { level: 'info', title: `${never.length} tenant${never.length === 1 ? ' has' : 's have'} no report yet`, detail: names(never), act: { label: 'Run reports…', many: never.map((t) => t.id), manyTitle: 'Tenants with no report' } });
-    for (const t of state.tenants) {
-      for (const a of accountsOf(t).filter(passwordIsOld)) add(t, 'password', `${a.id}|${a.pwSince || ''}`, { level: 'info', title: `Saved password is ${passwordAge(a).text} old`, detail: `${accountName(a)}. Change it at Microsoft, then save the new one with Edit.`, act: { label: 'Edit…', edit: true } });
-    }
-    const rank = { bad: 0, warn: 1, info: 2 };
-    return out.sort((a, b) => rank[a.level] - rank[b.level] || (a.at || Infinity) - (b.at || Infinity) || a.t.name.localeCompare(b.t.name));
-  }
-
-  // Hidden for now: ignored, put off for a week, or done (until a newer report still finds it).
-  function todoHidden(item, now = Date.now()) {
-    const m = ((state.app && state.app.todo) || {})[item.key];
-    if (!m) return null;
-    if (m.m === 'ignored') return 'Ignored';
-    if (m.m === 'later') return m.until > now ? `Not now, back ${shortDate(m.until)}` : null;
-    if (m.m === 'done') return (item.r ? item.r.createdAt <= m.at : now - m.at < 7 * 864e5) ? 'Done' : null;
-    return null;
-  }
-
-  function renderTodo(el) {
-    const all = todoItems();
-    const q = (state.todoFilter || '').trim().toLowerCase();
-    const match = (x) => !q || `${x.t.name} ${x.title} ${x.detail}`.toLowerCase().includes(q);
-    const shown = all.filter((x) => !todoHidden(x) && match(x));
-    const hidden = all.filter((x) => todoHidden(x) && match(x));
-    const row = (x, why) => `<li class="todo-i ${x.level}" data-key="${esc(x.key)}">
-        <i class="bdot ${x.level === 'info' ? 'unknown' : x.level}"></i>
-        <div class="todo-b">
-          <div class="todo-h">${x.t.id === 'all' ? '' : `<button class="link-btn nm" data-todo-tenant="${esc(x.t.id)}" title="Open ${esc(x.t.name)}'s page">${markEl(x.t.name)}${esc(x.t.name)}</button>`}<b>${esc(x.title)}</b>${x.when ? ` <span class="muted small">${esc(x.when)}</span>` : ''}</div>
-          ${x.detail ? `<div class="muted small">${esc(x.detail)}</div>` : ''}
-        </div>
-        <div class="todo-a">${
-          why
-            ? `<span class="muted small">${esc(why)}</span><button class="btn small" data-todo-mark="">Undo</button>`
-            : `<button class="btn small primary" data-todo-act>${esc(x.act.label)}</button><button class="btn small" data-todo-mark="done" title="Hide it. It comes back if a newer report still finds it">Done</button><button class="btn small" data-todo-mark="later" title="Hide it for a week">Not now</button>${
-                x.kind === 'check' ? '<button class="btn small" data-todo-accept title="Accept it as a known exception for this tenant. It then shows as accepted everywhere, including the PDFs">Accept…</button>' : '<button class="btn small" data-todo-mark="ignored" title="Hide it for good. Show hidden brings it back">Ignore</button>'
-              }`
-        }</div></li>`;
-    const groups = TODO_LEVELS.map(([lv, name]) => [name, shown.filter((x) => x.level === lv)]).filter(([, l]) => l.length);
-    el.innerHTML = `
-      <div class="doc">
-        <div class="doc-head">
-          <div class="dt"><h2>To do</h2><p class="muted">What needs doing across every tenant, worst first, from each tenant's newest report.</p></div>
-          <div class="row"><input type="search" class="todo-find" placeholder="Filter by tenant or words" value="${esc(state.todoFilter || '')}" aria-label="Filter the list" /><button class="btn" data-run-many>Run reports…</button></div>
-        </div>
-        ${startChecklistHtml()}
-        <div id="weekly"></div>
-        ${
-          groups.length
-            ? groups.map(([name, list]) => `<section class="todo-g"><h3>${esc(name)} <span class="muted">${list.length}</span></h3><ul class="todo">${list.map((x) => row(x)).join('')}</ul></section>`).join('')
-            : `<div class="today calm">${q ? 'Nothing matches the filter.' : state.tenants.length ? 'Nothing to do. Everything the newest reports found is sorted.' : 'Add a tenant and run a report to fill this in.'}</div>`
-        }
-        ${hidden.length ? `<details class="todo-hidden" ${state.todoShowHidden ? 'open' : ''}><summary>Hidden <span class="muted">(${hidden.length})</span></summary><ul class="todo">${hidden.map((x) => row(x, todoHidden(x))).join('')}</ul></details>` : ''}
-      </div>`;
-    paint(el);
-    drawWeekly();
-    wireStartChecklist(el);
-    $('[data-run-many]', el).onclick = () => runManyDialog();
-    const find = $('.todo-find', el);
-    find.oninput = () => {
-      state.todoFilter = find.value;
-      const pos = find.selectionStart;
-      renderTodo(el);
-      const f = $('.todo-find', el);
-      f.focus();
-      f.setSelectionRange(pos, pos);
-    };
-    const det = $('.todo-hidden', el);
-    if (det) det.ontoggle = () => (state.todoShowHidden = det.open);
-    const itemOf = (b) => all.find((x) => x.key === b.closest('[data-key]').dataset.key);
-    $$('[data-todo-tenant]', el).forEach((b) => (b.onclick = () => openTenantPage(b.dataset.todoTenant)));
-    $$('[data-todo-act]', el).forEach(
-      (b) =>
-        (b.onclick = () => {
-          const x = itemOf(b);
-          if (!x) return;
-          if (x.check) return baselineDetail(x.check.x, x.check.id, [...new Set(todoItems().filter((y) => y.check).map((y) => y.check.x))]).then(() => state.page === 'todo' && renderTodo(el));
-          if (x.act.many) return runManyDialog({ only: x.act.many, title: x.act.manyTitle, lead: 'Tick the ones to run.' });
-          if (x.act.edit) return editTenant(x.t.id);
-          openReport(x.r.id, x.act.part);
-        })
-    );
-    $$('[data-todo-accept]', el).forEach(
-      (b) =>
-        (b.onclick = () => {
-          const x = itemOf(b);
-          if (x && x.check) baselineDetail(x.check.x, x.check.id).then(() => state.page === 'todo' && renderTodo(el));
-        })
-    );
-    $$('[data-todo-mark]', el).forEach(
-      (b) =>
-        (b.onclick = async () => {
-          const x = itemOf(b);
-          if (!x) return;
-          try {
-            state.app.todo = await call('todo:set', { key: x.key, mark: b.dataset.todoMark || null });
-            renderTodo(el);
-            updateTodoCount();
-          } catch (ex) {
-            showError(ex);
-          }
-        })
-    );
-  }
-
-  // The number on the To do button: things to do now and soon.
-  function updateTodoCount() {
-    const b = $('.menu [data-go=todo]');
-    if (!b) return;
-    let n = 0;
-    try {
-      n = todoItems().filter((x) => x.level !== 'info' && !todoHidden(x)).length;
-    } catch {
-      n = 0;
-    }
-    b.innerHTML = `To do${n ? `<span class="ct bad">${n}</span>` : ''}`;
   }
 
   // ---- Today, at the top of the Overview: what needs doing now, across every tenant
@@ -3939,7 +3770,7 @@
         await call('tenants:accept', { tenantId: x.t.id, checkId: cid, note: go === 'unaccept' ? null : go.accept });
         await loadTenants();
         toast(go === 'unaccept' ? 'Taken back. It shows as a problem again.' : 'Accepted.');
-        // Redraw whichever page it was opened from (Overview, To do or the tenant page).
+        // Redraw whichever page it was opened from (the Overview or the tenant page).
         if (!state.activeTabId) renderPage();
       } catch (ex) {
         showError(ex);
@@ -4667,7 +4498,7 @@
            ]
              .map(([z, label]) => `<button data-text-size="${z}" class="${Number(a.textSize || 1) === z ? 'on' : ''}">${label}</button>`)
              .join('')}</div></div>
-           <div class="row"><label class="check flat">Open on <select data-start-page class="autow"><option value="todo" ${startPage() === 'todo' ? 'selected' : ''}>To do (once there's a report)</option><option value="overview" ${startPage() === 'overview' ? 'selected' : ''}>the Overview (once there's a report)</option><option value="tenants" ${startPage() === 'tenants' ? 'selected' : ''}>the tenant list</option></select></label></div>
+           <div class="row"><label class="check flat">Open on <select data-start-page class="autow"><option value="overview" ${startPage() === 'overview' ? 'selected' : ''}>the Overview (once there's a report)</option><option value="tenants" ${startPage() === 'tenants' ? 'selected' : ''}>the tenant list</option></select></label></div>
            ${startHidden() ? '<div class="row"><button class="btn" data-start-show>Show the getting started list again</button></div>' : ''}`
         )}
         ${sec(
@@ -5151,7 +4982,6 @@
     const a = state.app;
     const list = [
       { label: 'Add tenant', keys: 'Ctrl+N', run: () => editTenant(null) },
-      { label: 'To do', run: () => goPage('todo') },
       { label: 'All tenants', run: () => goPage('tenants') },
       { label: 'Overview', run: () => goPage('overview') },
       { label: 'Reports', run: () => goPage('reports') },
@@ -5202,7 +5032,6 @@
   }
 
   const PLACES = [
-    { label: 'To do', sub: 'What needs doing, across every tenant', words: 'todo tasks actions fix problems list', run: () => goPage('todo') },
     { label: 'Tenants', sub: 'The tenant list', words: 'clients list all', run: () => goPage('tenants') },
     { label: 'Security checks', sub: 'Overview', words: 'security baseline mfa checks score audit smtp dmarc forwarding guests', run: () => goOverview('security') },
     { label: 'Licences', sub: 'Overview: unused licences and what they cost', words: 'licenses unused spare seats cost waste prices', run: () => goOverview('licences') },
@@ -5571,7 +5400,6 @@
     renderTabs();
     if (!state.activeTabId) renderPage();
     renderStatus();
-    updateTodoCount();
   }
 
   refreshState().catch((ex) => {

@@ -57,28 +57,7 @@ async function mailResult() {
       await page.reload();
       await page.waitForSelector('.menu [data-go=overview]');
     });
-    await step('todo', () => page.click('.menu [data-go=todo]'));
-    await step('todo-filter', async () => {
-      await page.fill('.todo-find', 'contoso');
-      await page.waitForTimeout(100);
-    });
-    await step('todo-later', async () => {
-      await page.fill('.todo-find', '');
-      await page.click('.todo-i [data-todo-mark=later]');
-      await page.click('details.todo-hidden summary');
-    });
-    await step('todo-undo', () => page.click('details.todo-hidden [data-todo-mark=""]'));
-    await step('todo-fix', () => page.click('.todo-i [data-todo-act]'));
-    await closeModal();
-    await step('todo-accept', async () => {
-      await page.click('.todo-i [data-todo-accept]');
-      await page.click('details.accept summary');
-      await page.fill('details.accept [name=note]', 'Known exception');
-      await page.click('[data-accept]');
-      await page.waitForSelector('.todo-find');
-    });
     await step('palette-backups', async () => {
-      await page.click('.tab');
       await page.keyboard.press('Control+k');
       await page.keyboard.type('backups');
       await page.keyboard.press('Enter');
