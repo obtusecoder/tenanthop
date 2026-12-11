@@ -102,7 +102,7 @@ test('hacked account: connects to Graph and Exchange, each change asked on its o
   assert.match(s, /Show-THSummary/);
   assert.match(s, /if \(-not \$THConnected\['graph'\]\) \{/, 'runs once Graph is connected (locking the account matters most)');
   // The sign-in log filter escapes quotes for Graph too.
-  assert.ok(s.includes(`$who = $u.UserPrincipalName -replace "'", "''"`));
+  assert.ok(s.includes(`Get-MgAuditLogSignIn -Filter "userId eq '$($u.Id)'"`));
 });
 
 test('leaver: out-of-office text is kept as safe HTML lines', () => {
@@ -192,4 +192,18 @@ test('PowerShell: signed in by TenantHop, no Windows account broker, and the ten
   const own = ps.buildScript({ tenantName: 'Contoso', conn: { upn: 'admin@contoso.com', tenant: 'contoso.com' }, services: ['exchange'] });
   assert.doesNotMatch(own, /AccessToken/);
   assert.match(own, /DisableWAM/);
+});
+
+test('review fixes: consent keeps other policies, stale counts background sign-ins, leaver warns before deleting a mailbox, expired sign-ins fall back', () => {
+  const conn = { upn: 'admin@contoso.com', tenant: 'contoso.onmicrosoft.com', tid: '00000000-0000-0000-0000-000000000001', initial: 'contoso.onmicrosoft.com', env: 'TH_0' };
+  const consent = buildScript({ tenantName: 'Contoso', conn, taskId: 'org-appconsent', values: { state: 'none' } });
+  assert.ok(consent.includes("Where-Object { $_ -notlike 'ManagePermissionGrantsForSelf.*' }"));
+  assert.ok(consent.includes('PermissionGrantPoliciesAssigned = @($keep) + @($p)'));
+  const stale = buildScript({ tenantName: 'Contoso', conn, taskId: 'user-stale', values: { days: '90' } });
+  assert.ok(stale.includes('LastNonInteractiveSignInDateTime'));
+  const leaver = buildScript({ tenantName: 'Contoso', conn, taskId: 'user-leaver', values: { mailbox: 'sam@contoso.com' } });
+  assert.ok(leaver.includes("RecipientTypeDetails -ne 'SharedMailbox'"));
+  assert.ok(leaver.includes('AssignedByGroup'));
+  assert.ok(consent.includes('function Test-THToken'));
+  assert.ok(consent.includes('-not (Test-THToken $env:TH_0_GRAPH)'));
 });

@@ -2,10 +2,10 @@
 // Microsoft 365 PowerShell for one tenant: the jobs in the PowerShell menu (settings that can
 // only be changed from the command line) and a window to type commands into yourself.
 //
-// TenantHop writes the script and opens it in a PowerShell window. It connects to the
-// services the job needs, for this tenant, with the admin account filled in; you sign in
-// (and do MFA) in Microsoft's own sign-in window. The password is never put in the script.
-// Jobs that change something show the commands and ask before running them.
+// TenantHop writes the script and opens it in a PowerShell window. For Exchange and Graph it
+// hands the window a short-lived sign-in (see connectLines); other services sign in in
+// Microsoft's own window with the admin account filled in. No password is ever put in the
+// script. Jobs that change something show the commands and ask before running them.
 
 const { NAMES } = require('./report/skus');
 
@@ -122,12 +122,15 @@ Get-CalendarProcessing -Identity $Mailbox | Format-List ProcessExternalMeetingMe
     group: 'Mailboxes',
     service: 'exchange',
     title: 'Show who has access to a mailbox',
-    help: 'Full Access and Send As permissions on a mailbox (not counting the system\'s own).',
+    help: 'Full Access, Send As and Send on behalf permissions on a mailbox (not counting the system\'s own).',
     inputs: [mailbox()],
     run: () => `Write-Host 'Full Access:' -ForegroundColor Cyan
 Get-MailboxPermission -Identity $Mailbox | Where-Object { -not $_.IsInherited -and $_.User -notlike 'NT AUTHORITY\\*' } | Format-Table User, AccessRights -AutoSize
 Write-Host 'Send As:' -ForegroundColor Cyan
-Get-RecipientPermission -Identity $Mailbox | Where-Object { $_.Trustee -notlike 'NT AUTHORITY\\*' } | Format-Table Trustee, AccessRights -AutoSize`,
+Get-RecipientPermission -Identity $Mailbox | Where-Object { $_.Trustee -notlike 'NT AUTHORITY\\*' } | Format-Table Trustee, AccessRights -AutoSize | Out-Host
+Write-Host 'Send on behalf:' -ForegroundColor Cyan
+$sob = @((Get-Mailbox -Identity $Mailbox).GrantSendOnBehalfTo)
+if ($sob.Count) { $sob | ForEach-Object { Write-Host "  $_" } } else { Write-Host '  Nobody.' }`,
   },
   {
     id: 'mbx-noautomap',
@@ -170,7 +173,7 @@ Get-Mailbox -Identity $Mailbox | Format-List ArchiveStatus, AutoExpandingArchive
     service: 'exchange',
     change: true,
     title: 'SMTP AUTH for one mailbox (scanners, apps)',
-    help: 'Lets one mailbox send with SMTP AUTH, for a scanner or an old app, even when it\'s off for the organisation (on), or stops it (off).',
+    help: 'Lets one mailbox send with SMTP AUTH, for a scanner or an old app, even when it\'s off for the organisation (on), or stops it (off). Microsoft is separately turning off sign-in with just a password (Basic auth) for SMTP AUTH from the end of December 2026, and will remove it later; devices that only send with a password need moving to OAuth or an SMTP relay connector.',
     inputs: [mailbox(), onoff('SMTP AUTH')],
     run: () => `Set-CASMailbox -Identity $Mailbox -SmtpClientAuthenticationDisabled ($State -ne 'on')
 Get-CASMailbox -Identity $Mailbox | Format-List SmtpClientAuthenticationDisabled`,
@@ -182,9 +185,9 @@ Get-CASMailbox -Identity $Mailbox | Format-List SmtpClientAuthenticationDisabled
     group: 'Organisation',
     service: 'exchange',
     title: 'Show organisation mail settings',
-    help: 'SMTP AUTH, Focused Inbox, Direct Send, the audit log and whether organisation customisation is turned on.',
+    help: 'SMTP AUTH, Focused Inbox, Direct Send, plus addressing, mailbox auditing, the audit log and whether organisation customisation is turned on.',
     inputs: [],
-    run: () => `Get-OrganizationConfig | Format-List IsDehydrated, FocusedInboxOn, RejectDirectSend, AllowPlusAddressInRecipients, AuditDisabled
+    run: () => `Get-OrganizationConfig | Format-List IsDehydrated, FocusedInboxOn, RejectDirectSend, DisablePlusAddressInRecipients, AuditDisabled
 Get-TransportConfig | Format-List SmtpClientAuthenticationDisabled
 Get-AdminAuditLogConfig | Format-List UnifiedAuditLogIngestionEnabled`,
   },
@@ -205,7 +208,7 @@ else { Write-Host 'It is already on.' -ForegroundColor Green }`,
     service: 'exchange',
     change: true,
     title: 'SMTP AUTH for the whole organisation',
-    help: 'Turns SMTP AUTH on or off for every mailbox that doesn\'t have its own setting. Microsoft recommends off; turn it on for single mailboxes instead.',
+    help: 'Turns SMTP AUTH on or off for every mailbox that doesn\'t have its own setting. Microsoft recommends off; turn it on for single mailboxes instead. This setting is separate from Microsoft turning off password-only (Basic auth) SMTP AUTH from the end of December 2026.',
     inputs: [onoff('SMTP AUTH')],
     run: () => `Set-TransportConfig -SmtpClientAuthenticationDisabled ($State -ne 'on')
 Get-TransportConfig | Format-List SmtpClientAuthenticationDisabled`,
@@ -227,7 +230,7 @@ Get-OrganizationConfig | Format-List FocusedInboxOn`,
     service: 'exchange',
     change: true,
     title: 'Reject Direct Send',
-    help: 'Rejects mail sent to your mailboxes from your own domains by devices or services that don\'t sign in (Direct Send), which spoofers use. Check scanners and apps first: ones that send without signing in will stop working.',
+    help: 'Rejects mail sent to your mailboxes from your own domains by devices or services that don\'t sign in (Direct Send), which spoofers use. Mail that comes in through a connector (an SMTP relay) still works. Check scanners and apps first: ones that send without signing in or a connector will stop working.',
     inputs: [onoff('Reject Direct Send')],
     run: () => `Set-OrganizationConfig -RejectDirectSend ($State -eq 'on')
 Get-OrganizationConfig | Format-List RejectDirectSend`,
@@ -238,7 +241,7 @@ Get-OrganizationConfig | Format-List RejectDirectSend`,
     service: 'exchange',
     change: true,
     title: 'Turn on the audit log',
-    help: 'Turns on the unified audit log (who did what, searchable in Purview). If it says organisation customisation is needed, run that job first.',
+    help: 'Turns on the unified audit log (who did what, searchable in Purview). It is on by default in most tenants; this turns it on where it isn\'t. If it says organisation customisation is needed, run that job first.',
     inputs: [],
     run: () => `Set-AdminAuditLogConfig -UnifiedAuditLogIngestionEnabled $true
 Get-AdminAuditLogConfig | Format-List UnifiedAuditLogIngestionEnabled`,
@@ -261,10 +264,10 @@ Get-OrganizationConfig | Format-List AuditDisabled`,
     scopes: ['Policy.ReadWrite.SecurityDefaults', 'Policy.Read.All'],
     change: true,
     title: 'Security defaults (MFA for everyone)',
-    help: "Microsoft's free baseline: everyone registers MFA, admins always use it, and old sign-in methods are blocked. Turn it on for tenants without Conditional Access policies. It can't be on at the same time as Conditional Access.",
+    help: "Microsoft's free baseline: everyone registers MFA, admins always use it, and old sign-in methods are blocked. Turn it on for tenants without Conditional Access policies. It can't be on at the same time as Conditional Access. Only turn it off once Conditional Access policies require MFA instead, or nothing will.",
     inputs: [onoff('Security defaults')],
     run: () => `$ca = @(Get-MgIdentityConditionalAccessPolicy -All | Where-Object { $_.State -eq 'enabled' })
-if ($State -eq 'on' -and $ca.Count) { Write-Host ("This tenant has " + $ca.Count + " Conditional Access polic(ies) on, so security defaults can't be turned on. MFA is already up to those policies.") -ForegroundColor Yellow; return }
+if ($State -eq 'on' -and $ca.Count) { throw ("This tenant has " + $ca.Count + " Conditional Access polic(ies) on, so security defaults can't be turned on. MFA is up to those policies. Nothing was changed.") }
 Update-MgPolicyIdentitySecurityDefaultEnforcementPolicy -IsEnabled:($State -eq 'on')
 Get-MgPolicyIdentitySecurityDefaultEnforcementPolicy | Format-List DisplayName, IsEnabled`,
   },
@@ -275,15 +278,21 @@ Get-MgPolicyIdentitySecurityDefaultEnforcementPolicy | Format-List DisplayName, 
     scopes: ['Policy.ReadWrite.ConditionalAccess', 'Policy.Read.All', 'Application.Read.All', 'User.Read.All'],
     change: true,
     title: 'Block old sign-in methods (Conditional Access)',
-    help: 'Creates a Conditional Access policy that blocks old apps that only send a password (IMAP, POP, old Outlook, SMTP AUTH and similar). Start with report only: it logs what it would block without blocking it, so you can check sign-in logs first. Needs Entra ID P1 (Business Premium has it).',
+    help: 'Creates a Conditional Access policy that blocks old apps that only send a password (IMAP, POP, old Outlook, SMTP AUTH and similar). Start with report only: it logs what it would block without blocking it, so you can check sign-in logs first. Needs Entra ID P1 (Business Premium has it). Microsoft also recommends leaving out an emergency (break-glass) admin account: add it under Exclude in Entra afterwards.',
     inputs: [
       { name: 'state', kind: 'choice', label: 'Create it', options: [['report', 'Report only (logs, blocks nothing)'], ['on', 'On (blocks)']] },
       check('exclude', "Leave out the account you're signing in with, so you can't lock yourself out"),
     ],
     run: () => `$name = 'Block legacy authentication (TenantHop)'
-if (Get-MgIdentityConditionalAccessPolicy -All | Where-Object { $_.DisplayName -eq $name }) { Write-Host "There is already a policy called $name. Change it in Entra, Protection, Conditional Access." -ForegroundColor Yellow; return }
+if (Get-MgIdentityConditionalAccessPolicy -All | Where-Object { $_.DisplayName -eq $name }) { throw "There is already a policy called $name. Change it in Entra, Protection, Conditional Access. Nothing was created." }
 $users = @{ IncludeUsers = @('All') }
-if ($Exclude -eq 'yes') { $me = Get-MgUser -UserId (Get-MgContext).Account; $users.ExcludeUsers = @($me.Id); Write-Host ("  Leaving out " + $me.UserPrincipalName) }
+if ($Exclude -eq 'yes') {
+  $acc = (Get-MgContext).Account
+  $me = $null
+  if ($acc) { $me = Get-MgUser -UserId $acc -ErrorAction SilentlyContinue }
+  if (-not $me) { throw "Couldn't find the account you signed in with ($acc) in this tenant (a partner account isn't a user here), so it can't be left out. Nothing was created." }
+  $users.ExcludeUsers = @($me.Id); Write-Host ("  Leaving out " + $me.UserPrincipalName)
+}
 New-MgIdentityConditionalAccessPolicy -BodyParameter @{
   DisplayName = $name
   State = $(if ($State -eq 'on') { 'enabled' } else { 'enabledForReportingButNotEnforced' })
@@ -299,9 +308,11 @@ New-MgIdentityConditionalAccessPolicy -BodyParameter @{
     change: true,
     title: 'Stop users approving apps',
     help: 'Stops users giving outside apps access to their mail and files (a common way in after a phishing email). Admins approve apps instead, or allow low-risk apps from verified publishers only.',
-    inputs: [{ name: 'state', kind: 'choice', label: 'Users can approve', options: [['none', 'No apps (an admin approves)'], ['low', 'Only low-risk apps from verified publishers'], ['all', 'Any app (Microsoft\'s old default, not recommended)']] }],
-    run: () => `$p = switch ($State) { 'none' { @() } 'low' { @('ManagePermissionGrantsForSelf.microsoft-user-default-low') } default { @('ManagePermissionGrantsForSelf.microsoft-user-default-legacy') } }
-Update-MgPolicyAuthorizationPolicy -BodyParameter @{ DefaultUserRolePermissions = @{ PermissionGrantPoliciesAssigned = $p } }
+    inputs: [{ name: 'state', kind: 'choice', label: 'Users can approve', options: [['none', 'No apps (an admin approves)'], ['low', 'Only low-risk apps from verified publishers'], ['recommended', 'Microsoft\'s recommended setting (Microsoft keeps it up to date)'], ['all', 'Any app (Microsoft\'s old default, not recommended)']] }],
+    run: () => `# Only the user consent setting changes; other entries (such as owners' consent for their own apps and Teams) are kept.
+$keep = @((Get-MgPolicyAuthorizationPolicy).DefaultUserRolePermissions.PermissionGrantPoliciesAssigned | Where-Object { $_ -notlike 'ManagePermissionGrantsForSelf.*' })
+$p = switch ($State) { 'none' { @() } 'low' { @('ManagePermissionGrantsForSelf.microsoft-user-default-low') } 'recommended' { @('ManagePermissionGrantsForSelf.microsoft-user-default-recommended') } default { @('ManagePermissionGrantsForSelf.microsoft-user-default-legacy') } }
+Update-MgPolicyAuthorizationPolicy -BodyParameter @{ DefaultUserRolePermissions = @{ PermissionGrantPoliciesAssigned = @($keep) + @($p) } }
 (Get-MgPolicyAuthorizationPolicy).DefaultUserRolePermissions | Format-List PermissionGrantPoliciesAssigned`,
   },
   {
@@ -334,7 +345,7 @@ Get-MgPolicyAuthorizationPolicy | Format-List AllowInvitesFrom`,
     service: 'sharepoint',
     change: true,
     title: 'SharePoint and OneDrive sharing',
-    help: "Who files can be shared with outside the organisation. “Anyone” links work without signing in, so anyone with the link can open the file.",
+    help: "Who files can be shared with outside the organisation. “Anyone” links work without signing in, so anyone with the link can open the file. OneDrive and individual sites can't be more open than this, so lowering it lowers them too.",
     inputs: [
       {
         name: 'state',
@@ -364,7 +375,9 @@ Get-SPOTenant | Format-List SharingCapability, OneDriveSharingCapability`,
     title: 'Password never expires for a user',
     help: 'Stops one user\'s password expiring (on), or puts them back on the organisation\'s policy (off). Useful for service accounts.',
     inputs: [mailbox('User', 'Their sign-in name, e.g. scanner@contoso.com'), onoff('Never expires')],
-    run: () => `Update-MgUser -UserId $Mailbox -PasswordPolicies $(if ($State -eq 'on') { 'DisablePasswordExpiration' } else { 'None' })
+    run: () => `$flags = @("$((Get-MgUser -UserId $Mailbox -Property PasswordPolicies).PasswordPolicies)" -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ -and $_ -ne 'None' -and $_ -ne 'DisablePasswordExpiration' })
+if ($State -eq 'on') { $flags += 'DisablePasswordExpiration' }
+Update-MgUser -UserId $Mailbox -PasswordPolicies $(if ($flags.Count) { $flags -join ', ' } else { 'None' })
 Get-MgUser -UserId $Mailbox -Property UserPrincipalName, PasswordPolicies | Format-List UserPrincipalName, PasswordPolicies`,
   },
   {
@@ -373,14 +386,16 @@ Get-MgUser -UserId $Mailbox -Property UserPrincipalName, PasswordPolicies | Form
     service: 'graph',
     scopes: ['User.Read.All', 'AuditLog.Read.All'],
     title: "Show users who haven't signed in",
-    help: 'Enabled accounts that have not signed in for a while, with their licences: leavers nobody closed down, and licences that could be freed. Needs Entra ID P1 for sign-in times.',
+    help: 'Enabled accounts that have not signed in for a while, with their licences: leavers nobody closed down, and licences that could be freed. Sign-ins by apps in the background (Outlook on a phone, Teams) count too. Needs Entra ID P1 for sign-in times.',
     inputs: [{ name: 'days', kind: 'choice', label: 'Not signed in for', options: [['90', '90 days'], ['60', '60 days'], ['180', '180 days'], ['365', 'A year']] }],
     run: () => `$since = (Get-Date).AddDays(-[int]$Days)
+# The latest of any sign-in, including apps signing in in the background (Outlook on a phone, Teams).
+function Get-THLastSignIn($u) { @($u.SignInActivity.LastSignInDateTime, $u.SignInActivity.LastNonInteractiveSignInDateTime, $u.SignInActivity.LastSuccessfulSignInDateTime) | Where-Object { $_ } | Sort-Object -Descending | Select-Object -First 1 }
 # Filtered here: Graph can't combine sign-in activity with most filters.
 Get-MgUser -All -Property DisplayName, UserPrincipalName, SignInActivity, AssignedLicenses, CreatedDateTime, AccountEnabled, UserType |
-  Where-Object { $_.AccountEnabled -and $_.UserType -eq 'Member' -and $_.CreatedDateTime -lt $since -and (-not $_.SignInActivity.LastSignInDateTime -or $_.SignInActivity.LastSignInDateTime -lt $since) } |
-  Sort-Object { $_.SignInActivity.LastSignInDateTime } |
-  Format-Table DisplayName, UserPrincipalName, @{ n = 'Last sign-in'; e = { if ($_.SignInActivity.LastSignInDateTime) { $_.SignInActivity.LastSignInDateTime } else { 'Never' } } }, @{ n = 'Licences'; e = { $_.AssignedLicenses.Count } } -AutoSize`,
+  Where-Object { $_.AccountEnabled -and $_.UserType -eq 'Member' -and $_.CreatedDateTime -lt $since -and -not ((Get-THLastSignIn $_) -ge $since) } |
+  Sort-Object { Get-THLastSignIn $_ } |
+  Format-Table DisplayName, UserPrincipalName, @{ n = 'Last sign-in'; e = { $l = Get-THLastSignIn $_; if ($l) { $l } else { 'Never' } } }, @{ n = 'Licences'; e = { $_.AssignedLicenses.Count } } -AutoSize`,
   },
   {
     id: 'user-staleguests',
@@ -393,10 +408,11 @@ Get-MgUser -All -Property DisplayName, UserPrincipalName, SignInActivity, Assign
     help: 'Lists guests who have not signed in for a while, then asks before removing each one. Removed guests can be restored for 30 days (Entra, Deleted users). Needs Entra ID P1 for sign-in times.',
     inputs: [{ name: 'days', kind: 'choice', label: 'Not signed in for', options: [['90', '90 days'], ['180', '180 days'], ['365', 'A year']] }],
     run: () => `$since = (Get-Date).AddDays(-[int]$Days)
+function Get-THLastSignIn($u) { @($u.SignInActivity.LastSignInDateTime, $u.SignInActivity.LastNonInteractiveSignInDateTime, $u.SignInActivity.LastSuccessfulSignInDateTime) | Where-Object { $_ } | Sort-Object -Descending | Select-Object -First 1 }
 $global:THStale = @(Get-MgUser -All -Property Id, DisplayName, Mail, UserPrincipalName, SignInActivity, CreatedDateTime, UserType |
-  Where-Object { $_.UserType -eq 'Guest' -and $_.CreatedDateTime -lt $since -and (-not $_.SignInActivity.LastSignInDateTime -or $_.SignInActivity.LastSignInDateTime -lt $since) })
+  Where-Object { $_.UserType -eq 'Guest' -and $_.CreatedDateTime -lt $since -and -not ((Get-THLastSignIn $_) -ge $since) })
 Write-Host ("  " + $global:THStale.Count + " guest(s) not signed in for " + $Days + " days.")
-$global:THStale | Format-Table DisplayName, Mail, @{ n = 'Last sign-in'; e = { if ($_.SignInActivity.LastSignInDateTime) { $_.SignInActivity.LastSignInDateTime } else { 'Never' } } } -AutoSize | Out-Host
+$global:THStale | Format-Table DisplayName, Mail, @{ n = 'Last sign-in'; e = { $l = Get-THLastSignIn $_; if ($l) { $l } else { 'Never' } } } -AutoSize | Out-Host
 if ($global:THStale.Count -and (Read-Host 'Remove them, asking about each one? (Y/N)') -match '^[Yy]') {
   foreach ($g in $global:THStale) {
     $global:THGuest = $g
@@ -437,7 +453,7 @@ if ($Revoke -eq 'yes') { Invoke-THStep "Sign them out everywhere" { Revoke-MgUse
     group: 'Users',
     needs: ['graph'], // runs once Graph is connected; Exchange steps fail on their own if it isn't
     services: ['graph', 'exchange'],
-    scopes: ['User.ReadWrite.All', 'Directory.AccessAsUser.All', 'AuditLog.Read.All', 'UserAuthenticationMethod.Read.All'],
+    scopes: ['User.ReadWrite.All', 'Directory.AccessAsUser.All', 'Directory.Read.All', 'AuditLog.Read.All', 'UserAuthenticationMethod.Read.All'],
     steps: true,
     title: 'Hacked account: lock it down and check it',
     help: 'For an account someone else got into. First stops them (block sign-in, sign out everywhere, new password), then shows what they may have set up: inbox rules that forward or delete mail, mailbox forwarding, recent sign-ins and sign-in methods. Each change is asked about on its own.',
@@ -484,8 +500,7 @@ if ($global:THMbx -and ($global:THMbx.ForwardingSmtpAddress -or $global:THMbx.Fo
   Invoke-THStep "Stop the forwarding" { Set-Mailbox -Identity $Mailbox -ForwardingSmtpAddress $null -ForwardingAddress $null -DeliverToMailboxAndForward $false } -Change
 }
 Invoke-THStep "Recent sign-ins (needs Entra ID P1 or P2)" {
-  $who = $u.UserPrincipalName -replace "'", "''"
-  Get-MgAuditLogSignIn -Filter "userPrincipalName eq '$who'" -Top 25 |
+  Get-MgAuditLogSignIn -Filter "userId eq '$($u.Id)'" -Top 25 |
     Select-Object @{ n = 'When'; e = { $_.CreatedDateTime } }, @{ n = 'App'; e = { $_.AppDisplayName } }, @{ n = 'IP address'; e = { $_.IpAddress } },
       @{ n = 'Where'; e = { "$($_.Location.City), $($_.Location.CountryOrRegion)" } }, @{ n = 'Result'; e = { if ($_.Status.ErrorCode -eq 0) { 'OK' } else { $_.Status.FailureReason } } } |
     Format-Table -AutoSize | Out-Host
@@ -518,7 +533,7 @@ Show-THSummary ("Hacked account: " + $u.DisplayName + " (" + $u.UserPrincipalNam
       check('shared', 'Convert the mailbox to shared', true),
       check('hide', 'Hide them from the address book', true),
       check('groups', 'Remove them from groups', true),
-      check('licences', 'Remove their licences (after converting to shared)', true),
+      check('licences', 'Remove their licences (after converting to shared; it warns if the mailbox isn\'t shared)', true),
     ],
     run: () => `$u = Get-MgUser -UserId $Mailbox -Property Id, DisplayName, UserPrincipalName, OnPremisesSyncEnabled
 Write-Host ("  " + $u.DisplayName + " (" + $u.UserPrincipalName + ")")
@@ -532,6 +547,8 @@ if ($Shared -eq 'yes') {
     Write-Host ("  " + $st.TotalItemSize + ", " + $st.ItemCount + " items")
     $bytes = [double](("$($st.TotalItemSize)" -replace '.*\\(([\\d,]+) bytes\\).*', '$1') -replace ',', '')
     if ($bytes -gt 50GB) { Write-Host "  Over 50 GB: a shared mailbox this big still needs a licence (e.g. Exchange Online Plan 2), so keep one on it." -ForegroundColor Yellow }
+    $mb = Get-Mailbox -Identity $Mailbox
+    if ($mb.ArchiveStatus -eq 'Active' -or $mb.LitigationHoldEnabled) { Write-Host "  It has an archive or litigation hold: a shared mailbox needs a licence for those (e.g. Exchange Online Plan 2), so keep one on it." -ForegroundColor Yellow }
   }
   Invoke-THStep "Convert the mailbox to shared" { Set-Mailbox -Identity $Mailbox -Type Shared } -Change
 }
@@ -563,10 +580,19 @@ if ($Groups -eq 'yes') {
   }
 }
 if ($Licences -eq 'yes') {
-  $global:THSkus = @((Get-MgUserLicenseDetail -UserId $u.Id).SkuId)
+  # Only licences given to them directly; ones from a group go when they leave the group.
+  $states = @((Get-MgUser -UserId $u.Id -Property LicenseAssignmentStates).LicenseAssignmentStates)
+  $global:THSkus = @($states | Where-Object { -not $_.AssignedByGroup } | ForEach-Object { $_.SkuId } | Select-Object -Unique)
+  $names = @{}; Get-MgUserLicenseDetail -UserId $u.Id | ForEach-Object { $names["$($_.SkuId)"] = $_.SkuPartNumber }
+  Write-Host ''
+  if (@($states | Where-Object { $_.AssignedByGroup }).Count) { Write-Host 'Some licences come from a group: they are removed when they leave that group.' -ForegroundColor DarkGray }
   if ($global:THSkus.Count) {
-    Invoke-THStep "Remove their licences ($((Get-MgUserLicenseDetail -UserId $u.Id).SkuPartNumber -join ', '))" { Set-MgUserLicense -UserId $u.Id -AddLicenses @() -RemoveLicenses $global:THSkus | Out-Null } -Change
-  } else { Write-Host ''; Write-Host 'No licences to remove.' }
+    $mb = $null
+    try { $mb = Get-Mailbox -Identity $Mailbox -ErrorAction Stop } catch { }
+    if (-not $mb) { Write-Host "Couldn't check their mailbox. If it isn't a shared mailbox, removing the licence deletes the mailbox after 30 days." -ForegroundColor Yellow }
+    elseif ($mb.RecipientTypeDetails -ne 'SharedMailbox') { Write-Host "Their mailbox is NOT a shared mailbox. Removing the licence deletes the mailbox and its mail after 30 days. Say N unless that's what you want." -ForegroundColor Red }
+    Invoke-THStep "Remove their licences ($(($global:THSkus | ForEach-Object { $names["$_"] }) -join ', '))" { Set-MgUserLicense -UserId $u.Id -AddLicenses @() -RemoveLicenses $global:THSkus | Out-Null } -Change
+  } else { Write-Host 'No licences to remove.' }
 }
 Show-THSummary ("Leaver: " + $u.DisplayName + " (" + $u.UserPrincipalName + "), " + $TenantName + ", " + (Get-Date -Format 'd MMM yyyy HH:mm'))`,
   },
@@ -591,7 +617,8 @@ Show-THSummary ("Leaver: " + $u.DisplayName + " (" + $u.UserPrincipalName + "), 
       { name: 'mailboxes', kind: 'text', optional: true, label: 'Shared mailboxes', help: 'Addresses, separated by commas (optional). They get Full Access and Send As.', placeholder: 'info@contoso.com' },
       check('licence', 'Choose a licence for them', true),
     ],
-    run: () => `if (-not $Username) { $Username = (($First + '.' + $Last) -replace '[^A-Za-z0-9._-]', '').ToLower() }
+    run: () => `if (-not $Username) { $Username = (($First + '.' + $Last) -replace '[^A-Za-z0-9._-]', '').ToLower().Trim('.') }
+if (-not $Username) { throw "Couldn't make a username from the name. Type one in the Username box." }
 $Upn = "$Username@$Domain"
 $global:THPw = New-THPassword
 if (Get-MgUser -Filter "userPrincipalName eq '$($Upn -replace "'", "''")'" -ErrorAction SilentlyContinue) { throw "$Upn already exists." }
@@ -692,7 +719,7 @@ Get-Mailbox -Identity $Mailbox | Format-List ForwardingSmtpAddress, ForwardingAd
     service: 'exchange',
     change: true,
     title: 'Litigation hold',
-    help: 'Keeps everything in a mailbox, even what the user deletes (on). Needs Exchange Online Plan 2, the Archiving add-on or an E3/E5 licence.',
+    help: 'Keeps everything in a mailbox, even what the user deletes (on). Needs Exchange Online Plan 2, the Archiving add-on or an E3/E5 licence. Turning it off lets what it kept be cleared out by the normal clean-up.',
     inputs: [mailbox(), onoff('Litigation hold')],
     run: () => `Set-Mailbox -Identity $Mailbox -LitigationHoldEnabled ($State -eq 'on')
 Get-Mailbox -Identity $Mailbox | Format-List LitigationHoldEnabled, LitigationHoldDate`,
@@ -709,7 +736,10 @@ if ($g.RecipientTypeDetails -eq 'GroupMailbox') { $m = @(Get-UnifiedGroupLinks -
 else { $m = @(Get-DistributionGroupMember -Identity $Group -ResultSize Unlimited) }
 $rows = $m | Select-Object @{ n = 'Name'; e = { $_.DisplayName } }, PrimarySmtpAddress, RecipientTypeDetails
 $rows | Format-Table -AutoSize | Out-Host
-$file = Join-Path ([Environment]::GetFolderPath('UserProfile')) ("Downloads\\" + (($g.DisplayName -replace '[\\\\/:*?"<>|]', '_') + ' members.csv'))
+$dl = $null
+try { $dl = (New-Object -ComObject Shell.Application).NameSpace('shell:Downloads').Self.Path } catch { }
+if (-not $dl) { $dl = Join-Path ([Environment]::GetFolderPath('UserProfile')) 'Downloads' }
+$file = Join-Path $dl (($g.DisplayName -replace '[\\\\/:*?"<>|]', '_') + ' members.csv')
 $rows | Export-Csv -Path $file -NoTypeInformation -Encoding UTF8
 Write-Host ("  " + $rows.Count + " member(s), saved to " + $file) -ForegroundColor Green`,
   },
@@ -810,11 +840,13 @@ function connectLines(service, c, scopes) {
     case 'exchange':
       return `${
         env
-          ? `if ($env:${env}_EXO -and (Get-Command Connect-ExchangeOnline).Parameters.ContainsKey('AccessToken')) {
+          ? `if ($env:${env}_EXO -and -not (Test-THToken $env:${env}_EXO)) { Remove-Item Env:\\${env}_EXO; Write-Host "TenantHop's sign-in has run out, so sign in when Microsoft asks." -ForegroundColor Yellow }
+if ($env:${env}_EXO -and (Get-Command Connect-ExchangeOnline).Parameters.ContainsKey('AccessToken')) {
   $THt = $env:${env}_EXO; Remove-Item Env:\\${env}_EXO
   Connect-ExchangeOnline -AccessToken $THt -Organization ${q(c.initial || c.org)} -UserPrincipalName ${q(c.upn)} -ShowBanner:$false
   $THt = $null
 } else {
+Remove-Item Env:\\${env}_EXO -ErrorAction SilentlyContinue
 `
           : ''
       }$THp = @{ UserPrincipalName = ${q(c.upn)}; ShowBanner = $false }
@@ -827,7 +859,8 @@ Connect-IPPSSession @THp${deleg}`;
     case 'graph':
       return `${
         env
-          ? `if ($env:${env}_GRAPH) {
+          ? `if ($env:${env}_GRAPH -and -not (Test-THToken $env:${env}_GRAPH)) { Remove-Item Env:\\${env}_GRAPH; Write-Host "TenantHop's sign-in has run out, so sign in when Microsoft asks." -ForegroundColor Yellow }
+if ($env:${env}_GRAPH) {
   $THt = $env:${env}_GRAPH; Remove-Item Env:\\${env}_GRAPH
   try { Connect-MgGraph -AccessToken (ConvertTo-SecureString $THt -AsPlainText -Force) -NoWelcome -ErrorAction Stop }
   catch [System.Management.Automation.ParameterBindingException] { Connect-MgGraph -AccessToken $THt | Out-Null }
@@ -849,7 +882,16 @@ Connect-SPOService -Url $spo`;
 }
 
 // After connecting: is it the right organisation? Stops the job when it isn't.
-const TENANT_CHECK = `function Test-THTenant([string]$Service, [string]$Expect) {
+const TENANT_CHECK = `function Test-THToken([string]$T) {
+  # True while a sign-in from TenantHop has more than 5 minutes left (read from the token itself).
+  try {
+    $p = $T.Split('.')[1].Replace('-', '+').Replace('_', '/')
+    switch ($p.Length % 4) { 2 { $p += '==' } 3 { $p += '=' } }
+    $exp = ([System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($p)) | ConvertFrom-Json).exp
+    return [DateTimeOffset]::FromUnixTimeSeconds([long]$exp) -gt [DateTimeOffset]::UtcNow.AddMinutes(5)
+  } catch { return $true }
+}
+function Test-THTenant([string]$Service, [string]$Expect) {
   if (-not $Expect) { return $true }
   $got = $null
   try {
@@ -1042,7 +1084,11 @@ function buildBulkScript({ targets, taskId, values = {}, logFile = '' }) {
   const L = [];
   L.push(`$Host.UI.RawUI.WindowTitle = ${q(`TenantHop PowerShell: ${task.title} for ${targets.length} tenants`)}`);
   L.push(`Write-Host ${q(`${task.title}, for ${targets.length} tenants: ${targets.map((t) => t.tenantName).join(', ')}`)} -ForegroundColor Cyan`);
-  L.push(`Write-Host 'Each tenant is signed in to, done and signed out of in turn. Sign in with the account shown for each. TenantHop never gives PowerShell the password.' -ForegroundColor DarkGray`);
+  L.push(
+    targets.some((t) => t.conn.env)
+      ? `Write-Host 'Each tenant is signed in to, done and signed out of in turn. TenantHop has signed in to Exchange and Graph for each; if a sign-in has run out by the time you get to it, sign in with the account shown. TenantHop never gives PowerShell the password.' -ForegroundColor DarkGray`
+      : `Write-Host 'Each tenant is signed in to, done and signed out of in turn. Sign in with the account shown for each. TenantHop never gives PowerShell the password.' -ForegroundColor DarkGray`
+  );
   L.push(MODULE_HELPER);
   L.push(logStart(logFile));
   L.push(TENANT_CHECK);

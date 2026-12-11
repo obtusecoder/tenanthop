@@ -117,7 +117,7 @@ The jobs, by type:
 
 Pick a job, fill in its boxes and click **Open PowerShell**. A PowerShell window opens and:
 
-1. Connects to the service the job needs (Exchange Online or Microsoft Graph), for this tenant, with the admin account filled in. Sign in and do MFA in Microsoft's own window. TenantHop never gives PowerShell the password. Leave **Copy the password** ticked to have it on the clipboard for 30 seconds, ready to paste.
+1. Connects to the service the job needs, for this tenant. For Exchange Online and Microsoft Graph TenantHop has already signed in (see *Signing in* above), so there's nothing to do. If that sign-in has run out, or for Teams, SharePoint and the compliance centre, sign in and do MFA in Microsoft's own window, with the admin account filled in. TenantHop never gives PowerShell the password. Leave **Copy the password** ticked to have it on the clipboard for 30 seconds, ready to paste.
 2. For a job that changes something, shows exactly what it will run and asks **Make this change? (Y/N)**. Nothing changes until you type Y.
 3. Shows the result, then stays open and connected, so you can type more commands.
 
