@@ -1,5 +1,14 @@
 [
   {
+    "version": "2.7.2",
+    "changes": [
+      "Fixed: reports made before 2.7.1 lost their mail domain checks when TenantHop rebuilt them after the update, if a domain's SPF named Google, Zoho or another mail provider TenantHop now checks. They keep their checks again, with a note to run the report again to check that provider's DKIM.",
+      "Mail check no longer looks for DKIM records under common names on domains with no MX record.",
+      "Tenant page: choosing another licence in Licences over time keeps the list of licences from the report shown.",
+      "Check saved data never creates a missing backup folder, and says in words why a backup didn't open."
+    ]
+  },
+  {
     "version": "2.7.1",
     "changes": [
       "Mail check checks DKIM for the domain's own mail provider: Microsoft 365, Google Workspace, Zoho Mail, Proton Mail, mailbox.org, Tuta, iCloud Mail, Fastmail, IONOS, Hostinger, Migadu and Namecheap Private Email. Where a provider uses the same records for every domain, it gives the exact record to add; otherwise it says where in the provider's settings to find it.",
