@@ -320,7 +320,7 @@ function renderStatus() {
     if (state.app.idleCloseHours) segs.push(`Closes after ${state.app.idleCloseHours} h unused`);
   } else {
     const n = state.tenants.length;
-    segs.push(`${n} tenant${n === 1 ? '' : 's'}`);
+    segs.push(`${plural(n, 'tenant')}`);
     const open = new Set(state.tabs.map((x) => x.tenantId)).size;
     if (open) segs.push(`${open} open`);
   }

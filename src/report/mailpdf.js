@@ -3,6 +3,8 @@
 // records to add or change (type, name, value), why, and any steps in an admin centre.
 // Plain HTML with no scripts; main prints it with htmlToPdf.
 
+const { plural } = require('../words');
+
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const str = (s, max = 4000) => String(s == null ? '' : s).slice(0, max);
 const when = (t) =>
@@ -57,7 +59,7 @@ function renderMailPdf(check, { by = '', logo = '' } = {}) {
       .join('')}</ol></section>`;
   };
 
-  const domainsWord = (n) => `${n} domain${n === 1 ? '' : 's'}`;
+  const domainsWord = (n) => `${plural(n, 'domain')}`;
   const lead = withChanges.length
     ? `Mail check looked at SPF, DKIM, DMARC and MX for ${domainsWord(results.length)}. ${records ? `There ${records === 1 ? 'is 1 DNS record' : `are ${records} DNS records`} to add or change, made where each domain's DNS is managed (usually the registrar or DNS host).` : 'Nothing needs adding to DNS, but there are settings to change.'} New and changed records can take a while to be seen everywhere, depending on their TTL.`
     : `Mail check looked at SPF, DKIM, DMARC and MX for ${domainsWord(results.length)}. Nothing needs changing.`;

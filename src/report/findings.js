@@ -2,6 +2,7 @@
 // What the report flags: licences replaced rather than expired, and the list of things worth checking.
 
 const { DAY, STALE_DAYS } = require('./util');
+const { plural } = require('../words');
 
 // A licence whose subscriptions all ended is only a problem if someone would be left without
 // a licence: often the customer moved to another one (Basic to Standard, say) and the old one
@@ -56,7 +57,7 @@ function findings(d, now = Date.now()) {
   if (expiring.length) {
     add(
       'warn',
-      `Licences expired or about to stop working: ${expiring.map((l) => (l.stranded ? `${l.name} (${l.stranded} user${l.stranded === 1 ? '' : 's'} with no other licence: ${(l.strandedNames || []).join(', ')}${l.stranded > (l.strandedNames || []).length ? '…' : ''})` : l.name)).join(', ')}.`,
+      `Licences expired or about to stop working: ${expiring.map((l) => (l.stranded ? `${l.name} (${plural(l.stranded, 'user')} with no other licence: ${(l.strandedNames || []).join(', ')}${l.stranded > (l.strandedNames || []).length ? '…' : ''})` : l.name)).join(', ')}.`,
       'licences'
     );
   }

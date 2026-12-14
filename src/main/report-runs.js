@@ -21,6 +21,7 @@ const State = require('./state');
 const MainWindow = require('./window');
 const Tabs = require('./tabs');
 const ReportFiles = require('./report-files');
+const { plural } = require('../words');
 
 // ---------------------------------------------------------------- tenant reports
 
@@ -149,7 +150,7 @@ async function runJob(job) {
     reportProgress(job, { state: 'done', step: 'Ready', reportId: meta.id });
     batchDone++;
     const urgent = (meta.summary && meta.summary.urgent) || [];
-    if (urgent.length) notify(`${meta.tenantName}: ${urgent.length} change${urgent.length === 1 ? '' : 's'} to check`, urgent.join('\n'), { tenantId: meta.tenantId, always: true });
+    if (urgent.length) notify(`${meta.tenantName}: ${plural(urgent.length, 'change')} to check`, urgent.join('\n'), { tenantId: meta.tenantId, always: true });
     if (job.weekly) {
       weeklyMade++;
       await saveWeeklyClientPdf(meta);

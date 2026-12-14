@@ -4,6 +4,7 @@
 
 const SNAP_VERSION = 1;
 const { baseline } = require('./baseline');
+const { plural } = require('../words');
 
 function snapshotOf(d) {
   const exchange = !d.notes.exchange && !d.notes.mailboxes;
@@ -73,7 +74,7 @@ function factsOf(d) {
     : section('Licence subscriptions', (d.licences || []).filter((l) => Array.isArray(l.subs)), (l) => l.code || l.name, (l) => l.name, (l) => ({
         subscriptions: l.subs
           .filter((x) => !x.ended)
-          .map((x) => `${x.seats} seat${x.seats === 1 ? '' : 's'}${x.next ? ` to ${when(x.next)}` : ''}${x.trial ? ' (trial)' : ''}`)
+          .map((x) => `${plural(x.seats, 'seat')}${x.next ? ` to ${when(x.next)}` : ''}${x.trial ? ' (trial)' : ''}`)
           .sort()
           .join(', ') || 'none in use',
         status: l.subStatus || null,
@@ -88,7 +89,7 @@ function factsOf(d) {
       }));
   F.autoRenew = !bill
     ? null
-    : section('Auto-renew', bill.subs.filter((x) => !/^(deleted|cancelled)$/i.test(x.status)), (x) => x.id || `${x.name}|${x.termEnd}`, (x) => `${x.name}${x.seats != null ? ` (${x.seats} seat${x.seats === 1 ? '' : 's'})` : ''}`, (x) => ({
+    : section('Auto-renew', bill.subs.filter((x) => !/^(deleted|cancelled)$/i.test(x.status)), (x) => x.id || `${x.name}|${x.termEnd}`, (x) => `${x.name}${x.seats != null ? ` (${plural(x.seats, 'seat')})` : ''}`, (x) => ({
         'auto-renew': x.autoRenew == null ? null : x.autoRenew ? 'on' : 'off',
         'term ends': when(x.termEnd),
         'billing profile': x.profile || null,

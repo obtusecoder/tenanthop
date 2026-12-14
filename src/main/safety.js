@@ -10,6 +10,7 @@ const MainWindow = require('./window');
 const Tabs = require('./tabs');
 const TabActions = require('./tab-actions');
 const ReportFiles = require('./report-files');
+const { plural } = require('../words');
 
 // ---------------------------------------------------------------- clipboard
 
@@ -61,7 +62,7 @@ function startIdleWatch() {
       if (!group.length) continue;
       const name = group[0].name;
       Promise.all(group.map((t) => TabActions.closeTab(t.id))).then(() =>
-        MainWindow.send('ui:toast', { kind: 'info', text: `Closed "${name}" after ${State.settings.idleCloseHours} hour${State.settings.idleCloseHours === 1 ? '' : 's'} unused. Its sign-in was cleared.` })
+        MainWindow.send('ui:toast', { kind: 'info', text: `Closed "${name}" after ${plural(State.settings.idleCloseHours, 'hour')} unused. Its sign-in was cleared.` })
       );
     }
   }, 60 * 1000);

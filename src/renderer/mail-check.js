@@ -213,7 +213,7 @@ function drawMailResults() {
   const counts = ['FIX', 'WARN', 'OK', 'ERROR'].map((k) => [k, r.results.filter((x) => x.status === k).length]).filter(([, c]) => c);
   const src = r.source.from === 'tenant' ? ` for ${esc(r.source.name)}` : '';
   box.innerHTML = `
-      <div class="mc-summary"><span>Checked ${n} domain${n === 1 ? '' : 's'} at ${esc(fmtTime(r.checkedAt))}${src}: ${counts.map(([k, c]) => `${c} ${{ FIX: c === 1 ? 'has something to fix' : 'have something to fix', WARN: c === 1 ? 'has recommended changes' : 'have recommended changes', OK: 'all good', ERROR: "couldn't be checked" }[k]}`).join(', ')}.</span>
+      <div class="mc-summary"><span>Checked ${plural(n, 'domain')} at ${esc(fmtTime(r.checkedAt))}${src}: ${counts.map(([k, c]) => `${c} ${{ FIX: c === 1 ? 'has something to fix' : 'have something to fix', WARN: c === 1 ? 'has recommended changes' : 'have recommended changes', OK: 'all good', ERROR: "couldn't be checked" }[k]}`).join(', ')}.</span>
         ${r.fixesText ? '<span class="mc-export"><button class="btn" data-copy-all>Copy all changes</button><button class="btn" data-mail-pdf title="Save the changes as a PDF to send to whoever manages the DNS">Save as PDF…</button></span>' : ''}</div>
       ${r.results.map((m) => mailCard(m, r)).join('')}`;
   $$('[data-copy-text]', box).forEach(

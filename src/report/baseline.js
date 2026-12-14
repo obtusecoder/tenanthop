@@ -28,6 +28,7 @@ const CHECKS = [
 const STALE_DAYS = 90;
 
 const { isNonprofit } = require('./skus');
+const { plural } = require('../words');
 
 const DAY = 864e5;
 const domainOf = (a) => String(a || '').split('@')[1]?.toLowerCase() || '';
@@ -58,7 +59,7 @@ function baseline(d) {
   const noMfa = known.filter((u) => !u.mfa.registered);
   if (!admins.length || !known.length) set('adminMfa', needsLicence('mfa') && !known.length ? 'na' : 'unknown', "The report couldn't read the admins' sign-in methods.");
   else if (noMfa.length) set('adminMfa', 'bad', `No MFA method: ${noMfa.map((u) => u.name).join(', ')}.`);
-  else set('adminMfa', 'ok', `All ${known.length} admin${known.length === 1 ? '' : 's'} checked have one.`);
+  else set('adminMfa', 'ok', `All ${plural(known.length, 'admin')} checked have one.`);
 
   // How many Global Administrators.
   const ga = (d.roles || []).find((r) => r.name === 'Global Administrator');
@@ -101,7 +102,7 @@ function baseline(d) {
     if (members.length) set('staleUsers', 'warn', `${members.length} enabled account${members.length === 1 ? '' : 's'} not signed in for ${STALE_DAYS} days${paid.length ? `, ${paid.length} with a licence` : ''}: ${members.slice(0, 6).map((u) => u.name).join(', ')}${members.length > 6 ? '…' : ''}.`, { task: 'user-stale', values: { days: '90' } });
     else set('staleUsers', 'ok', `Every enabled account signed in within ${STALE_DAYS} days.`);
     const guests = allUsers.filter((u) => u.guest && unused(u));
-    if (guests.length) set('staleGuests', 'warn', `${guests.length} guest${guests.length === 1 ? '' : 's'} not signed in for ${STALE_DAYS} days: ${guests.slice(0, 6).map((u) => u.name).join(', ')}${guests.length > 6 ? '…' : ''}.`, { task: 'user-staleguests', values: { days: '90' } });
+    if (guests.length) set('staleGuests', 'warn', `${plural(guests.length, 'guest')} not signed in for ${STALE_DAYS} days: ${guests.slice(0, 6).map((u) => u.name).join(', ')}${guests.length > 6 ? '…' : ''}.`, { task: 'user-staleguests', values: { days: '90' } });
     else set('staleGuests', 'ok', allUsers.some((u) => u.guest) ? `Every guest signed in within ${STALE_DAYS} days.` : 'No guests.');
   }
 
@@ -134,7 +135,7 @@ function baseline(d) {
     const warn = checks.filter((m) => m.status === 'WARN').map((m) => m.domain);
     if (fix.length) set('mail', 'bad', `Needs fixing: ${fix.join(', ')}.`);
     else if (warn.length) set('mail', 'warn', `Could be better: ${warn.join(', ')}.`);
-    else set('mail', 'ok', `${checks.length} domain${checks.length === 1 ? '' : 's'} fine.`);
+    else set('mail', 'ok', `${plural(checks.length, 'domain')} fine.`);
   }
 
   // DMARC set to quarantine or reject (p=none only watches).
@@ -145,7 +146,7 @@ function baseline(d) {
     const watch = withDmarc.filter((m) => m.dmarc.record && !/^(quarantine|reject)$/i.test(m.dmarc.policy || '')).map((m) => m.domain);
     if (none.length) set('dmarc', 'bad', `No DMARC record: ${none.join(', ')}.${watch.length ? ` Only watching (p=none): ${watch.join(', ')}.` : ''} Use Mail check for the record to add.`);
     else if (watch.length) set('dmarc', 'warn', `Only watching (p=none), so spoofed mail still gets through: ${watch.join(', ')}. Use Mail check for the next step.`);
-    else set('dmarc', 'ok', `Quarantine or reject on ${withDmarc.length} domain${withDmarc.length === 1 ? '' : 's'}.`);
+    else set('dmarc', 'ok', `Quarantine or reject on ${plural(withDmarc.length, 'domain')}.`);
   }
 
   // Mailboxes forwarding to addresses outside the tenant's domains.

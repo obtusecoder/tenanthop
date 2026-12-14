@@ -139,7 +139,7 @@ async function renderActivity(el) {
                <div class="totals">${sum
                .map(
                  (t) => `<div class="total">${markEl(t.name)}<div class="tx"><b>${esc(t.name)}</b>
-                   <span>${t.finished ? esc(fmtDuration(t.ms)) : t.open ? 'Open now' : 'Time unknown'} in ${t.sessions} session${t.sessions === 1 ? '' : 's'}</span></div></div>`
+                   <span>${t.finished ? esc(fmtDuration(t.ms)) : t.open ? 'Open now' : 'Time unknown'} in ${plural(t.sessions, 'session')}</span></div></div>`
                )
                .join('')}</div>
                <h3>Sessions</h3>
@@ -258,7 +258,7 @@ async function renderBackupList() {
   const copy = $('#bk-copy');
   if (copy) copy.textContent = backups.copyDir ? `Also copied to ${backups.copyDir}` : 'Not copied anywhere else yet.';
   const rc = $('#bk-reports');
-  if (rc) rc.textContent = backups.reports ? `${backups.reports} report${backups.reports === 1 ? '' : 's'} kept in the backups, including any deleted since.` : '';
+  if (rc) rc.textContent = backups.reports ? `${plural(backups.reports, 'report')} kept in the backups, including any deleted since.` : '';
   box.innerHTML = backups.items.length
     ? `<table class="list compact"><thead><tr><th>Made</th><th>Type</th><th></th></tr></thead><tbody>${backups.items
         .map((b) => `<tr><td>${esc(fmtDate(b.created))}</td><td class="muted">${esc(b.reason === 'first' ? 'After setup' : b.reason === 'weekly' ? 'Weekly' : b.reason === 'manual' ? 'Made by you' : b.reason || '')}</td><td class="actions"><button class="btn small" data-bk-parts="${esc(b.file)}" title="Choose what to bring back from this backup, without replacing what's here">Bring back…</button><button class="btn small" data-bk-restore="${esc(b.file)}" title="Put the tenants and logins back exactly as they were in this backup">Restore all</button></td></tr>`)
@@ -310,7 +310,7 @@ async function bringBack(file) {
     await loadTenants();
     await loadReports().catch(() => {});
     renderAll();
-    const done = [r.tenants && `${r.tenants} tenant${r.tenants === 1 ? '' : 's'}`, r.reports && `${r.reports} report${r.reports === 1 ? '' : 's'}`, r.activity && `${r.activity} Activity entries`, r.settings && 'settings'].filter(Boolean);
+    const done = [r.tenants && `${plural(r.tenants, 'tenant')}`, r.reports && `${plural(r.reports, 'report')}`, r.activity && `${r.activity} Activity entries`, r.settings && 'settings'].filter(Boolean);
     toast(done.length ? `Brought back: ${done.join(', ')}.` : 'Nothing was missing.', { ms: 9000 });
   } catch (ex) {
     showError(ex);

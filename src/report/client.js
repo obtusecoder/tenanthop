@@ -5,6 +5,7 @@
 
 const { esc, scoreChart, date } = require('./render');
 const { leftOut, leftOutWhy } = require('./skus');
+const { plural } = require('../words');
 
 // Why each baseline check matters, for someone who doesn't run Microsoft 365.
 const WHY = {
@@ -99,7 +100,7 @@ function renderClient(meta, { by = '', logo = '', accepted = {}, leaveOut = {}, 
     if (counts.accepted) intro.push(`${counts.accepted} ${counts.accepted === 1 ? 'is an agreed exception' : 'are agreed exceptions'}.`
     );
   }
-  if (s.users != null) intro.push(`${s.users} user${s.users === 1 ? '' : 's'}${s.mailboxes != null ? ` and ${s.mailboxes} mailbox${s.mailboxes === 1 ? '' : 'es'}` : ''}.`);
+  if (s.users != null) intro.push(`${plural(s.users, 'user')}${s.mailboxes != null ? ` and ${plural(s.mailboxes, 'mailbox', 'mailboxes')}` : ''}.`);
 
   return `<!doctype html><html lang="en"><head><meta charset="utf-8" /><title>${esc(meta.tenantName)} – Microsoft 365 summary</title>
 <style>

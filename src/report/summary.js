@@ -4,6 +4,7 @@
 const { ACTIVE_BILLING } = require('./tabs/licences');
 const { baseline, licenceUse, mailboxUse, renewals, weeklyScores } = require('./baseline');
 const { missingParts } = require('./html');
+const { plural } = require('../words');
 
 // A short summary kept alongside the report for the reports list.
 const SUMMARY_DAY = 24 * 60 * 60 * 1000;
@@ -122,7 +123,7 @@ function comingUp(d) {
     const known = live.filter((x) => x.renewSeats != null);
     const lowered = known.length ? known.reduce((n, x) => n + Math.max(0, (x.seats || 0) - x.renewSeats), 0) : null;
     const item = { kind: 'seats', at: next.next, licence: l.name, spare, seats: next.seats, lowered, renewSeats: next.renewSeats != null ? next.renewSeats : null };
-    if (lowered != null && lowered >= spare) item.text = `${l.name} is lowered for renewal: ${lowered} seat${lowered === 1 ? '' : 's'} fewer, so the ${spare} unused ${spare === 1 ? 'goes' : 'go'} when it renews`;
+    if (lowered != null && lowered >= spare) item.text = `${l.name} is lowered for renewal: ${plural(lowered, 'seat')} fewer, so the ${spare} unused ${spare === 1 ? 'goes' : 'go'} when it renews`;
     else if (lowered) item.text = `${spare} unused ${l.name} seat${spare === 1 ? '' : 's'}: lowered by ${lowered} for renewal, ${spare - lowered} more to lower before it renews`;
     else item.text = `${spare} unused ${l.name} seat${spare === 1 ? '' : 's'}: lower the number before it renews`;
     out.push(item);

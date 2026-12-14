@@ -538,7 +538,7 @@ async function tagMany(ids) {
   await loadTenants();
   renderAll();
   if (!changed) return toast('No tags changed.');
-  toast(`Updated the tags of ${changed} tenant${changed === 1 ? '' : 's'}.`, {
+  toast(`Updated the tags of ${plural(changed, 'tenant')}.`, {
     ms: 10000,
     action: {
       label: 'Undo',

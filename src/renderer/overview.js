@@ -374,7 +374,7 @@ function renderOverview(el) {
 function ovSecurity(withBase, rows) {
   const noBase = state.tenants.filter((t) => !withBase.some((x) => x.t.id === t.id));
   if (!withBase.length) {
-    return `<p class="empty">No reports with security checks yet.</p>${noBase.length ? `<p><button class="btn primary" data-run-missing="${esc(noBase.map((t) => t.id).join(','))}">Run ${noBase.length} report${noBase.length === 1 ? '' : 's'}</button></p>` : ''}`;
+    return `<p class="empty">No reports with security checks yet.</p>${noBase.length ? `<p><button class="btn primary" data-run-missing="${esc(noBase.map((t) => t.id).join(','))}">Run ${plural(noBase.length, 'report')}</button></p>` : ''}`;
   }
   const ids = Object.keys(BASE_SHORT).filter((id) => withBase.some((x) => x.base.some((b) => b.id === id)));
   const label = (id) => (withBase.map((x) => x.base.find((b) => b.id === id)).find(Boolean) || {}).label || id;
@@ -508,8 +508,8 @@ function billingSection(b) {
     .join('')}
       <dt>Auto-renew</dt><dd>${
       off.length
-        ? `<ul class="tp-mini">${off.map((o) => `<li><span>${esc(o.name)}${o.seats ? ` <span class="muted small">${o.seats} seat${o.seats === 1 ? '' : 's'}</span>` : ''}</span><span class="warn-text">Off, ends ${esc(shortDate(o.at))}</span></li>`).join('')}</ul>`
-        : `<span class="muted small">On for ${b.active ? `all ${b.active} subscription${b.active === 1 ? '' : 's'}` : 'everything'}</span>`
+        ? `<ul class="tp-mini">${off.map((o) => `<li><span>${esc(o.name)}${o.seats ? ` <span class="muted small">${plural(o.seats, 'seat')}</span>` : ''}</span><span class="warn-text">Off, ends ${esc(shortDate(o.at))}</span></li>`).join('')}</ul>`
+        : `<span class="muted small">On for ${b.active ? `all ${plural(b.active, 'subscription')}` : 'everything'}</span>`
     }</dd></dl>`;
 }
 
@@ -541,7 +541,7 @@ function ovRenewals(renew) {
 
   function row(l) {
     const days = Math.round((l.at - now) / 864e5);
-    const ago = days < 0 ? `${-days} day${days === -1 ? '' : 's'} ago` : days === 0 ? 'today' : `in ${days} day${days === 1 ? '' : 's'}`;
+    const ago = days < 0 ? `${-days} day${days === -1 ? '' : 's'} ago` : days === 0 ? 'today' : `in ${plural(days, 'day')}`;
     const when = l.state === 'expired' && days >= 0 ? `removed ${ago}` : ago;
     const p = anyPayer ? payerOf(l) : null;
     return `<tr><td>${esc(shortDate(l.at))} <span class="muted small">${esc(when)}</span></td><td><span class="nm">${markEl(l.t.name)}${esc(l.t.name)}</span></td><td>${esc(l.name)}</td><td class="num">${l.total || ''}</td>${anyPayer ? `<td>${p ? `${esc(p.to)}${p.cards ? ` <span class="muted small">${esc(p.cards)}</span>` : ''}` : '<span class="muted small">Not known</span>'}</td>` : ''}<td>${renewBadge(l, days)}</td></tr>`;
@@ -749,7 +749,7 @@ async function runReportsFor(ids, { weekly = false } = {}) {
   if (!list.length) return;
   try {
     await call('reports:runMany', weekly ? { ids: list, weekly: true } : list);
-    toast(`${list.length} report${list.length === 1 ? '' : 's'} queued.`);
+    toast(`${plural(list.length, 'report')} queued.`);
   } catch (ex) {
     showError(ex);
   }

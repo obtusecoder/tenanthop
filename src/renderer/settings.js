@@ -407,7 +407,7 @@ async function exportFull() {
     const r = await call('data:exportFull', { password: pw, prefs: parts.settings ? localPrefs() : {}, parts });
     if (r) {
       const mb = r.bytes / 1048576;
-      toast(`Everything saved, with ${r.reports} report${r.reports === 1 ? '' : 's'} (${mb < 1 ? '<1' : Math.round(mb)} MB).`, { ms: 9000 });
+      toast(`Everything saved, with ${plural(r.reports, 'report')} (${mb < 1 ? '<1' : Math.round(mb)} MB).`, { ms: 9000 });
     } else toast('Not saved.');
   } catch (ex) {
     showError(ex);
@@ -476,9 +476,9 @@ async function importDone(r) {
     await loadReports().catch(() => {});
     renderAll();
     const parts = [
-      `${r.added} tenant${r.added === 1 ? '' : 's'} added`,
+      `${plural(r.added, 'tenant')} added`,
       r.matched ? `${r.matched} already here` : '',
-      `${r.reports} report${r.reports === 1 ? '' : 's'}`,
+      `${plural(r.reports, 'report')}`,
       r.activity ? `${r.activity} Activity entries` : '',
       r.settings ? 'settings filled in' : '',
     ].filter(Boolean);
@@ -488,7 +488,7 @@ async function importDone(r) {
   await loadTenants();
   renderAll();
   toast(
-    `Imported ${r.added} tenant${r.added === 1 ? '' : 's'}${r.updated ? `. Added the login to ${r.updated} tenant${r.updated === 1 ? '' : 's'} that had none` : ''}${r.skipped ? `. Skipped ${r.skipped} already saved or without a name` : ''}.`,
+    `Imported ${plural(r.added, 'tenant')}${r.updated ? `. Added the login to ${plural(r.updated, 'tenant')} that had none` : ''}${r.skipped ? `. Skipped ${r.skipped} already saved or without a name` : ''}.`,
     { ms: 9000 }
   );
 }

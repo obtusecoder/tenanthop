@@ -211,7 +211,7 @@ async function runManyDialog({ only = null, title = 'Run reports for several ten
       const count = () => {
         const picked = boxes.filter((b) => b.checked);
         const n = picked.length;
-        goBtn.textContent = n ? `Run ${n} report${n === 1 ? '' : 's'}` : 'Run reports';
+        goBtn.textContent = n ? `Run ${plural(n, 'report')}` : 'Run reports';
         // Which of the ticked ones will need you, so you know whether to stay nearby.
         const needs = picked.map((b) => signInNeed(tenantById(b.value)));
         const you = needs.filter((x) => x.level === 'warn').length;
@@ -245,7 +245,7 @@ async function runManyDialog({ only = null, title = 'Run reports for several ten
   if (!ids) return;
   try {
     await call('reports:runMany', ids);
-    toast(`${ids.length} report${ids.length === 1 ? '' : 's'} queued.`);
+    toast(`${plural(ids.length, 'report')} queued.`);
   } catch (ex) {
     showError(ex);
   }
@@ -261,7 +261,7 @@ function missingCell(r) {
   const title = list.map((m) => `${m.name}${m.kind === 'licence' ? ' (not in this tenant\'s licences)' : ''}`).join('\n');
   // Reports made before 1.3.1 don't record which parts are missing.
   if (!n) return '<span class="muted" title="This report was made before TenantHop listed the missing parts. Run the report again to see which parts and why.">Some parts</span>';
-  return `<button class="link-btn" data-ropen="${esc(r.id)}" data-part="missing" title="${esc(title)}">${n} part${n === 1 ? '' : 's'}, see why</button>`;
+  return `<button class="link-btn" data-ropen="${esc(r.id)}" data-part="missing" title="${esc(title)}">${plural(n, 'part')}, see why</button>`;
 }
 
 function wireReportButtons(root) {

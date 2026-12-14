@@ -124,7 +124,7 @@ async function deleteTenants(ids) {
   await loadTenants();
   renderAll();
   if (!done.length) return;
-  toast(`${done.length} tenant${done.length === 1 ? '' : 's'} moved to the recycle bin.`, {
+  toast(`${plural(done.length, 'tenant')} moved to the recycle bin.`, {
     ms: 9000,
     action: {
       label: 'Undo',

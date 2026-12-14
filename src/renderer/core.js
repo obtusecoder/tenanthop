@@ -9,6 +9,10 @@ const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 
 // ------------------------------------------------------------ helpers
 
+// "1 tenant", "3 tenants": a count and the word that goes with it (many defaults to one + "s").
+// The same as plural() in src/words.js.
+const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
 const MESSAGES = {
   NAME_REQUIRED: 'Enter a tenant name.',
   WRONG_PASSWORD: 'That password is not right.',
@@ -195,7 +199,7 @@ function healthOf(t) {
       out.push({ level: 'bad', text: 'Same tenant ID as another', title: `${twins.map((x) => x.name).join(', ')} ${twins.length === 1 ? 'has' : 'have'} the same tenant ID. Only one can be right: check the domain and tenant ID in Edit, and clear the wrong one.` });
     }
   }
-  if (s.urgent && s.urgent.length) out.push({ level: 'bad', text: `${s.urgent.length} change${s.urgent.length === 1 ? '' : 's'} to check`, title: `${s.urgent.join('\n')}\n\nChanges like these are often a sign that someone else got into an account. Check each one was meant to happen. Click to see them in the report.`, part: 'changes' });
+  if (s.urgent && s.urgent.length) out.push({ level: 'bad', text: `${plural(s.urgent.length, 'change')} to check`, title: `${s.urgent.join('\n')}\n\nChanges like these are often a sign that someone else got into an account. Check each one was meant to happen. Click to see them in the report.`, part: 'changes' });
   if (s.expired && s.expired.length) out.push({ level: 'bad', text: 'Licence expired', title: `Expired or suspended, so people with it have lost what it gives them: ${s.expired.join(', ')}. Click to see it in the report.`, part: 'licences' });
   if (s.lapsing && s.lapsing.length) out.push({ level: 'warn', text: 'Licence lapsing', title: `Not renewed. It still works for now (Microsoft's grace period), then it's turned off: ${s.lapsing.join(', ')}. Click to see it in the report.`, part: 'licences' });
   if (s.mail && s.mail.fix) {

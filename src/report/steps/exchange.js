@@ -5,6 +5,7 @@
 const { DAY, MAX_MAILBOX_STATS, asList, toBytes, toMs, uniq } = require('../util');
 const { checkDomain } = require('../../mailcheck');
 const { mapLimit } = require('../api');
+const { plural } = require('../../words');
 
 function exchangeSteps({ data, dns, exchange, exchangeError, note, now, step }) {
   // ---------------------------------------------------------- Exchange Online
@@ -58,7 +59,7 @@ function exchangeSteps({ data, dns, exchange, exchangeError, note, now, step }) 
         }
       });
       if (failed && failed === some.length) throw new Error('Mailbox sizes could not be read.');
-      if (failed) note('mailboxSizes', `Sizes could not be read for ${failed} mailbox${failed === 1 ? '' : 'es'}.`, 'error');
+      if (failed) note('mailboxSizes', `Sizes could not be read for ${plural(failed, 'mailbox', 'mailboxes')}.`, 'error');
       if (data.mailboxes.length > MAX_MAILBOX_STATS) note('mailboxSizes', `Sizes are shown for the first ${MAX_MAILBOX_STATS} mailboxes.`, 'info');
     });
 

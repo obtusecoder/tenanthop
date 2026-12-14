@@ -91,7 +91,7 @@ function tidyPlanSteps(subs, now = Date.now()) {
 async function tidyPlan(t, lic, r) {
   const plan = tidyPlanSteps(lic.subs);
   if (!plan) return;
-  const seat = (n) => `${n} seat${n === 1 ? '' : 's'}`;
+  const seat = (n) => `${plural(n, 'seat')}`;
   await modal(
     `<div><h2>Tidy-up plan: ${esc(lic.name)}</h2>
         <p class="muted">${esc(t.name)}, from the report ${esc(fmtWhen(r.createdAt))}. ${lic.subs.length} subscriptions, ${seat(plan.total)} in all.</p>
@@ -265,11 +265,11 @@ function renderTenantPage(el) {
             return `<section class="tp-sec" id="tp-money"><div class="tp-sh"><h3>Renewals and billing</h3>${r ? `<button class="link-btn" data-ropen="${esc(r.id)}" data-part="billing">Open in the report</button>` : ''}</div>
                 ${items.length ? `<div class="dsec">Coming up</div>${comingUpList(items, null, r)}` : ''}
                 <div class="dsec">Renewals</div>${renew.length ? '' : '<p class="muted small">Nothing renews or ends in the next 6 months.</p>'}<ul class="tp-mini">${renew
-                  .map((x) => `<li><span>${esc(x.name)}${x.total ? ` <span class="muted small">${x.total} seat${x.total === 1 ? '' : 's'}</span>` : ''}</span><span class="${x.state ? 'bad-t' : x.autoRenew === false || x.at - Date.now() <= 30 * 864e5 ? 'warn-text' : 'muted'}">${x.state === 'expired' ? 'Expired' : x.state === 'lapsing' ? 'Not renewed' : x.trial ? `Trial ends ${esc(shortDate(x.at))}` : x.autoRenew === false ? `Ends ${esc(shortDate(x.at))} (auto-renew off)` : x.autoRenew === true ? `Renews ${esc(shortDate(x.at))}` : `Renews or ends ${esc(shortDate(x.at))}`}</span></li>`)
+                  .map((x) => `<li><span>${esc(x.name)}${x.total ? ` <span class="muted small">${plural(x.total, 'seat')}</span>` : ''}</span><span class="${x.state ? 'bad-t' : x.autoRenew === false || x.at - Date.now() <= 30 * 864e5 ? 'warn-text' : 'muted'}">${x.state === 'expired' ? 'Expired' : x.state === 'lapsing' ? 'Not renewed' : x.trial ? `Trial ends ${esc(shortDate(x.at))}` : x.autoRenew === false ? `Ends ${esc(shortDate(x.at))} (auto-renew off)` : x.autoRenew === true ? `Renews ${esc(shortDate(x.at))}` : `Renews or ends ${esc(shortDate(x.at))}`}</span></li>`)
                   .join('')}</ul>${
                   renewPast.length
                     ? `<details class="past-renew"><summary>Past renewals, last 3 months <span class="muted">(${renewPast.length})</span></summary><ul class="tp-mini">${renewPast
-                        .map((x) => `<li><span>${esc(x.name)}${x.total ? ` <span class="muted small">${x.total} seat${x.total === 1 ? '' : 's'}</span>` : ''}</span><span class="muted">${x.state === 'expired' ? 'Expired' : x.state === 'lapsing' ? 'Not renewed' : x.trial ? 'Trial ended' : x.autoRenew === false ? 'Ended' : x.autoRenew === true ? 'Renewed' : 'Renewed or ended'} ${esc(shortDate(x.at))}</span></li>`)
+                        .map((x) => `<li><span>${esc(x.name)}${x.total ? ` <span class="muted small">${plural(x.total, 'seat')}</span>` : ''}</span><span class="muted">${x.state === 'expired' ? 'Expired' : x.state === 'lapsing' ? 'Not renewed' : x.trial ? 'Trial ended' : x.autoRenew === false ? 'Ended' : x.autoRenew === true ? 'Renewed' : 'Renewed or ended'} ${esc(shortDate(x.at))}</span></li>`)
                         .join('')}</ul></details>`
                     : ''
                 }
@@ -363,7 +363,7 @@ function comingSoon(s, now = Date.now()) {
         const left = x.spare - (x.lowered || 0);
         const save = (prices[x.licence] || 0) * (done ? x.spare : left);
         extra = done
-          ? `Nothing to do: it renews with ${x.renewSeats != null ? `${x.renewSeats} seat${x.renewSeats === 1 ? '' : 's'}` : 'fewer seats'}${save ? `, saving ${money(save)} a month` : ''}.`
+          ? `Nothing to do: it renews with ${x.renewSeats != null ? `${plural(x.renewSeats, 'seat')}` : 'fewer seats'}${save ? `, saving ${money(save)} a month` : ''}.`
           : `${save ? `Saves ${money(save)} a month. ` : ''}In the admin centre: Billing, Your products, ${x.licence}, lower the number of licences before it renews.${x.lowered == null ? " (Whether it's already been lowered can only be seen when Microsoft's billing can be read for the tenant.)" : ''}`;
       }
       if (x.kind === 'domain') extra = 'Renew it with the registrar, or email and the website stop when it lapses.';
