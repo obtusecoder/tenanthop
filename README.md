@@ -80,10 +80,13 @@ src/
     oauth.js     Sign-in requests for Microsoft's own Graph and Exchange PowerShell apps
     signin.js    Runs that sign-in inside the tenant's tab session (hidden unless you're needed)
     api.js       Read-only Graph and Exchange Online clients (paging, throttling)
-    collect.js   Gathers each part of the report and the "things to check"
+    collect.js   Runs the report: each step in order, then the "things to check"
+    steps/       The steps: graph.js, exchange.js, extras.js (app secrets, domain names, billing)
+    util.js, billing.js, findings.js   What the steps share; billing; what the report flags
     changes.js   Summary kept with each report: "changes since last time" and search
     skus.js      Friendly licence names
-    render.js    Builds the self-contained report page
+    render.js    Builds the self-contained report page from html.js (shared pieces),
+                 tabs/ (one file per report tab) and summary.js (kept with each report)
     store.js     Saves reports encrypted with the vault key
   changelog.json Plain-English changes per version (release notes and "What's new")
   renderer/      The window you see: index.html, its code in one file per area (core.js first,
