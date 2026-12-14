@@ -1404,8 +1404,13 @@ dd.one {
   margin: 0 0 14px;
   color: var(--muted);
 }
-.mc-summary span {
+.mc-summary > span:first-child {
   margin-right: auto;
+}
+.mc-summary .mc-export {
+  display: flex;
+  gap: 8px;
+  flex-shrink: 0;
 }
 .mc {
   border: 1px solid var(--line);

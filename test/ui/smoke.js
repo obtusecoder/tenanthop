@@ -144,6 +144,12 @@ async function mailResult() {
       await page.click('#mc-tenant button');
       await page.waitForSelector('.mc-rec');
     });
+    await step('mail-check-pdf', async () => {
+      await page.click('[data-mail-pdf]');
+      await page.waitForSelector('text=PDF saved.');
+      const sent = await page.evaluate(() => window.__stub.calls.filter(([n]) => n === 'mail:pdf').pop());
+      if (!sent || !sent[1].results.length || !sent[1].source) throw new Error('Save as PDF sent nothing to save');
+    });
     await step('tenant-details', async () => {
       await page.click('.menu [data-go=tenants]');
       await page.click('.trow td:nth-child(2)');

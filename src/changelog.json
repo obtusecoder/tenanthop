@@ -1,5 +1,12 @@
 [
   {
+    "version": "2.6.4",
+    "changes": [
+      "Mail check: Save as PDF… saves the DNS changes as a PDF to send to colleagues or whoever manages the DNS. For each domain it lists the record to add or change (type, name and value), why, and any admin centre steps, with your company's name and logo.",
+      "The account picker now says \"Each account has its own private tab\"."
+    ]
+  },
+  {
     "version": "2.6.3",
     "changes": [
       "Fixed: while a report was running, the tenant page showed the progress line's code instead of a progress bar. It now shows the step, how far through it is, a progress bar and a Cancel button."
