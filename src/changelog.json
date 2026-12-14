@@ -1,5 +1,12 @@
 [
   {
+    "version": "2.7.4",
+    "changes": [
+      "Reports: a Secure Score tab lists every recommendation Microsoft scores for the tenant, to do and done, with its points, Microsoft's steps and the effect on users. Open in TenantHop opens the setting in the tenant's tab, already signed in, and Fix with PowerShell opens the matching job where TenantHop has one. The Overview still shows only the top five.",
+      "Reports now keep Secure Score points and the maximum each day, so the chart says whether a fall came from points lost or from Microsoft adding recommendations."
+    ]
+  },
+  {
     "version": "2.7.3",
     "changes": [
       "Reports: words in tables no longer break in the middle (\"Allowe d\"). Usernames only break after the @. A table too wide for the window scrolls sideways instead; printed reports and PDFs still fit the page.",
