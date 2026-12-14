@@ -76,7 +76,7 @@ test('activity log: sessions, durations, dangling sessions, CSV, pruning', () =>
   const a = v.activityStart('t1', 'Contoso', t0);
   v.activityEnd(a, t0 + 25 * 60000);
   assert.equal(v.activityEnd(a, t0 + 99 * 60000), false, 'ending twice does nothing');
-  const b = v.activityStart('t2', 'Fabrikam, "Ltd"', t0 + 3600e3);
+  v.activityStart('t2', 'Fabrikam, "Ltd"', t0 + 3600e3); // never ended: the app crashed
   const c = v.activityStart('t1', 'Contoso', t0 + 7200e3); // left open
   v.closeDanglingActivity(new Set([c])); // b crashed, c still open
   const list = v.activityRecent({ now: t0 + 8000e3 });

@@ -16,7 +16,7 @@ test('credentials only go to Microsoft sign-in pages over https', () => {
 });
 
 test('fill script is valid JavaScript whatever the password contains', () => {
-  for (const pw of ['plain', 'quo"te\'s', '</script><script>alert(1)</script>', 'back\\slash', 'line\nbreak sep', '${template}`']) {
+  for (const pw of ['plain', 'quo"te\'s', '</script><script>alert(1)</script>', 'back\\slash', 'line\nbreak sep', '$' + '{template}`']) { // the last looks like a template, on purpose
     const code = buildScript({ email: 'a@b.com', password: pw });
     assert.doesNotThrow(() => new vm.Script(code), `failed for ${JSON.stringify(pw)}`);
     // The password is embedded as a JSON string literal, never as code.

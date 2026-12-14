@@ -1565,7 +1565,7 @@
              <span class="muted small">${a.method === 'passkey' ? 'Passkey' : a.hasPassword ? 'Password' : 'No password saved'}${i === 0 ? ', main' : ''}</span></button>`
          )
          .join('')}</div>
-       <p class="hint">Each account signs in in its own private tab. Press 1 to ${list.length > 9 ? 9 : list.length}.</p>
+       <p class="hint">Each account has its own private tab. Press 1 to ${list.length > 9 ? 9 : list.length}.</p>
        <div class="modal-actions"><button class="btn" data-cancel>Cancel</button></div>`,
       (root, close) => {
         $$('[data-pick]', root).forEach((b) => (b.onclick = () => close(b.dataset.pick)));
@@ -2959,7 +2959,6 @@
 
   // ---- Coming up: cards, app sign-ins, domain names and unused seats, when they're near.
   // How near counts as near depends on the kind; items stay until they're dealt with.
-  const COMING_KIND = { card: 'Card', app: 'App sign-in', domain: 'Domain name', seats: 'Unused seats' };
   function comingSoon(s, now = Date.now()) {
     const D = 864e5;
     const prices = monthlyPrices();
@@ -3781,16 +3780,6 @@
   function psMenuTitle(taskId) {
     const task = psMenuCache && psMenuCache.tasks.find((t) => t.id === taskId);
     return task ? task.title : '';
-  }
-
-  // Shows a tenant on the Tenants page, selected.
-  function showTenant(id) {
-    state.selectedId = id;
-    goPage('tenants');
-    requestAnimationFrame(() => {
-      const row = $(`.trow[data-id="${CSS.escape(id)}"]`);
-      if (row) row.scrollIntoView({ block: 'nearest' });
-    });
   }
 
   async function runReportsFor(ids, { weekly = false } = {}) {

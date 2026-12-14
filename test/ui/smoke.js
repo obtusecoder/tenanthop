@@ -162,6 +162,61 @@ async function mailResult() {
       await page.keyboard.press('Enter');
       await page.waitForSelector('#ov-billing');
     });
+    // Every dialog and page at least once, so none can break unseen.
+    await step('page-bin', async () => {
+      await page.click('.menu [data-go=tenants]');
+      await page.click('#go-bin');
+      await page.waitForSelector('text=Old Client Ltd');
+    });
+    await page.click('.menu [data-go=tenants]');
+    await step('add-tenant', () => page.click('#add-tenant'));
+    await closeModal();
+    await step('edit-tenant', async () => {
+      await page.click('.trow[data-id="t1"]');
+      await page.click('.dfoot [data-edit]');
+    });
+    await closeModal();
+    await step('delete-tenant', () => page.click('.dfoot [data-delete]')); // straight to the bin, with Undo
+    await step('several-selected', async () => {
+      await page.click('.trow[data-id="t1"]');
+      await page.click('.trow:not([data-id="t1"])', { modifiers: ['Control'] });
+      await page.waitForSelector('[data-tags-many]');
+    });
+    await step('tag-many', () => page.click('[data-tags-many]'));
+    await closeModal();
+    await step('lookup-many', () => page.click('[data-lookup-many]'));
+    await closeModal();
+    await step('delete-many-confirm', async () => {
+      if (!(await page.$('[data-delete-many]'))) {
+        await page.click('.trow[data-id="t1"]');
+        await page.click('.trow:not([data-id="t1"])', { modifiers: ['Control'] });
+      }
+      await page.click('[data-delete-many]');
+      await page.waitForSelector('.modal');
+    });
+    await closeModal();
+    await step('choose-account', async () => {
+      await page.click('.trow[data-id="t1"]');
+      await page.click('.menu [data-go=overview]');
+      await page.click('[data-ov-tab=security]');
+      await page.click('[data-ov-tenant="t1"]');
+      await page.click('[data-tp-open]');
+      await page.waitForSelector('.modal');
+    });
+    await closeModal();
+    await step('whats-new', async () => {
+      await page.click('.menu [data-go=settings]');
+      await page.click('[data-changelog]');
+      await page.waitForSelector('.whats-new');
+    });
+    await closeModal();
+    await step('app-password', async () => {
+      const set = await page.$('[data-pw-set]');
+      if (!set) throw new Error('No "Set an app password" button in Settings');
+      await set.click();
+      await page.waitForSelector('.modal input[type=password]');
+    });
+    await closeModal();
     await step('shortcuts', async () => {
       await page.click('body', { position: { x: 5, y: 880 } });
       await page.keyboard.press('?');

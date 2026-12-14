@@ -415,9 +415,6 @@ const cardLine = (c) => {
 // Who's billed, how they pay and whether each subscription renews by itself.
 const ACTIVE_BILLING = (x) => !/^(deleted|cancelled|canceled|expired|disabled|suspended|failed)$/i.test(x.status || '');
 
-// When billing was read, its list of active subscriptions replaces the one from the directory.
-const billingHasSubs = (d) => !!(d.billing && !d.billing.why && (d.billing.subs || []).some(ACTIVE_BILLING));
-
 function billingPart(d, heading = true) {
   const b = d.billing;
   const h = heading ? '<h3 class="subhead">Billing</h3>' : '';

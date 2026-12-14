@@ -59,6 +59,10 @@ jobs:
         with:
           node-version: 22
       - run: npm test
+      # The code checker (eslint.config.mjs says what it checks). Fetched just for this step,
+      # not installed into the app. Any problem fails the build.
+      - name: Code checker
+        run: npx --yes eslint@10.1.0 . --max-warnings 0
       # Screen checks: every page drawn with sample data in light and dark; any error fails
       # the build, so a broken page can't be released. Playwright is installed on its own
       # (not into the app), only for this check.

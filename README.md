@@ -46,6 +46,8 @@ You only need this to try changes before pushing. Install [Node.js](https://node
 npm install      # downloads Electron and the build tools (once)
 npm start        # runs TenantHop
 npm test         # runs the automatic checks
+npm run lint     # the code checker (needs ESLint: npm install -g eslint)
+npm run test:ui  # screen checks: every page and dialog, light and dark (needs Playwright)
 npm run dist     # builds an installer for the computer you're on, into dist/
 ```
 

@@ -149,7 +149,6 @@ function parseDmarc(record) {
 //     steps:   where to click in an admin centre, in order (optional)
 //     portal:  the admin centre page the steps start on, for an "Open" button (optional) }
 
-const DKIM_PORTAL = 'In the Defender portal (security.microsoft.com) go to Email & collaboration, Policies & rules, Threat policies, Email authentication settings, DKIM, and select the domain.';
 const DKIM_WHERE = 'Open the DKIM settings: in the Defender portal (security.microsoft.com), Email & collaboration, Policies & rules, Threat policies, Email authentication settings, then the DKIM tab.';
 
 // SPF with its ending set to `q` (e.g. "~all"), replacing any ending it had.

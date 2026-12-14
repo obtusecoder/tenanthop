@@ -50,7 +50,8 @@
   window.__stub = { tabs: [], activeTabId: null, fire: (ev, p) => (listeners[ev] || []).forEach((f) => f(p)), calls: [] };
   const handlers = {
     'app:state': () => ({ stage: 'ready', needsPassword: false, osProtection: true, platform: 'win32', version: '1.5.0', theme: window.__theme || 'light', autoLockMinutes: 15, idleCloseHours: 4, checkUpdates: true, reportKeep: 0, checkWhy: window.__TH_WHY__, passwordDays: 90, weekly: { day: new Date().getDay(), mode: 'remind', folder: 'C:\\Users\\me\\Documents\\Weekly reports' }, licencePrices: { 'Microsoft 365 Business Premium': 18.1, 'Microsoft 365 Business Standard': 123.6 }, licencePeriods: { 'Microsoft 365 Business Standard': 'year' }, currency: '£', brand: { name: 'Northside IT', logo: '' }, update: null, lastUpdateCheck: null, whatsNew: null, backupDir: 'C:\\TenantHop Backups', dataDir: 'C:\\Users\\me\\AppData\\Roaming\\TenantHop' }),
-    'tenants:list': () => ({ active: tenants, deleted: [] }),
+    'app:changelog': () => [{ version: '1.5.0', changes: ['Renewals and billing in one tab.', 'Ctrl+K finds pages and settings.'] }, { version: '1.4.0', changes: ['Clearer tooltips.'] }],
+    'tenants:list': () => ({ active: tenants, deleted: [{ id: 't9', name: 'Old Client Ltd', domain: 'oldclient.com', deletedAt: now - 3 * DAY, purgeAt: now + 27 * DAY }] }),
     'tenants:get': (id) => { const t = tenants.find((x) => x.id === id); return { ...t, password: 'x', accounts: t.accounts.map((a) => ({ ...a, password: a.hasPassword ? 'secret' : '' })) }; },
     'reports:list': () => reports,
     'reports:running': () => [],
