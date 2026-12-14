@@ -29,8 +29,15 @@ const who = (x) => (x && x.user && (x.user.userPrincipalName || x.user.displayNa
 
 function threatSteps({ data, graph, exchange, note, now, step }) {
   step('riskyUsers', 'Risky users', async () => {
-    const list = await graph.all("identityProtection/riskyUsers?$filter=riskState eq 'atRisk' or riskState eq 'confirmedCompromised'");
-    data.threats.riskyUsers = list.map((r) => ({
+    // Only users still at risk. If the filter isn't accepted, read them all and keep those here.
+    let list;
+    try {
+      list = await graph.all("identityProtection/riskyUsers?$filter=riskState eq 'atRisk' or riskState eq 'confirmedCompromised'");
+    } catch (e) {
+      if (e && (e.code === 'NOT_RECORDED' || e.status !== 400)) throw e;
+      list = await graph.all('identityProtection/riskyUsers', { maxPages: 20 });
+    }
+    data.threats.riskyUsers = list.filter((r) => r.riskState === 'atRisk' || r.riskState === 'confirmedCompromised').map((r) => ({
       id: r.id || '',
       upn: r.userPrincipalName || '',
       name: r.userDisplayName || r.userPrincipalName || '',
@@ -43,8 +50,10 @@ function threatSteps({ data, graph, exchange, note, now, step }) {
 
   step('alerts', 'Security alerts', async () => {
     const since = new Date(now - 90 * DAY).toISOString();
-    const list = await graph.all(`security/alerts_v2?$filter=createdDateTime ge ${since} and status ne 'resolved'&$top=200`, { maxPages: 5 });
+    // Filtered by date only (Microsoft doesn't accept every filter on status); resolved ones are dropped here.
+    const list = await graph.all(`security/alerts_v2?$filter=createdDateTime ge ${since}&$top=500`, { maxPages: 4 });
     data.threats.alerts = list
+      .filter((a) => a.status !== 'resolved')
       .map((a) => {
         const ev = Array.isArray(a.evidence) ? a.evidence : [];
         const users = uniq(
@@ -76,9 +85,16 @@ function threatSteps({ data, graph, exchange, note, now, step }) {
     const names = Object.keys(AUDITS)
       .map((n) => `activityDisplayName eq '${n.replace(/'/g, "''")}'`)
       .join(' or ');
-    const list = await graph.all(`auditLogs/directoryAudits?$filter=activityDateTime ge ${since} and (${names})&$top=999`, { maxPages: 5 });
+    // If Microsoft finds the filter too complex, read the last 30 days and pick the events out here.
+    let list;
+    try {
+      list = await graph.all(`auditLogs/directoryAudits?$filter=activityDateTime ge ${since} and (${names})&$top=999`, { maxPages: 5 });
+    } catch (e) {
+      if (e && (e.code === 'NOT_RECORDED' || e.status !== 400)) throw e;
+      list = await graph.all(`auditLogs/directoryAudits?$filter=activityDateTime ge ${since}&$top=999`, { maxPages: 20 });
+    }
     data.threats.audits = list
-      .filter((a) => a.result !== 'failure')
+      .filter((a) => a.result !== 'failure' && AUDITS[a.activityDisplayName])
       .map((a) => {
         const kind = AUDITS[a.activityDisplayName] || 'other';
         const t = (a.targetResources || [])[0] || {};

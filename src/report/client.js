@@ -9,6 +9,8 @@ const { plural } = require('../words');
 
 // Why each baseline check matters, for someone who doesn't run Microsoft 365.
 const WHY = {
+  compromised: 'Signs that someone else got into an account, such as mail quietly sent outside the company. Acting quickly limits what they can do.',
+  alerts: "Microsoft's own security alerts, for things it has seen happen in this tenant that need looking at.",
   mfa: 'Without a second sign-in step (an app or code), a stolen password is enough to get into an account. It stops most account takeovers.',
   adminMfa: 'Admin accounts can change everything, so they need the second sign-in step most of all.',
   admins: 'Every full admin account is a way to take over everything, so there should be few. A spare one means nobody is locked out if the main one stops working.',

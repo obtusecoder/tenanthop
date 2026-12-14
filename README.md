@@ -82,7 +82,10 @@ src/
     signin.js    Runs that sign-in inside the tenant's tab session (hidden unless you're needed)
     api.js       Read-only Graph and Exchange Online clients (paging, throttling)
     collect.js   Runs the report: each step in order, then the "things to check"
-    steps/       The steps: graph.js, exchange.js, extras.js (app secrets, domain names, billing)
+    steps/       The steps: graph.js, exchange.js, threats.js (signs of a compromised account,
+                 Defender alerts, sharing), extras.js (app secrets, domain names, billing)
+    compromise.js  Weighs the signs: two different serious signs flag an account
+    ca.js        Conditional Access gaps: admins MFA doesn't reach, emergency access account
     util.js, billing.js, findings.js   What the steps share; billing; what the report flags
     changes.js   Summary kept with each report: "changes since last time" and search
     skus.js      Friendly licence names

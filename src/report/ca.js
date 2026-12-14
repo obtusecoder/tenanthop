@@ -4,6 +4,10 @@
 
 const DAY = 864e5;
 
+// Roles that aren't admin roles, so MFA policies for admins rightly leave them out. Directory
+// Synchronization Accounts is Entra Connect's own sync account, kept out of MFA on purpose.
+const NOT_ADMIN = new Set(['Directory Readers', 'Directory Synchronization Accounts', 'On Premises Directory Sync Account', 'Guest Inviter', 'Message Center Reader', 'Message Center Privacy Reader', 'Reports Reader', 'Usage Summary Reports Reader', 'Restricted Guest User', 'Guest User', 'User']);
+
 // Policies that require MFA for every app, whenever someone signs in (not just from some places
 // or apps): the ones that protect an admin's account.
 const mfaPolicies = (pols) => pols.filter((p) => p.state === 'On' && p.ids && p.ids.mfa && p.ids.allApps && !p.ids.conditional);
@@ -24,6 +28,7 @@ function caGaps(d) {
   const users = new Map((d.users || []).map((u) => [u.id, u]));
   const byUser = new Map();
   for (const r of d.roles || []) {
+    if (NOT_ADMIN.has(r.name)) continue;
     for (const m of r.members || []) {
       if (m.kind !== 'user') continue;
       const u = users.get(m.id);

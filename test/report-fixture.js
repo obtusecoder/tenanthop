@@ -27,6 +27,7 @@ function clients({ noPremium = false, noIntune = false, noExchange = false, evil
   const premiumError = () => err(403, 'Authentication_RequestFromNonPremiumTenantOrB2CTenant', 'Neither tenant is B2C or tenant doesn\'t have premium license');
 
   const routes = [
+    ...Object.entries(extra), // a test's own answers come first
     ['organization', () => ({ value: [{ id: 'tid-1', displayName: 'Contoso Ltd', createdDateTime: iso(NOW - 1500 * DAY), countryLetterCode: 'GB', city: 'Glenrothes', technicalNotificationMails: ['it@contoso.com'], onPremisesSyncEnabled: null }] })],
     ['domains', () => [
       { id: 'contoso.com', isDefault: true, isInitial: false, isVerified: true, authenticationType: 'Managed', supportedServices: ['Email', 'OfficeCommunicationsOnline'] },
@@ -137,13 +138,12 @@ function clients({ noPremium = false, noIntune = false, noExchange = false, evil
     ['admin/sharepoint/settings', () => ({ sharingCapability: 'externalUserAndGuestSharing', sharingDomainRestrictionMode: 'none', isResharingByExternalUsersEnabled: true, isRequireAcceptingUserToMatchInvitedUserEnabled: false, isLegacyAuthProtocolsEnabled: true, isUnmanagedSyncAppForTenantRestricted: false, idleSessionSignOut: { isEnabled: false }, isSiteCreationEnabled: true })],
     ['directoryRoleTemplates', () => [{ id: ROLE.GLOBAL, displayName: 'Global Administrator' }, { id: ROLE.EXCHANGE, displayName: 'Exchange Administrator' }, { id: ROLE.SECURITY, displayName: 'Security Administrator' }]],
     ['groups/g3/transitiveMembers', () => [{ id: 'u-amy' }]],
-    ...Object.entries(extra),
   ];
 
   const route = (p) => {
     const r = routes.find(([prefix]) => p === prefix || (prefix.endsWith('?') && p.startsWith(prefix)) || p.startsWith(`${prefix}?`) || p === prefix);
     if (!r) throw err(404, 'NotFound', `no route ${p}`);
-    return r[1]();
+    return r[1](p);
   };
   const graph = {
     async get(p) {

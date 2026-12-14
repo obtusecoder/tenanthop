@@ -9,6 +9,8 @@ const { leftOut, leftOutWhy } = require('./skus');
 const { plural } = require('../words');
 
 const SHORT = {
+  compromised: 'Hacked',
+  alerts: 'Alerts',
   mfa: 'MFA',
   adminMfa: 'Admin MFA',
   legacy: 'Old sign-ins',

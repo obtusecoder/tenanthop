@@ -498,3 +498,47 @@ test('threats: without Entra ID P1 the rest still counts; older reports leave th
   assert.match(html, /made before TenantHop looked for threats/);
   assert.match(html.slice(html.indexOf(`id="t-sharing"`)), /made before TenantHop read sharing settings|Added to TenantHop after this report was made/);
 });
+
+test('threats: queries Microsoft may refuse fall back, and resolved alerts are left out', async () => {
+  const audits = await fake.clients().graph.all('auditLogs/directoryAudits');
+  const extra = {
+    // Too complex: refuse the filter with "or" in it, answer the plain date filter.
+    'auditLogs/directoryAudits': (p) => {
+      if (/ or /.test(p)) throw Object.assign(new Error('Query is too complex'), { status: 400 });
+      return [...audits, { activityDisplayName: 'Update user', activityDateTime: new Date(fake.NOW - 864e5).toISOString(), result: 'success', initiatedBy: { user: { userPrincipalName: 'amy@contoso.com' } }, targetResources: [{}] }];
+    },
+    'identityProtection/riskyUsers': (p) => {
+      if (/\$filter/.test(p)) throw Object.assign(new Error('Invalid filter'), { status: 400 });
+      return [{ id: 'u-cara', userPrincipalName: 'cara@contoso.com', riskLevel: 'high', riskState: 'atRisk' }, { id: 'u-amy', userPrincipalName: 'amy@contoso.com', riskLevel: 'low', riskState: 'remediated' }];
+    },
+    'security/alerts_v2': () => [{ id: 'x', title: 'Done with', severity: 'high', status: 'resolved', createdDateTime: new Date(fake.NOW).toISOString(), evidence: [] }],
+  };
+  const d = await collect(fake.clients({ extra }), { now: fake.NOW });
+  assert.deepEqual(d.notes, {}, JSON.stringify(d.notes));
+  assert.deepEqual(d.threats.audits.map((a) => a.kind).sort(), ['consent', 'method', 'role'], 'other events are dropped');
+  assert.deepEqual(d.threats.riskyUsers.map((r) => r.upn), ['cara@contoso.com'], 'only users still at risk');
+  assert.deepEqual(d.threats.alerts, [], 'resolved alerts are left out');
+});
+
+test('Conditional Access: the directory sync account and read-only roles are not admins MFA must reach', async () => {
+  const ca = [caPol('MFA for admins', { includeRoles: [fake.ROLE.GLOBAL, fake.ROLE.EXCHANGE] }, { operator: 'OR', builtInControls: ['mfa'] })];
+  const roles = await fake.clients().graph.all('directoryRoles?$expand=members');
+  roles.push({ displayName: 'Directory Synchronization Accounts', roleTemplateId: 'd29b2b05-8046-44ba-8758-1e26182fcf32', members: [{ id: 'u-dan', displayName: 'Dan Old', '@odata.type': '#microsoft.graph.user' }] });
+  roles.push({ displayName: 'Directory Readers', roleTemplateId: '88d8e3e3-8f55-4a1e-953a-9b9898b8876b', members: [{ id: 'u-amy', displayName: 'Amy Clark', '@odata.type': '#microsoft.graph.user' }] });
+  const d = await collect(fake.clients({ ca, extra: { 'directoryRoles?$expand=members': () => roles } }), { now: fake.NOW });
+  d.users.find((u) => u.id === 'u-dan').enabled = true;
+  const { caGaps } = require('../src/report/ca');
+  assert.deepEqual(caGaps(d).unprotected, [], 'neither the sync account nor Directory Readers is flagged');
+});
+
+test('every security check has a short name, a "why it matters" and an Overview column', () => {
+  const { CHECKS } = require('../src/report/baseline');
+  const { SHORT } = require('../src/report/overview');
+  const { WHY } = require('../src/report/client');
+  const win = require('fs').readFileSync(require('path').join(__dirname, '../src/renderer/overview.js'), 'utf8');
+  for (const c of CHECKS) {
+    assert.ok(SHORT[c.id], `overview PDF: ${c.id}`);
+    assert.ok(WHY[c.id], `why it matters: ${c.id}`);
+    assert.match(win, new RegExp(`\\b${c.id}: '`), `window Overview column: ${c.id}`);
+  }
+});
