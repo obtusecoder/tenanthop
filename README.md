@@ -83,7 +83,8 @@ src/
     render.js    Builds the self-contained report page
     store.js     Saves reports encrypted with the vault key
   changelog.json Plain-English changes per version (release notes and "What's new")
-  renderer/      The window you see: index.html, styles.css, app.js
+  renderer/      The window you see: index.html, styles.css, and its code in one file per area
+                 (core.js first, start.js last; index.html loads them in order)
     fonts/       Roboto, bundled so the app looks the same everywhere (SIL Open Font Licence)
 test/            Automatic checks (run with npm test)
 build/icon.png   App icon
@@ -124,7 +125,7 @@ This is what fixes the "browser gets confused about which tenant" problem.
 - A strict Content Security Policy stops any outside script from loading.
 - The tenant table never receives passwords. They stay in the main process. Copy buttons copy them straight to the clipboard, which is cleared after 30 seconds.
 - TenantHop draws its own top bar (`titleBarStyle: 'hidden'`), and Windows/Linux draw the minimise, maximise and close buttons over it (`titleBarOverlay`, recoloured when the theme changes).
-- Each tenant's colour and initials come from its name (`tenantColour()` and `initials()` in `app.js`), so nothing is stored for them.
+- Each tenant's colour and initials come from its name (`tenantColour()` and `initials()` in `renderer/core.js`), so nothing is stored for them.
 - `Ctrl+K` opens a palette built in `paletteItems()`: tenants, "tenant + admin centre" (the last word is matched against `portals.js`), and commands.
 
 ### Activity log and tenant lookup

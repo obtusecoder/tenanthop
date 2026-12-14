@@ -84,6 +84,10 @@ jobs:
           npm install --no-audit --no-fund
           USE=off timeout 120 xvfb-run -a npx electron --no-sandbox test/electron/cache-live.js
           timeout 120 xvfb-run -a npx electron --no-sandbox test/electron/cache-live.js
+      # The real app: starts with an empty data folder, is set up, and every page is opened.
+      # Any error in the window fails the build.
+      - name: App starts
+        run: NODE_PATH="$RUNNER_TEMP/pw/node_modules" timeout 180 xvfb-run -a node test/electron/app-start.js
 
   build:
     needs: test

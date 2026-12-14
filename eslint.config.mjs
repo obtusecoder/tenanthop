@@ -3,6 +3,17 @@
 // Run it with: npm run lint   (the release build runs it too, and fails on any problem).
 // No plugins, so nothing extra is installed into the app for it.
 
+import { readdirSync, readFileSync } from 'node:fs';
+
+// The window's files (src/renderer) are plain scripts that share one set of names, loaded in
+// order by index.html. So each file may use what the others declare at the top level.
+// (test/window-files.test.js checks every shared name is declared once and used.)
+const WINDOW = 'src/renderer';
+const windowFiles = readdirSync(WINDOW).filter((f) => f.endsWith('.js'));
+const declared = (file) =>
+  [...readFileSync(`${WINDOW}/${file}`, 'utf8').matchAll(/^(?:async )?function\*? ?([A-Za-z_$][\w$]*)|^(?:const|let|class) ([A-Za-z_$][\w$]*)/gm)].map((m) => m[1] || m[2]);
+const sharedFrom = (file) => Object.fromEntries(windowFiles.filter((f) => f !== file).flatMap(declared).map((n) => [n, 'readonly']));
+
 const node = {
   require: 'readonly',
   module: 'writable',
@@ -103,8 +114,10 @@ export default [
   { ignores: ['dist/**', 'node_modules/**'] },
   // The app's own code, and the tests: Node (Electron's main side).
   { files: ['src/**/*.js', 'test/**/*.js'], languageOptions: { ecmaVersion: 2024, sourceType: 'commonjs', globals: node }, rules },
-  // The window: plain browser script.
-  { files: ['src/renderer/**/*.js'], languageOptions: { sourceType: 'script', globals: browser } },
+  // The window: plain browser scripts. A name a file declares at the top level is for the others
+  // too, so "never used" is only checked inside functions here.
+  { files: ['src/renderer/**/*.js'], languageOptions: { sourceType: 'script', globals: browser }, rules: { 'no-unused-vars': ['error', { vars: 'local', args: 'none', caughtErrors: 'none' }] } },
+  ...windowFiles.map((f) => ({ files: [`${WINDOW}/${f}`], languageOptions: { globals: sharedFrom(f) } })),
   // Runs inside Microsoft's pages, before they load.
   { files: ['src/tab-preload.js'], languageOptions: { globals: { ...node, ...browser } } },
   // Screen checks: Node, plus code that runs inside the page.

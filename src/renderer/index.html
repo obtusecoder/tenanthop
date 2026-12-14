@@ -130,6 +130,19 @@
 
     <div id="modal-root"></div>
 
-    <script src="app.js"></script>
+    <!-- The window's code, one file per area. They share names, so the order matters: core first, start last. -->
+    <script src="core.js"></script>
+    <script src="tenants.js"></script>
+    <script src="powershell.js"></script>
+    <script src="tenant-actions.js"></script>
+    <script src="tabs.js"></script>
+    <script src="pages.js"></script>
+    <script src="tenant-page.js"></script>
+    <script src="overview.js"></script>
+    <script src="reports.js"></script>
+    <script src="mail-check.js"></script>
+    <script src="settings.js"></script>
+    <script src="palette.js"></script>
+    <script src="start.js"></script>
   </body>
 </html>
