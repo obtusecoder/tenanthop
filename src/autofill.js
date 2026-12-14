@@ -3,7 +3,7 @@
 //
 // It runs in an "isolated world": it can see and change the page, but the
 // page's own scripts cannot see it or the credentials it carries.
-// It only ever runs on Microsoft's sign-in hosts (checked in main.js).
+// It only ever runs on Microsoft's sign-in hosts (checked in main/tabs.js).
 //
 // What it does, step by step:
 //   1. Email page  -> types the admin email and presses Next.

@@ -59,8 +59,11 @@ TenantHop is an **Electron** app. Electron bundles the Chromium browser engine w
 
 ```
 src/
-  main.js        The "main process": the window, tabs, backups, settings
-  preload.js     The narrow bridge between the window and main.js
+  main.js        The "main process": loads its parts (main/) in order and starts the app
+  main/          One file per area: setup (settings), window, tabs, ps (PowerShell), tab-actions,
+                 safety (locking), backup-jobs, app-updates, report-runs, report-files, mail, ipc;
+                 state.js holds what they share
+  preload.js     The narrow bridge between the window and the main process
   vault.js       Saves, loads, encrypts tenants; recycle bin; import/export
   crypto.js      AES-256-GCM encryption and scrypt password hashing
   backups.js     Weekly backups, keeps the newest 6
@@ -97,7 +100,7 @@ build/icon.png   App icon
 - The data key itself is stored in `keyfile.json`, locked by **Windows DPAPI** (or the Linux keyring) through Electron's `safeStorage`. That ties it to your user account on this computer. If you turn on the optional app password, the key is locked with **scrypt** from your password instead.
 - Nothing is written to disk unencrypted. Files are written to a temporary file and then renamed, so a crash mid-save can't corrupt them.
 
-### 2. Isolated tabs (`main.js`)
+### 2. Isolated tabs (`main/tabs.js`)
 
 This is what fixes the "browser gets confused about which tenant" problem.
 
@@ -121,7 +124,7 @@ This is what fixes the "browser gets confused about which tenant" problem.
 
 ### 4. The window (`renderer/`, `preload.js`)
 
-- The window runs with **context isolation and sandboxing** and has no direct access to files or Node.js. It can only ask `main.js` for specific things listed in `preload.js`.
+- The window runs with **context isolation and sandboxing** and has no direct access to files or Node.js. It can only ask the main process for specific things listed in `preload.js` (answered in `main/ipc.js`).
 - A strict Content Security Policy stops any outside script from loading.
 - The tenant table never receives passwords. They stay in the main process. Copy buttons copy them straight to the clipboard, which is cleared after 30 seconds.
 - TenantHop draws its own top bar (`titleBarStyle: 'hidden'`), and Windows/Linux draw the minimise, maximise and close buttons over it (`titleBarOverlay`, recoloured when the theme changes).
@@ -130,7 +133,7 @@ This is what fixes the "browser gets confused about which tenant" problem.
 
 ### Activity log and tenant lookup
 
-- When a tenant's first tab opens, `main.js` records a session in the vault (`activityStart`); when its last tab closes, the session ends (`activityEnd`). Sessions left open by a crash are marked "end unknown" on the next start. Entries over a year old are dropped. It's inside the encrypted vault, so it's never written in plain text.
+- When a tenant's first tab opens, the main process records a session in the vault (`activityStart`); when its last tab closes, the session ends (`activityEnd`). Sessions left open by a crash are marked "end unknown" on the next start. Entries over a year old are dropped. It's inside the encrypted vault, so it's never written in plain text.
 - **Look up** fetches `https://login.microsoftonline.com/<domain>/v2.0/.well-known/openid-configuration`, a public Microsoft address that needs no sign-in, and reads the tenant ID from its `issuer`.
 
 ### Tenant reports (`report/`)
@@ -141,7 +144,7 @@ This is what fixes the "browser gets confused about which tenant" problem.
 - Each part is collected separately; a part that fails is explained in the report and the rest carries on.
 - The page is plain HTML, CSS and a little script with nothing loaded from outside. It's shown in a window with its own session that blocks all network requests.
 - Stored as AES-256-GCM files per report in `reports/` in the data folder: `<id>.meta` (list details), `<id>.report` (the page, gzip) and `<id>.snap` (a small summary: users, admins, licences, mailboxes, groups, devices). The newest `.snap` of a tenant is compared with the next report for "Changes since", and the newest per tenant is searched for people.
-- Reports run through a queue, up to 3 at once (`REPORT_PARALLEL` in main.js). Each one's sign-in (tab sign-in, then Graph and Exchange tokens) takes a turn, one tenant at a time, because it may need you for MFA; reading the tenant then runs alongside the others.
+- Reports run through a queue, up to 3 at once (`REPORT_PARALLEL` in main/report-runs.js). Each one's sign-in (tab sign-in, then Graph and Exchange tokens) takes a turn, one tenant at a time, because it may need you for MFA; reading the tenant then runs alongside the others.
 - **Save as PDF** loads the report in a hidden window and uses Chromium's `printToPDF` with the page's print styles (every tab, light colours).
 
 ### Mail check (`mailcheck.js`, `dnsquery.js`)

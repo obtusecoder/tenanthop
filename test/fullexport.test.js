@@ -35,7 +35,7 @@ function computer() {
   return { vault, reports, settings: JSON.parse(JSON.stringify(DEFAULTS)) };
 }
 const PW = 'correct horse battery';
-// As in main.js: what a new install starts with.
+// As in main/setup.js: what a new install starts with.
 const DEFAULTS = { theme: 'system', backupDir: null, autoLockMinutes: 15, idleCloseHours: 4, checkUpdates: true, bounds: null, reportKeep: 0, passwordDays: 90, weekly: { day: -1, mode: 'remind' } };
 
 async function exportFrom(pc, file, prefs = {}) {
@@ -43,7 +43,7 @@ async function exportFrom(pc, file, prefs = {}) {
   return writeFull(file, { password: PW, appVersion: 'test', vault: pc.vault.fullData(), settings: pc.settings, prefs, reports: list.map((m) => pc.reports.rawParts(m.id)) });
 }
 
-// What main.js does on import (importFull), without the window.
+// What main/report-files.js does on import (importFull), without the window.
 async function importInto(pc, file, password = PW) {
   await readFull(file, password, () => {}); // checked in full first
   let merged = { idMap: {} };
