@@ -332,6 +332,10 @@ async function checkDomain(domain, dns, { dkim = null } = {}) {
     const expected = dkim && dkim.selector1 && dkim.selector2 ? { selector1: String(dkim.selector1).toLowerCase().replace(/\.$/, ''), selector2: String(dkim.selector2).toLowerCase().replace(/\.$/, '') } : null;
     result.dkim = { selector1: sel.selector1, selector2: sel.selector2, enabled: dkim ? !!dkim.enabled : null, expected };
     const usesM365 = result.mx.microsoft || (result.spf && /spf\.protection\.outlook\.com/i.test(result.spf.record));
+    // Only Microsoft 365's DKIM records are known (selector1 and selector2). Mail that goes
+    // through another provider uses that provider's own DKIM names, so it isn't checked.
+    result.dkim.checked = !!(usesM365 || dkim);
+    result.mailHost = mailHostOf(result.mx.hosts);
     if (usesM365 || dkim) {
       const unknownMissing = [];
       for (const s of ['selector1', 'selector2']) {
@@ -398,6 +402,16 @@ async function checkDomain(domain, dns, { dkim = null } = {}) {
   return result;
 }
 
+// The mail provider's own domain, from the first MX host: "mxext1.mailbox.org" -> "mailbox.org",
+// "mx1.example.co.uk" -> "example.co.uk". Empty when there's no MX.
+const TWO_PART = /^(co|com|org|net|ac|gov|ltd|plc|me)\.[a-z]{2}$/;
+function mailHostOf(hosts) {
+  const h = String((hosts || [])[0] || '').toLowerCase().replace(/\.$/, '');
+  const parts = h.split('.').filter(Boolean);
+  if (parts.length < 2) return '';
+  return parts.slice(TWO_PART.test(parts.slice(-2).join('.')) ? -3 : -2).join('.');
+}
+
 const LEVEL_WORDS = { fix: 'MUST FIX', recommended: 'RECOMMENDED', note: 'NOTE' };
 
 // Plain text of what to change, for pasting into a ticket or an email to whoever runs the DNS.
@@ -421,4 +435,4 @@ function fixesText(results) {
   return lines.join('\n').trim();
 }
 
-module.exports = { checkDomain, parseDomains, cleanDomain, countSpf, mergeSpf, spfWithMicrosoft, spfWithAll, dmarcWith, parseDmarc, fixesText, SPF_LIMIT };
+module.exports = { checkDomain, parseDomains, cleanDomain, countSpf, mergeSpf, spfWithMicrosoft, spfWithAll, dmarcWith, parseDmarc, fixesText, mailHostOf, SPF_LIMIT };

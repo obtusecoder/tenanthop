@@ -88,8 +88,12 @@ function mailCheckCard(m) {
   const actions = m.actions || [];
   const fix = actions.filter((a) => a.level === 'fix').length;
   const rec = actions.filter((a) => a.level === 'recommended').length;
+  const dkimSkipped = m.dkim && m.dkim.checked === false;
+  const notChecked = m.mailHost ? `this domain's mail goes through ${m.mailHost}, so its DKIM records are ${m.mailHost}'s, not Microsoft 365's` : "this domain's mail doesn't go through Microsoft 365, so its DKIM records aren't Microsoft 365's";
   const summaryLine =
-    !fix && !rec
+    !fix && !rec && dkimSkipped
+      ? `Nothing to change: SPF and DMARC are in place. DKIM wasn't checked: ${esc(notChecked)}.`
+      : !fix && !rec
       ? 'Nothing to change: SPF, DKIM and DMARC are all in place.'
       : `${[fix && `${fix} ${fix === 1 ? 'thing' : 'things'} must be fixed`, rec && `${rec} ${rec === 1 ? 'change is' : 'changes are'} recommended`].filter(Boolean).join(' and ')}. Do them in this order:`;
   const list = actions
@@ -115,8 +119,12 @@ function mailCheckCard(m) {
     ['MX', m.mx.hosts.length ? `${esc(m.mx.hosts.join(', '))}${m.mx.microsoft ? ' <span class="dim">(Microsoft 365)</span>' : ''}` : '<span class="dim">None</span>'],
     ['SPF', spf.record ? `<span class="mono pre">${esc(spf.record)}</span><span class="sub">${spf.lookups > 10 ? `${spf.lookups} DNS lookups, over the limit of 10` : `${spf.lookups} of the 10 DNS lookups allowed`}${spf.breakdown && spf.breakdown.length ? `: ${esc(spf.breakdown.map((b) => `${b.term} ${b.lookups}`).join(', '))}` : ''}</span>` : '<span class="bad-t">Missing</span>'],
     ['DMARC', dm.record ? `<span class="mono pre">${esc(dm.record)}</span>` : '<span class="bad-t">Missing</span>'],
-    ['DKIM selector1', dkimText('selector1')],
-    ['DKIM selector2', dkimText('selector2')],
+    ...(dkimSkipped
+      ? [['DKIM', `<span class="dim">Not checked: ${esc(notChecked)}.</span>`]]
+      : [
+          ['DKIM selector1', dkimText('selector1')],
+          ['DKIM selector2', dkimText('selector2')],
+        ]),
   ];
   if (dk.enabled != null) rows.push(['DKIM signing', dk.enabled ? 'On in Microsoft 365' : '<span class="bad-t">Off in Microsoft 365</span>']);
   return `<div class="mc"><h3>${esc(m.domain)} ${tag(label, kind)}</h3><p>${summaryLine}</p>

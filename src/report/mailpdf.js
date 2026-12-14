@@ -40,7 +40,9 @@ function renderMailPdf(check, { by = '', logo = '' } = {}) {
   const checkedAt = Number(check && check.checkedAt) || Date.now();
   const forWho = source.from === 'tenant' && source.name ? str(source.name, 200) : '';
   const withChanges = results.filter((r) => r.status !== 'ERROR' && (r.actions || []).length);
-  const fine = results.filter((r) => r.status === 'OK' && !(r.actions || []).length).map((r) => str(r.domain, 253));
+  const fine = results
+    .filter((r) => r.status === 'OK' && !(r.actions || []).length)
+    .map((r) => `${str(r.domain, 253)}${r.dkim && r.dkim.checked === false ? ` (DKIM not checked: mail goes through ${r.mailHost ? str(r.mailHost, 253) : 'another provider'}, not Microsoft 365)` : ''}`);
   const failed = results.filter((r) => r.status === 'ERROR');
   const records = withChanges.reduce((n, r) => n + (r.actions || []).filter((a) => a.change).length, 0);
 

@@ -145,10 +145,16 @@ function stepsBlock(a, domain, r) {
   return `<ol class="mc-steps">${a.steps.map((x) => `<li>${esc(x)}</li>`).join('')}</ol>${open ? `<div class="mc-open">${open}</div>` : ''}`;
 }
 
+// Said when Microsoft 365's DKIM records weren't checked, because the mail goes elsewhere.
+function dkimNotChecked(m) {
+  return m.mailHost ? `this domain's mail goes through ${m.mailHost}, so its DKIM records are ${m.mailHost}'s, not Microsoft 365's` : "this domain's mail doesn't go through Microsoft 365, so its DKIM records aren't Microsoft 365's";
+}
+
 function mailSummary(m) {
   const n = (lv) => m.actions.filter((a) => a.level === lv).length;
   const fix = n('fix');
   const rec = n('recommended');
+  if (!fix && !rec && m.dkim && m.dkim.checked === false) return `Nothing to change: SPF and DMARC are in place. DKIM wasn't checked: ${dkimNotChecked(m)}.`;
   if (!fix && !rec) return 'Nothing to change: SPF, DKIM and DMARC are all in place.';
   const parts = [];
   if (fix) parts.push(`${fix} ${fix === 1 ? 'thing' : 'things'} must be fixed`);
@@ -174,8 +180,12 @@ function mailCard(m, r) {
     ['MX', m.mx.hosts.length ? `${esc(m.mx.hosts.join(', '))}${m.mx.microsoft ? ' <span class="muted">(Microsoft 365)</span>' : ''}` : '<span class="muted">None</span>'],
     ['SPF', spf.record ? `<code class="wrap">${esc(spf.record)}</code><span class="muted small block">${spf.lookups > 10 ? `${spf.lookups} DNS lookups, over the limit of 10` : `${spf.lookups} of the 10 DNS lookups allowed`}${spf.breakdown && spf.breakdown.length ? `: ${esc(spf.breakdown.map((b) => `${b.term} ${b.lookups}`).join(', '))}` : ''}</span>` : missing],
     ['DMARC', dm.record ? `<code class="wrap">${esc(dm.record)}</code>` : missing],
-    ['DKIM selector1', dkimRow('selector1')],
-    ['DKIM selector2', dkimRow('selector2')],
+    ...(dk.checked === false
+      ? [['DKIM', `<span class="muted">Not checked: ${esc(dkimNotChecked(m))}.</span>`]]
+      : [
+          ['DKIM selector1', dkimRow('selector1')],
+          ['DKIM selector2', dkimRow('selector2')],
+        ]),
   ];
   if (dk.enabled != null) rows.push(['DKIM signing', dk.enabled ? 'On in Microsoft 365' : '<span class="bad-text">Off in Microsoft 365</span>']);
   const actions = (m.actions || []).map((a, i) => {

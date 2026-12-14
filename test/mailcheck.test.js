@@ -173,3 +173,24 @@ test('report: mail domains are checked and problems appear in Things to check', 
   const html = render(d, { tenantName: 'Contoso' });
   assert.ok(html.includes('Mail domain checks') && html.includes('Do them in this order'));
 });
+
+test('mail through another provider: DKIM is not checked, and the report says why', async () => {
+  const r = await mc.checkDomain('gsuite.com', fakeDns());
+  assert.equal(r.dkim.checked, false, "Microsoft 365's DKIM records don't apply");
+  assert.equal(r.mailHost, 'google.com');
+  assert.ok(!r.actions.some((a) => /DKIM/.test(a.problem)), 'no DKIM complaints');
+  const good = await mc.checkDomain('good.com', fakeDns());
+  assert.equal(good.dkim.checked, true);
+  const { render } = require('../src/report/render');
+  const d = { generatedAt: Date.now(), org: { name: 'X' }, domains: [], users: [], licences: [], roles: [], groups: [], devices: [], managedDevices: [], security: {}, mailboxes: [], contacts: [], mailUsers: [], mobileDevices: [], transportRules: [], inboundConnectors: [], outboundConnectors: [], dkim: [], mailChecks: [r], recentMail: [], appCreds: [], domainExpiry: [], notes: {}, noteKinds: {}, checks: [] };
+  const html = render(d, { tenantName: 'X', adminUpn: 'a', appVersion: '9' });
+  assert.match(html, /DKIM wasn(?:'|&#39;)t checked: this domain&#39;s mail goes through google\.com/);
+  assert.doesNotMatch(html.slice(html.indexOf('gsuite.com')), /DKIM selector1/);
+});
+
+test('the mail provider is named from its MX host', () => {
+  assert.equal(mc.mailHostOf(['mxext1.mailbox.org', 'mxext2.mailbox.org']), 'mailbox.org');
+  assert.equal(mc.mailHostOf(['mx1.example.co.uk.']), 'example.co.uk');
+  assert.equal(mc.mailHostOf(['aspmx.l.google.com']), 'google.com');
+  assert.equal(mc.mailHostOf([]), '');
+});
