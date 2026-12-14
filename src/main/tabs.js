@@ -8,6 +8,7 @@ const { DEFAULT_START_URL } = require('../vault');
 const autofill = require('../autofill');
 const { portalByKey } = require('../portals');
 const { attach: attachPageCache } = require('../pagecache');
+const SRC_DIR = path.join(__dirname, '..'); // src/, where the app's other files are
 const State = require('./state');
 const Setup = require('./setup');
 const MainWindow = require('./window');
@@ -188,7 +189,7 @@ function createTabView({ tenantId, name, partition, parentId, url, creds, allowP
   const view = new WebContentsView({
     webPreferences: {
       session: ses,
-      preload: path.join(__dirname, 'tab-preload.js'),
+      preload: path.join(SRC_DIR, 'tab-preload.js'),
       // Read by tab-preload.js: whether passkeys / security keys may be used.
       additionalArguments: [`--tenanthop-passkeys=${allowPasskeys ? 'on' : 'off'}`],
       sandbox: true,

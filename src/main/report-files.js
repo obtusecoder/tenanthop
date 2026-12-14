@@ -14,6 +14,7 @@ const { replay } = require('../report/replay');
 const { renderClient } = require('../report/client');
 const { renderMailPdf } = require('../report/mailpdf');
 const { renderOverviewReport } = require('../report/overview');
+const SRC_DIR = path.join(__dirname, '..'); // src/, where the app's other files are
 const State = require('./state');
 const Setup = require('./setup');
 const MainWindow = require('./window');
@@ -415,7 +416,7 @@ function openReportWindow(id, part) {
     minWidth: 640,
     minHeight: 400,
     title: `${meta.tenantName} – report`,
-    icon: path.join(__dirname, '..', 'build', 'icon.png'),
+    icon: path.join(SRC_DIR, '..', 'build', 'icon.png'),
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#0e1012' : '#eceeef',
     autoHideMenuBar: true,
     webPreferences: { session: getReportSession(), sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: false },

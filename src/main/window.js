@@ -4,6 +4,7 @@
 
 const { BrowserWindow, nativeTheme } = require('electron');
 const path = require('path');
+const SRC_DIR = path.join(__dirname, '..'); // src/, where the app's other files are
 const State = require('./state');
 const Setup = require('./setup');
 const ReportFiles = require('./report-files');
@@ -41,9 +42,9 @@ function createWindow() {
     titleBarStyle: 'hidden',
     titleBarOverlay: overlayColors(),
     show: false,
-    icon: path.join(__dirname, '..', 'build', 'icon.png'),
+    icon: path.join(SRC_DIR, '..', 'build', 'icon.png'),
     webPreferences: {
-      preload: path.join(__dirname, 'preload.js'),
+      preload: path.join(SRC_DIR, 'preload.js'),
       contextIsolation: true,
       sandbox: true,
       nodeIntegration: false,
@@ -53,7 +54,7 @@ function createWindow() {
   if (b.maximized) State.win.maximize();
   State.win.webContents.on('did-finish-load', () => State.win.webContents.setZoomFactor(textZoom()));
   State.win.once('ready-to-show', () => State.win.show());
-  State.win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
+  State.win.loadFile(path.join(SRC_DIR, 'renderer', 'index.html'));
 
   nativeTheme.on('updated', () => {
     try {

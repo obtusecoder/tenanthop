@@ -7,6 +7,7 @@ const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
 const updates = require('../updates');
+const SRC_DIR = path.join(__dirname, '..'); // src/, where the app's other files are
 const State = require('./state');
 const Setup = require('./setup');
 const MainWindow = require('./window');
@@ -79,7 +80,7 @@ let installing = false;
 
 function loadChangelog() {
   try {
-    return JSON.parse(fs.readFileSync(path.join(__dirname, 'changelog.json'), 'utf8'));
+    return JSON.parse(fs.readFileSync(path.join(SRC_DIR, 'changelog.json'), 'utf8'));
   } catch {
     return [];
   }

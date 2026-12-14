@@ -48,3 +48,12 @@ test('main process: every part is loaded by main.js, in order', () => {
   assert.equal(loaded[0], 'state');
   assert.equal(loaded[1], 'setup');
 });
+
+test('main process: paths to the app\'s files start from src/, not the part\'s own folder', () => {
+  // The parts are in src/main/; preload.js, renderer/, changelog.json and the rest are in src/.
+  for (const f of fs.readdirSync(path.join(SRC, 'main'))) {
+    const text = fs.readFileSync(path.join(SRC, 'main', f), 'utf8');
+    const uses = text.split('\n').filter((l) => l.includes('__dirname'));
+    for (const l of uses) assert.match(l, /^const SRC_DIR = path\.join\(__dirname, '\.\.'\);/, `${f}: ${l.trim()}`);
+  }
+});
