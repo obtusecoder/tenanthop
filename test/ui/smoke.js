@@ -12,7 +12,7 @@ const ROOT = path.join(__dirname, '..', '..');
 const PAGE = `file://${path.join(ROOT, 'src', 'renderer', 'index.html')}`;
 const shots = process.argv[2] || '';
 
-// A real mail check result for a made-up domain with no DMARC and no DKIM.
+// Real mail check results for made-up domains: Microsoft 365 with no DMARC and no DKIM, and other providers.
 async function mailResult() {
   const { checkDomain, fixesText } = require('../../src/mailcheck');
   const recs = {
@@ -22,6 +22,9 @@ async function mailResult() {
   const dns = { txt: get('txt'), mx: get('mx'), cname: get('cname') };
   const results = [await checkDomain('contoso.com', dns, { dkim: { enabled: false, selector1: 'selector1-contoso-com._domainkey.contoso.onmicrosoft.com', selector2: 'selector2-contoso-com._domainkey.contoso.onmicrosoft.com' } }), await checkDomain('contoso.com', dns)];
   results[1].domain = 'contoso.co.uk';
+  // Other mail providers: records to add, one recommended, and one TenantHop doesn't know.
+  const { fakeDns } = require('../mailcheck-fixture');
+  for (const d of ['mbo.org.uk', 'tuta.example', 'proton.example', 'gsuite.com', 'isp.example']) results.push(await checkDomain(d, fakeDns()));
   return { results, checkedAt: Date.now(), source: { from: 'tenant', tenantId: 't1', name: 'Contoso Ltd' }, fixesText: fixesText(results) };
 }
 

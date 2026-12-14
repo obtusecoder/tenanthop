@@ -87,9 +87,11 @@ test('DKIM on/off known but not the exact values: records present means just tur
   assert.ok(!r.actions.some((a) => a.change && a.change.type === 'CNAME'), 'nothing to change in DNS when values are unknown and both exist');
 });
 
-test('a domain not on Microsoft 365 gets no DKIM complaints', async () => {
+test('a Google Workspace domain with its DKIM record is OK, and no Microsoft 365 DKIM is asked for', async () => {
   const r = await mc.checkDomain('gsuite.com', fakeDns());
   assert.equal(r.status, 'OK', text(r));
+  assert.equal(r.mx.provider, 'Google Workspace');
+  assert.deepEqual(r.dkim.rows.map((x) => [x.name, x.state]), [['google._domainkey', 'ok']]);
 });
 
 test('failed DNS lookups are never reported as missing records', async () => {
@@ -174,18 +176,81 @@ test('report: mail domains are checked and problems appear in Things to check', 
   assert.ok(html.includes('Mail domain checks') && html.includes('Do them in this order'));
 });
 
-test('mail through another provider: DKIM is not checked, and the report says why', async () => {
-  const r = await mc.checkDomain('gsuite.com', fakeDns());
-  assert.equal(r.dkim.checked, false, "Microsoft 365's DKIM records don't apply");
-  assert.equal(r.mailHost, 'google.com');
+test('a provider TenantHop does not know: DKIM is not checked, and the screen and report say why', async () => {
+  const r = await mc.checkDomain('isp.example', fakeDns());
+  assert.equal(r.status, 'OK', text(r));
+  assert.equal(r.dkim.checked, false);
+  assert.match(r.dkim.note, /goes through smallisp\.net, and TenantHop doesn't know its DKIM record names/);
   assert.ok(!r.actions.some((a) => /DKIM/.test(a.problem)), 'no DKIM complaints');
-  const good = await mc.checkDomain('good.com', fakeDns());
-  assert.equal(good.dkim.checked, true);
+  const yahoo = await mc.checkDomain('yahoo.example', fakeDns());
+  assert.match(yahoo.dkim.note, /goes through Yahoo,/, 'named, not yahoodns.net');
+  const keyed = await mc.checkDomain('keyed.example', fakeDns());
+  assert.deepEqual(keyed.dkim.rows.map((x) => [x.name, x.state]), [['default._domainkey', 'ok']], 'found under a common name');
   const { render } = require('../src/report/render');
   const d = { generatedAt: Date.now(), org: { name: 'X' }, domains: [], users: [], licences: [], roles: [], groups: [], devices: [], managedDevices: [], security: {}, mailboxes: [], contacts: [], mailUsers: [], mobileDevices: [], transportRules: [], inboundConnectors: [], outboundConnectors: [], dkim: [], mailChecks: [r], recentMail: [], appCreds: [], domainExpiry: [], notes: {}, noteKinds: {}, checks: [] };
   const html = render(d, { tenantName: 'X', adminUpn: 'a', appVersion: '9' });
-  assert.match(html, /DKIM wasn(?:'|&#39;)t checked: this domain&#39;s mail goes through google\.com/);
-  assert.doesNotMatch(html.slice(html.indexOf('gsuite.com')), /DKIM selector1/);
+  assert.match(html, /DKIM wasn(?:'|&#39;)t checked: this domain&#39;s mail goes through smallisp\.net/);
+  assert.doesNotMatch(html.slice(html.indexOf('isp.example')), /DKIM selector1/);
+});
+
+test('mail checks saved before providers were known still show the same', () => {
+  const old = { domain: 'a.com', mailHost: 'mailbox.org', dkim: { selector1: '', selector2: '', checked: false } };
+  assert.match(mc.dkimView(old).note, /goes through mailbox\.org/);
+  const m365 = { domain: 'b.com', dkim: { selector1: 'x', selector2: '', expected: null } };
+  assert.deepEqual(mc.dkimView(m365).rows.map((r) => r.state), ['ok', 'missing']);
+});
+
+test('mailbox.org with no DKIM: each record to add, with its value', async () => {
+  const r = await mc.checkDomain('mbo.org.uk', fakeDns());
+  assert.equal(r.status, 'FIX');
+  const adds = r.actions.filter((a) => a.change && a.change.type === 'CNAME');
+  assert.deepEqual(adds.map((a) => [a.level, a.change.host, a.change.value]), [1, 2, 3, 4].map((n) => ['fix', `MBO000${n}._domainkey`, `mbo000${n}._domainkey.mailbox.org`]));
+  assert.match(adds[0].problem, /mail goes through mailbox\.org/);
+  assert.ok(r.actions.some((a) => a.level === 'note' && /check DKIM is turned on in mailbox\.org/.test(a.problem)));
+  assert.ok(!r.actions.some((a) => /Microsoft 365/.test(a.problem)), 'nothing about Microsoft 365');
+});
+
+test('Tuta with one of two records: the other is recommended; SPF gets Tuta added', async () => {
+  const r = await mc.checkDomain('tuta.example', fakeDns());
+  const s2 = r.actions.find((a) => a.change && a.change.host === 's2._domainkey');
+  assert.deepEqual([s2.level, s2.change.value], ['recommended', 's2.domainkey.tutanota.de']);
+  assert.match(s2.problem, /signs with the other one for now/);
+  assert.ok(!r.actions.some((a) => a.level === 'note' && /turned on/.test(a.problem)), 'DKIM is clearly on already');
+  const spf = r.actions.find((a) => a.change && a.change.host === '@');
+  assert.match(spf.problem, /SPF doesn't include Tuta/);
+  assert.equal(spf.change.value, 'v=spf1 ip4:6.6.6.6 include:spf.tutanota.de -all');
+});
+
+test('iCloud: a record pointing elsewhere is fixed, and a missing SPF uses iCloud\'s include', async () => {
+  const r = await mc.checkDomain('icloud.example', fakeDns());
+  const dk = r.actions.find((a) => a.change && a.change.host === 'sig1._domainkey');
+  assert.deepEqual([dk.level, dk.change.action, dk.change.value], ['fix', 'REPLACE', 'sig1.dkim.icloud.example.at.icloudmailadmin.com']);
+  const spf = r.actions.find((a) => a.change && a.change.host === '@');
+  assert.equal(spf.change.value, 'v=spf1 include:icloud.com -all');
+  assert.deepEqual(r.dkim.rows.map((x) => x.state), ['wrong']);
+});
+
+test('Proton: values differ per domain, so it says where to copy them from', async () => {
+  const r = await mc.checkDomain('proton.example', fakeDns());
+  const dk = r.actions.filter((a) => /DKIM/.test(a.problem));
+  assert.equal(dk.length, 1, 'one action for the three records');
+  assert.equal(dk[0].change, null, 'no made-up values');
+  assert.match(dk[0].problem, /protonmail\._domainkey, protonmail2\._domainkey and protonmail3\._domainkey are missing/);
+  assert.match(dk[0].how, /Domain names, Review, then the DKIM tab/);
+});
+
+test('Zoho: the record is found under one of the usual names', async () => {
+  const r = await mc.checkDomain('zoho.example', fakeDns());
+  assert.equal(r.status, 'OK', text(r));
+  assert.deepEqual(r.dkim.rows.map((x) => [x.name, x.provider]), [['zmail._domainkey', 'Zoho Mail']]);
+});
+
+test('a provider SPF allows to send but the MX does not point to is checked too, as recommended', async () => {
+  const r = await mc.checkDomain('good.com', require('./mailcheck-fixture').fakeDnsWith({ 'good.com': { mx: [{ exchange: 'good-com.mail.protection.outlook.com', priority: 0 }], txt: [['v=spf1 include:spf.protection.outlook.com include:_spf.google.com -all']] } }), { dkim: { enabled: true, selector1: 'selector1-good-com._domainkey.good.onmicrosoft.com', selector2: 'selector2-good-com._domainkey.good.onmicrosoft.com' } });
+  const g = r.actions.find((a) => /Google Workspace/.test(a.problem));
+  assert.equal(g.level, 'recommended');
+  assert.match(g.problem, /SPF allows Google Workspace to send/);
+  assert.deepEqual(r.dkim.providers, ['Microsoft 365', 'Google Workspace']);
 });
 
 test('the mail provider is named from its MX host', () => {

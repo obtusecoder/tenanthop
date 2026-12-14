@@ -29,7 +29,7 @@ function renderMailCheck(el) {
   el.innerHTML = `
       <div class="doc">
         <div class="doc-head"><div class="dt"><h2>Mail check</h2>
-          <p class="muted">Checks a domain's mail records in public DNS: MX, SPF (including the 10-lookup limit), DMARC and the Microsoft 365 DKIM records. Anything wrong comes with the exact record to add or change at the DNS host. Nothing is changed, and no sign-in is needed.</p></div></div>
+          <p class="muted">Checks a domain's mail records in public DNS: MX, SPF (including the 10-lookup limit), DMARC and DKIM, for Microsoft 365 and other common mail providers. Anything wrong comes with the exact record to add or change at the DNS host. Nothing is changed, and no sign-in is needed.</p></div></div>
         <div class="mc-form">
           <form id="mc-type" class="row" novalidate>
             <input id="mc-input" placeholder="contoso.com, fabrikam.co.uk, or an email address" value="${esc(state.mail.text)}" autocomplete="off" spellcheck="false" />
@@ -145,16 +145,25 @@ function stepsBlock(a, domain, r) {
   return `<ol class="mc-steps">${a.steps.map((x) => `<li>${esc(x)}</li>`).join('')}</ol>${open ? `<div class="mc-open">${open}</div>` : ''}`;
 }
 
-// Said when Microsoft 365's DKIM records weren't checked, because the mail goes elsewhere.
-function dkimNotChecked(m) {
-  return m.mailHost ? `this domain's mail goes through ${m.mailHost}, so its DKIM records are ${m.mailHost}'s, not Microsoft 365's` : "this domain's mail doesn't go through Microsoft 365, so its DKIM records aren't Microsoft 365's";
+// The DKIM rows for Current records: one per record looked for, with whose it is.
+function dkimRows(m) {
+  const rows = (m.dkim && m.dkim.rows) || [];
+  if (!rows.length) return [['DKIM', `<span class="muted">Not checked: ${esc((m.dkim && m.dkim.note) || '')}</span>`]];
+  return rows.map((r) => {
+    const list = /\s/.test(r.name);
+    const who = r.provider ? ` <span class="muted">(${esc(r.provider)})</span>` : '';
+    const label = list ? 'DKIM' : `DKIM ${esc(r.name.replace(/\._domainkey$/, ''))}`;
+    if (r.state === 'missing') return [label, `<span class="bad-text">Missing</span>${list ? ` <span class="muted">(looked for ${esc(r.name)})</span>` : ''}${who}`];
+    if (r.state === 'wrong') return [label, `<span class="bad-text">Wrong:</span> <code>${esc(r.value)}</code>${who}`];
+    return [label, `<code class="wrap">${esc(r.value)}</code>${who}`];
+  });
 }
 
 function mailSummary(m) {
   const n = (lv) => m.actions.filter((a) => a.level === lv).length;
   const fix = n('fix');
   const rec = n('recommended');
-  if (!fix && !rec && m.dkim && m.dkim.checked === false) return `Nothing to change: SPF and DMARC are in place. DKIM wasn't checked: ${dkimNotChecked(m)}.`;
+  if (!fix && !rec && m.dkim && m.dkim.checked === false) return `Nothing to change: SPF and DMARC are in place. DKIM wasn't checked: ${esc(m.dkim.note || '')}`;
   if (!fix && !rec) return 'Nothing to change: SPF, DKIM and DMARC are all in place.';
   const parts = [];
   if (fix) parts.push(`${fix} ${fix === 1 ? 'thing' : 'things'} must be fixed`);
@@ -170,22 +179,12 @@ function mailCard(m, r) {
   const dm = m.dmarc || {};
   const dk = m.dkim || {};
   const missing = '<span class="bad-text">Missing</span>';
-  const dkimRow = (sel) => {
-    const want = dk.expected && dk.expected[sel];
-    if (!dk[sel]) return missing;
-    if (want && dk[sel] !== want) return `<span class="bad-text">Wrong:</span> <code>${esc(dk[sel])}</code>`;
-    return `<code>${esc(dk[sel])}</code>`;
-  };
+  const dkimLines = dkimRows(m);
   const rows = [
-    ['MX', m.mx.hosts.length ? `${esc(m.mx.hosts.join(', '))}${m.mx.microsoft ? ' <span class="muted">(Microsoft 365)</span>' : ''}` : '<span class="muted">None</span>'],
+    ['MX', m.mx.hosts.length ? `${esc(m.mx.hosts.join(', '))}${m.mx.provider || m.mx.microsoft ? ` <span class="muted">(${esc(m.mx.provider || 'Microsoft 365')})</span>` : ''}` : '<span class="muted">None</span>'],
     ['SPF', spf.record ? `<code class="wrap">${esc(spf.record)}</code><span class="muted small block">${spf.lookups > 10 ? `${spf.lookups} DNS lookups, over the limit of 10` : `${spf.lookups} of the 10 DNS lookups allowed`}${spf.breakdown && spf.breakdown.length ? `: ${esc(spf.breakdown.map((b) => `${b.term} ${b.lookups}`).join(', '))}` : ''}</span>` : missing],
     ['DMARC', dm.record ? `<code class="wrap">${esc(dm.record)}</code>` : missing],
-    ...(dk.checked === false
-      ? [['DKIM', `<span class="muted">Not checked: ${esc(dkimNotChecked(m))}.</span>`]]
-      : [
-          ['DKIM selector1', dkimRow('selector1')],
-          ['DKIM selector2', dkimRow('selector2')],
-        ]),
+    ...dkimLines,
   ];
   if (dk.enabled != null) rows.push(['DKIM signing', dk.enabled ? 'On in Microsoft 365' : '<span class="bad-text">Off in Microsoft 365</span>']);
   const actions = (m.actions || []).map((a, i) => {

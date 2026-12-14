@@ -12,6 +12,35 @@ const SPF_LIMIT = 10;
 const M365_SPF = 'include:spf.protection.outlook.com';
 const SPF_LOOKUP_MECHS = new Set(['include', 'a', 'mx', 'ptr', 'exists']);
 
+// Mail providers whose DKIM record names are known. `mx` picks the provider from a domain's
+// MX hosts; `spf` spots it in an SPF record, and `include` is the SPF include it asks for.
+// `keys` are the DKIM record names (selectors), and where the value is the same pattern for
+// every domain, what it points to. `any`: the name is chosen in the provider's settings, so
+// one record under any of these usual names is enough, and none found may just mean another
+// name was chosen. Yahoo and mail.com aren't here: neither signs mail with DKIM for your own domain.
+const PROVIDERS = [
+  { id: 'google', name: 'Google Workspace', mx: /(^|\.)(google|googlemail)\.com$/, spf: /include:_spf\.google\.com/i, include: () => 'include:_spf.google.com', any: true, keys: [{ sel: 'google' }], where: 'the Google Admin console (admin.google.com): Apps, Google Workspace, Gmail, Authenticate email', type: 'TXT' },
+  { id: 'zoho', name: 'Zoho Mail', mx: /(^|\.)zoho(mail)?\.[a-z.]+$/, spf: /include:(zoho|zohomail)\.[a-z.]+/i, include: (h) => `include:zoho.${(/\.zoho\.([a-z.]+)$/.exec(h) || [])[1] || 'com'}`, any: true, keys: [{ sel: 'zoho' }, { sel: 'zmail' }, { sel: 'default' }], where: 'the Zoho Mail admin console: Domains, the domain, Email configuration, DKIM', type: 'TXT' },
+  { id: 'proton', name: 'Proton Mail', mx: /(^|\.)(protonmail\.ch|proton\.me|proton\.ch)$/, spf: /include:_spf\.protonmail\.ch/i, include: () => 'include:_spf.protonmail.ch', keys: [{ sel: 'protonmail' }, { sel: 'protonmail2' }, { sel: 'protonmail3' }], where: 'Proton Mail: Settings, All settings, Organization, Domain names, Review, then the DKIM tab', type: 'CNAME' },
+  { id: 'mailboxorg', name: 'mailbox.org', mx: /(^|\.)mailbox\.org$/, spf: /include:mailbox\.org/i, include: () => 'include:mailbox.org', keys: [1, 2, 3, 4].map((n) => ({ sel: `MBO000${n}`, value: () => `MBO000${n}._domainkey.mailbox.org` })), where: "mailbox.org's settings for the domain", type: 'CNAME' },
+  { id: 'tuta', name: 'Tuta', mx: /(^|\.)tutanota\.(de|com)$/, spf: /include:spf\.tutanota\.de/i, include: () => 'include:spf.tutanota.de', keys: [1, 2].map((n) => ({ sel: `s${n}`, value: () => `s${n}.domainkey.tutanota.de` })), where: 'Tuta: Settings, Global settings, Custom email domains', type: 'CNAME' },
+  { id: 'icloud', name: 'iCloud Mail', mx: /(^|\.)mail\.icloud\.com$/, spf: /include:icloud\.com/i, include: () => 'include:icloud.com', keys: [{ sel: 'sig1', value: (d) => `sig1.dkim.${d}.at.icloudmailadmin.com` }], where: 'iCloud settings: Custom Email Domain', type: 'CNAME' },
+  { id: 'fastmail', name: 'Fastmail', mx: /(^|\.)messagingengine\.com$/, spf: /include:spf\.messagingengine\.com/i, include: () => 'include:spf.messagingengine.com', keys: [1, 2, 3].map((n) => ({ sel: `fm${n}`, value: (d) => `fm${n}.${d}.dkim.fmhosted.com` })), where: 'Fastmail: Settings, Domains', type: 'CNAME' },
+  { id: 'ionos', name: 'IONOS', mx: /(^|\.)(ionos\.[a-z.]+|kundenserver\.de|1and1\.[a-z.]+)$/, spf: /include:_spf(-[a-z]+)?\.ionos\.[a-z.]+/i, include: null, keys: [1, 2].map((n) => ({ sel: `s${n}-ionos`, value: () => `s${n}.dkim.ionos.com` })), where: "IONOS's DNS settings for the domain", type: 'CNAME' },
+  { id: 'hostinger', name: 'Hostinger Email', mx: /(^|\.)hostinger\.com$/, spf: /include:_spf\.mail\.hostinger\.com/i, include: () => 'include:_spf.mail.hostinger.com', keys: ['a', 'b', 'c'].map((x) => ({ sel: `hostingermail-${x}`, value: () => `hostingermail-${x}.dkim.mail.hostinger.com` })), where: "Hostinger's email settings for the domain", type: 'CNAME' },
+  { id: 'migadu', name: 'Migadu', mx: /(^|\.)migadu\.com$/, spf: /include:spf\.migadu\.com/i, include: () => 'include:spf.migadu.com', keys: [1, 2, 3].map((n) => ({ sel: `key${n}`, value: (d) => `key${n}.${d}._domainkey.migadu.com` })), where: "Migadu's DNS instructions for the domain", type: 'CNAME' },
+  { id: 'privateemail', name: 'Namecheap Private Email', mx: /(^|\.)privateemail\.com$/, spf: /include:spf\.privateemail\.com/i, include: () => 'include:spf.privateemail.com', any: true, keys: [{ sel: 'privateemail' }, { sel: 'default' }], where: "Namecheap's Private Email settings for the domain", type: 'TXT' },
+];
+// Providers with no DKIM for your own domain, named so the result can say who they are.
+const OTHER_NAMES = [
+  [/(^|\.)yahoodns\.net$/, 'Yahoo'],
+  [/(^|\.)mail\.com$/, 'mail.com'],
+];
+// Tried when the provider isn't known, in case DKIM is set up under a common name.
+const COMMON_SELECTORS = ['default', 'dkim', 'mail', 'k1', 's1', 'key1', 'sig1', 'selector1'];
+
+const providerByMx = (host) => PROVIDERS.find((p) => p.mx.test(host)) || null;
+
 class LookupFailed extends Error {}
 
 function cleanDomain(input) {
@@ -93,15 +122,16 @@ async function countSpf(dns, domain, record, depth = 0, cache = new Map()) {
   return { lookups, breakdown: breakdown.sort((a, b) => b.lookups - a.lookups), problems: [...new Set(problems)] };
 }
 
-// Adds Microsoft's include to an SPF record, keeping everything else.
-function spfWithMicrosoft(record) {
+// Adds an include to an SPF record before its ending, keeping everything else.
+function spfWithInclude(record, include) {
   const terms = spfTerms(record);
-  if (terms.some((t) => t.toLowerCase() === M365_SPF)) return record;
+  if (terms.some((t) => t.toLowerCase() === include.toLowerCase())) return record;
   const allAt = terms.findIndex((t) => /^[+\-~?]?all$/i.test(t) || /^redirect=/i.test(t));
-  if (allAt < 0) terms.push(M365_SPF);
-  else terms.splice(allAt, 0, M365_SPF);
+  if (allAt < 0) terms.push(include);
+  else terms.splice(allAt, 0, include);
   return `v=spf1 ${terms.join(' ')}`;
 }
+const spfWithMicrosoft = (record) => spfWithInclude(record, M365_SPF);
 
 // Joins two or more SPF records into one (there must only ever be one).
 function mergeSpf(records) {
@@ -197,12 +227,76 @@ async function checkDomain(domain, dns, { dkim = null } = {}) {
   };
   const act = (level, problem, change, how, extra = {}) => result.actions.push({ level, problem, change: change || null, how: how || '', steps: extra.steps || [], portal: extra.portal || '' });
   const rec = (action, type, host, value) => ({ action, type, host, value });
+  const clean = (v) => String(v || '').toLowerCase().replace(/\.$/, '');
+
+  // A DKIM key at <name>._domainkey: a CNAME (shown as where it points), or a TXT with a key in it.
+  async function lookupKey(name) {
+    const c = await dns.cname(`${name}._domainkey.${domain}`);
+    if (!c.ok && !c.missing) throw new LookupFailed(c.error || 'lookup failed');
+    if (c.ok && c.records.length) return { type: 'CNAME', value: clean(c.records[0]) };
+    const t = await dns.txt(`${name}._domainkey.${domain}`);
+    if (!t.ok && !t.missing) throw new LookupFailed(t.error || 'lookup failed');
+    const key = joinTxt(t.ok ? t.records : []).find((r) => /(^|;)\s*p=|v=DKIM1/i.test(r));
+    return key ? { type: 'TXT', value: key } : null;
+  }
+
+  // One provider's DKIM records: the rows to show, and actions for anything missing or wrong.
+  // A provider found only in SPF may no longer send, so its problems are recommended, not must-fix.
+  async function providerDkim(p, fromMx) {
+    const found = [];
+    for (const k of p.keys) found.push({ k, got: await lookupKey(k.sel) });
+    const name = (k) => `${k.sel}._domainkey`;
+    const level = fromMx && !p.any ? 'fix' : 'recommended';
+    const via = fromMx ? `this domain's mail goes through ${p.name}` : `SPF allows ${p.name} to send as this domain`;
+    const where = p.where;
+    if (p.any) {
+      const hit = found.find((f) => f.got);
+      if (hit) return [{ name: name(hit.k), provider: p.name, value: hit.got.value, state: 'ok' }];
+      const names = p.keys.map(name);
+      const list = names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} or ${names[names.length - 1]}`;
+      act(
+        level,
+        `No ${p.name} DKIM record was found, but ${via}. Without one, ${p.name} can't sign its mail as this domain.`,
+        null,
+        `${p.name} gives each domain its own DKIM record. Turn DKIM on in ${where}, and add the TXT record it shows at the DNS host. TenantHop looked for ${list}: if a different name was chosen in ${p.name}, it can't be seen from here.`
+      );
+      return [{ name: list, provider: p.name, value: '', state: 'missing' }];
+    }
+    const rows = found.map(({ k, got }) => {
+      const want = k.value ? clean(k.value(domain)) : '';
+      return { name: name(k), provider: p.name, value: got ? got.value : '', state: !got ? 'missing' : want && got.type === 'CNAME' && got.value !== want ? 'wrong' : 'ok', want, k };
+    });
+    const missing = rows.filter((r) => r.state === 'missing');
+    for (const r of rows.filter((x) => x.state === 'wrong')) {
+      act(level, `The ${p.name} DKIM record ${r.name} points to the wrong place, so ${p.name} can't sign mail with it.`, rec('REPLACE', 'CNAME', r.name, r.want), 'Change this CNAME record at the DNS host to point here. On Cloudflare, set it to DNS only (grey cloud).');
+    }
+    if (missing.length) {
+      const all = missing.length === rows.length;
+      const lvl = all ? level : 'recommended';
+      const problem = (what) =>
+        all
+          ? `${what}, but ${via}. Without ${rows.length === 1 ? 'it' : 'them'}, ${p.name} can't sign its mail as this domain.`
+          : `${what}. ${p.name} signs with the ${rows.length - missing.length === 1 ? 'other one' : 'others'} for now, but it switches between them, so signing can stop working.`;
+      if (missing.every((r) => r.want)) {
+        for (const r of missing) act(lvl, problem(`The ${p.name} DKIM record ${r.name} is missing`), rec('ADD', 'CNAME', r.name, r.want), 'Add this CNAME record at the DNS host. On Cloudflare, set it to DNS only (grey cloud).');
+        if (all) act('note', `After adding the ${p.name} DKIM ${missing.length === 1 ? 'record' : 'records'}, check DKIM is turned on in ${where}.`, null, '');
+      } else {
+        const names = missing.map((r) => r.name);
+        const what = names.length === 1 ? `The ${p.name} DKIM record ${names[0]} is missing` : `The ${p.name} DKIM records ${names.slice(0, -1).join(', ')} and ${names[names.length - 1]} are missing`;
+        act(lvl, problem(what), null, `${p.name} gives each domain its own DKIM values. Copy them into new ${p.type} records with the same names at the DNS host. They're in ${where}.`);
+      }
+    }
+    return rows.map(({ name: n, provider, value, state, want }) => ({ name: n, provider, value, state, want }));
+  }
 
   try {
     // ---- MX
     const mx = (await must(dns.mx(domain))) || [];
     result.mx.hosts = mx.sort((a, b) => a.priority - b.priority).map((m) => String(m.exchange || '').toLowerCase());
     result.mx.microsoft = result.mx.hosts.some((h) => /\.mail\.protection\.outlook\.com$|\.mx\.microsoft$/.test(h));
+    const mxProvider = result.mx.microsoft ? null : result.mx.hosts.map(providerByMx).find(Boolean) || null;
+    result.mx.provider = result.mx.microsoft ? 'Microsoft 365' : mxProvider ? mxProvider.name : '';
+    const mxHost = mxProvider ? result.mx.hosts.find((h) => mxProvider.mx.test(h)) : '';
     if (!mx.length) {
       act('note', "This domain has no MX record, so it can't receive mail.", null, 'Nothing to change if the domain is only used for sending, or not used for mail at all. If it should receive mail through Microsoft 365:', {
         portal: 'domains',
@@ -215,12 +309,12 @@ async function checkDomain(domain, dns, { dkim = null } = {}) {
     const spfRecords = txt.filter((r) => /^v=spf1(\s|$)/i.test(r));
     if (!spfRecords.length) {
       result.spf = { record: '', lookups: 0, breakdown: [] };
-      act(
-        'fix',
-        "There's no SPF record, so receiving mail servers can't tell which servers are allowed to send as this domain.",
-        rec('ADD', 'TXT', '@', `v=spf1 ${M365_SPF} -all`),
-        'Add this TXT record. If anything else sends mail as this domain (a website, a mailing list service, a scanner using another provider), add its include before -all.'
-      );
+      const noSpf = "There's no SPF record, so receiving mail servers can't tell which servers are allowed to send as this domain.";
+      const others = 'If anything else sends mail as this domain (a website, a mailing list service, a scanner using another provider), add its include before -all.';
+      const host = mailHostOf(result.mx.hosts);
+      if (mxProvider && mxProvider.include) act('fix', noSpf, rec('ADD', 'TXT', '@', `v=spf1 ${mxProvider.include(mxHost)} -all`), `Add this TXT record, which allows ${mxProvider.name} to send. ${others}`);
+      else if (mxProvider || (host && !result.mx.microsoft)) act('fix', noSpf, null, `Add an SPF record (a TXT record starting v=spf1) listing the servers that send as this domain. ${mxProvider ? mxProvider.name : host} gives the include to use for its servers.`);
+      else act('fix', noSpf, rec('ADD', 'TXT', '@', `v=spf1 ${M365_SPF} -all`), `Add this TXT record. ${others}`);
     } else {
       const merged = spfRecords.length > 1 ? mergeSpf(spfRecords) : spfRecords[0];
       const count = await countSpf(dns, domain, merged);
@@ -236,6 +330,9 @@ async function checkDomain(domain, dns, { dkim = null } = {}) {
       if (result.mx.microsoft && !/include:spf\.protection\.outlook\.com/i.test(merged) && !hasRedirect) {
         mustFix.push("SPF doesn't include Microsoft 365, but this domain's mail goes through Microsoft 365, so mail sent from it can fail SPF.");
         suggested = spfWithMicrosoft(suggested);
+      } else if (mxProvider && mxProvider.include && !mxProvider.spf.test(merged) && !hasRedirect) {
+        mustFix.push(`SPF doesn't include ${mxProvider.name}, but this domain's mail goes through ${mxProvider.name}, so mail sent from it can fail SPF.`);
+        suggested = spfWithInclude(suggested, mxProvider.include(mxHost));
       }
       if (/^\+?all$/i.test(allTerm)) {
         mustFix.push('SPF ends with +all, which allows any server in the world to send as this domain.');
@@ -332,11 +429,13 @@ async function checkDomain(domain, dns, { dkim = null } = {}) {
     const expected = dkim && dkim.selector1 && dkim.selector2 ? { selector1: String(dkim.selector1).toLowerCase().replace(/\.$/, ''), selector2: String(dkim.selector2).toLowerCase().replace(/\.$/, '') } : null;
     result.dkim = { selector1: sel.selector1, selector2: sel.selector2, enabled: dkim ? !!dkim.enabled : null, expected };
     const usesM365 = result.mx.microsoft || (result.spf && /spf\.protection\.outlook\.com/i.test(result.spf.record));
-    // Only Microsoft 365's DKIM records are known (selector1 and selector2). Mail that goes
-    // through another provider uses that provider's own DKIM names, so it isn't checked.
-    result.dkim.checked = !!(usesM365 || dkim);
     result.mailHost = mailHostOf(result.mx.hosts);
+    const rows = [];
     if (usesM365 || dkim) {
+      for (const s of ['selector1', 'selector2']) {
+        const want = expected && expected[s];
+        rows.push({ name: `${s}._domainkey`, provider: 'Microsoft 365', value: sel[s], state: !sel[s] ? 'missing' : want && sel[s] !== want ? 'wrong' : 'ok' });
+      }
       const unknownMissing = [];
       for (const s of ['selector1', 'selector2']) {
         const want = expected && expected[s];
@@ -386,6 +485,29 @@ async function checkDomain(domain, dns, { dkim = null } = {}) {
         act('note', "Both DKIM records are in place. Whether signing is turned on can only be seen with a report for the tenant, or in the Defender portal:", null, '', { portal: 'dkim', steps: turnOn.slice(0, 3) });
       }
     }
+
+    // ---- DKIM (other providers): the one the MX points to, and any others SPF lets send.
+    const spfRecord = (result.spf && result.spf.record) || '';
+    const others = [];
+    if (mxProvider) others.push({ p: mxProvider, fromMx: true });
+    for (const p of PROVIDERS) if (p !== mxProvider && p.spf.test(spfRecord)) others.push({ p, fromMx: false });
+    for (const o of others) rows.push(...(await providerDkim(o.p, o.fromMx)));
+    if (!usesM365 && !dkim && !others.length) {
+      // Not a provider TenantHop knows: look under a few common names, in case it's there anyway.
+      for (const name of COMMON_SELECTORS) {
+        const k = await lookupKey(name);
+        if (k) rows.push({ name: `${name}._domainkey`, provider: '', value: k.value, state: 'ok' });
+      }
+    }
+    result.dkim.rows = rows;
+    result.dkim.checked = rows.length > 0;
+    result.dkim.providers = [...(usesM365 || dkim ? ['Microsoft 365'] : []), ...others.map((o) => o.p.name)];
+    if (!rows.length) {
+      const named = (OTHER_NAMES.find(([re]) => result.mx.hosts.some((h) => re.test(h))) || [])[1] || result.mailHost;
+      result.dkim.note = named
+        ? `this domain's mail goes through ${named}, and TenantHop doesn't know its DKIM record names. Check ${named}'s settings to see whether DKIM is on.`
+        : "this domain has no MX record, and its SPF doesn't name a mail provider TenantHop knows.";
+    }
   } catch (e) {
     if (!(e instanceof LookupFailed)) throw e;
     result.status = 'ERROR';
@@ -412,6 +534,23 @@ function mailHostOf(hosts) {
   return parts.slice(TWO_PART.test(parts.slice(-2).join('.')) ? -3 : -2).join('.');
 }
 
+
+// What to show for DKIM, for results of any age: { rows: [{name, provider, value, state}], note }.
+// `note` (when set) says why DKIM wasn't checked. Results from before 2.7.1 have no rows.
+function dkimView(m) {
+  const dk = (m && m.dkim) || {};
+  if (Array.isArray(dk.rows)) return { rows: dk.rows, note: dk.rows.length ? '' : dk.note || "this domain's mail provider isn't one TenantHop knows." };
+  if (dk.checked === false) {
+    const host = m.mailHost;
+    return { rows: [], note: host ? `this domain's mail goes through ${host}, so its DKIM records are ${host}'s, not Microsoft 365's.` : "this domain's mail doesn't go through Microsoft 365, so its DKIM records aren't Microsoft 365's." };
+  }
+  const rows = ['selector1', 'selector2'].map((s) => {
+    const want = dk.expected && dk.expected[s];
+    return { name: `${s}._domainkey`, provider: 'Microsoft 365', value: dk[s] || '', state: !dk[s] ? 'missing' : want && dk[s] !== want ? 'wrong' : 'ok' };
+  });
+  return { rows, note: '' };
+}
+
 const LEVEL_WORDS = { fix: 'MUST FIX', recommended: 'RECOMMENDED', note: 'NOTE' };
 
 // Plain text of what to change, for pasting into a ticket or an email to whoever runs the DNS.
@@ -435,4 +574,4 @@ function fixesText(results) {
   return lines.join('\n').trim();
 }
 
-module.exports = { checkDomain, parseDomains, cleanDomain, countSpf, mergeSpf, spfWithMicrosoft, spfWithAll, dmarcWith, parseDmarc, fixesText, mailHostOf, SPF_LIMIT };
+module.exports = { checkDomain, parseDomains, cleanDomain, countSpf, mergeSpf, spfWithMicrosoft, spfWithInclude, dkimView, PROVIDERS, spfWithAll, dmarcWith, parseDmarc, fixesText, mailHostOf, SPF_LIMIT };
