@@ -141,6 +141,12 @@ async function mailResult() {
     });
     await page.click('#detail-toggle');
     for (const p of ['tenants', 'reports', 'mail', 'activity', 'settings']) await step(`page-${p}`, () => page.click(`.menu [data-go=${p}]`));
+    await step('settings-data-check', async () => {
+      await page.click('[data-datacheck]');
+      await page.waitForSelector('.dc-list li');
+      if ((await page.$$('.dc-list li')).length !== 3) throw new Error('Saved data check should list 3 results');
+      await closeModal();
+    });
     await step('backup-bring-back', async () => {
       await page.waitForSelector('[data-bk-parts]');
       await page.click('[data-bk-parts]');

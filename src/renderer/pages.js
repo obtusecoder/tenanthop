@@ -50,19 +50,49 @@ api.on('app:update', (u) => {
 function whatsNewHtml(entries) {
   return entries.map((e) => `<h3>Version ${esc(e.version)}</h3><ul>${e.changes.map((c) => `<li>${esc(c)}</li>`).join('')}</ul>`).join('');
 }
-async function showWhatsNew(w) {
-  await modal(
-    `<div class="whats-new"><h2>What's new in TenantHop ${esc(w.version)}</h2>${whatsNewHtml(w.entries)}
+async function showWhatsNew(w, { checkData = false } = {}) {
+  const done = modal(
+    `<div class="whats-new"><h2>What's new in TenantHop ${esc(w.version)}</h2>${checkData ? '<div class="dc-box" data-dc><p class="muted"><span class="spinner"></span> Checking your saved data opens…</p></div>' : ''}${whatsNewHtml(w.entries)}
         <div class="modal-actions"><button class="btn primary" data-cancel>OK</button></div></div>`,
     () => {}
   );
+  if (checkData) fillDataCheck($('[data-dc]'), 'Checked after updating');
+  await done;
 }
 async function maybeShowWhatsNew() {
   const w = state.app && state.app.whatsNew;
   if (!w || state.whatsNewShown) return;
   state.whatsNewShown = true;
   call('app:whatsNewSeen').catch(() => {});
-  await showWhatsNew(w);
+  await showWhatsNew(w, { checkData: true });
+}
+
+// ---- saved data check: tenants and logins, reports and backups still open
+const DC_LEVEL = { ok: ['Fine', 'ok'], warn: ['Look at this', 'warn'], bad: ['Problem', 'bad'] };
+function dataCheckHtml(r, title) {
+  const head = r.level === 'ok' ? 'Everything opens.' : r.level === 'warn' ? 'Everything opens, but look at the items marked below.' : 'Something didn\'t open. See below.';
+  return `<h3>${esc(title)}</h3><p>${head}</p><ul class="dc-list">${r.items
+    .map((i) => `<li><span class="pill ${DC_LEVEL[i.level][1]}">${DC_LEVEL[i.level][0]}</span><b>${esc(i.what)}</b><span>${esc(i.text)}</span></li>`)
+    .join('')}</ul>`;
+}
+async function fillDataCheck(box, title) {
+  if (!box) return;
+  try {
+    const r = await call('app:dataCheck');
+    box.innerHTML = dataCheckHtml(r, title);
+  } catch (ex) {
+    box.innerHTML = `<h3>${esc(title)}</h3><p class="error">The check couldn't run: ${esc(friendly(ex))}</p>`;
+  }
+}
+async function showDataCheck() {
+  const done = modal(
+    `<div class="whats-new"><h2>Check saved data</h2><p class="muted">Opens your tenants and logins, each tenant's newest report, and the newest backup, to make sure they still work. Nothing is changed.</p>
+        <div class="dc-box" data-dc><p class="muted"><span class="spinner"></span> Checking…</p></div>
+        <div class="modal-actions"><button class="btn primary" data-cancel>OK</button></div></div>`,
+    () => {}
+  );
+  fillDataCheck($('[data-dc]'), 'Result');
+  await done;
 }
 async function showChangelog() {
   try {

@@ -7,6 +7,7 @@ const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
 const updates = require('../updates');
+const { checkSavedData } = require('../datacheck');
 const SRC_DIR = path.join(__dirname, '..'); // src/, where the app's other files are
 const State = require('./state');
 const Setup = require('./setup');
@@ -100,6 +101,21 @@ function noteVersionAfterStart() {
   Setup.saveSettings();
 }
 
+// Checks the saved data opens: after an update (with What's new) and from Settings.
+function savedDataCheck() {
+  State.vault.requireUnlocked();
+  State.backups.setDir(Setup.backupDir());
+  return checkSavedData({
+    vault: State.vault,
+    reports: State.reports,
+    backups: State.backups,
+    backupDir: Setup.backupDir(),
+    chosenDir: State.settings.backupDir || '',
+    copyDir: State.settings.backupCopyDir || '',
+    isWritable: Setup.isWritable,
+  });
+}
+
 // Downloads the new version, checks it, then installs it and restarts TenantHop.
 async function installUpdate() {
   if (!State.latestUpdate) throw new Error('NO_UPDATE');
@@ -139,4 +155,4 @@ async function installUpdate() {
   }
 }
 
-Object.assign(module.exports, { checkForUpdates, installUpdate, loadChangelog, noteVersionAfterStart, scheduleUpdateChecks });
+Object.assign(module.exports, { checkForUpdates, installUpdate, loadChangelog, noteVersionAfterStart, savedDataCheck, scheduleUpdateChecks });

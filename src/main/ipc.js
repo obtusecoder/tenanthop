@@ -467,6 +467,7 @@ function registerIpc() {
     State.pendingWhatsNew = null;
   });
   handle('app:changelog', () => AppUpdates.loadChangelog());
+  handle('app:dataCheck', () => AppUpdates.savedDataCheck());
   handle('app:openRelease', (url) => {
     if (!updates.isReleaseUrl(url)) throw new Error('FORBIDDEN');
     return shell.openExternal(url);

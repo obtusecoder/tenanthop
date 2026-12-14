@@ -103,7 +103,8 @@ function renderSettings(el) {
         `<p>TenantHop ${esc(a.version)}${a.update ? `. Version ${esc(a.update.version)} is available.` : ''}</p>
            <p class="muted small" data-last-check>${lastCheckText()}</p>
            <div class="row"><label class="check flat"><input type="checkbox" data-upd ${a.checkUpdates ? 'checked' : ''} /> Check for new versions automatically</label></div>
-           <div class="row">${a.update ? `<button class="btn small primary" data-upd-install>${a.update.canInstall ? `Update now to ${esc(a.update.version)}` : `Download ${esc(a.update.version)}`}</button>` : ''}<button class="btn small" data-upd-now>Check now</button><button class="btn small" data-changelog>What's new</button></div>`
+           <div class="row">${a.update ? `<button class="btn small primary" data-upd-install>${a.update.canInstall ? `Update now to ${esc(a.update.version)}` : `Download ${esc(a.update.version)}`}</button>` : ''}<button class="btn small" data-upd-now>Check now</button><button class="btn small" data-changelog>What's new</button><button class="btn small" data-datacheck title="Make sure your tenants, logins, reports and backups still open">Check saved data…</button></div>
+           <p class="hint">After an update, TenantHop checks your saved data still opens and shows the result with What's new.</p>`
       )}
         ${sec(
         'Privacy',
@@ -315,6 +316,7 @@ function renderSettings(el) {
     }
   };
   $('[data-changelog]', el).onclick = showChangelog;
+  $('[data-datacheck]', el).onclick = showDataCheck;
   $('[data-upd-now]', el).onclick = checkUpdatesNow;
   const inst = $('[data-upd-install]', el);
   if (inst)
