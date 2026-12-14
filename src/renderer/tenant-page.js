@@ -234,7 +234,7 @@ function renderTenantPage(el) {
                       const cost = l.counted ? (l.spare + l.blocked) * (prices[l.name] || 0) : 0;
                       return `<tr class="${l.counted ? '' : 'uncounted'}"><td>${esc(l.name)}${l.counted ? '' : ` <span class="hb">${esc(licenceKind(l))}</span>`}${l.blocked ? ` <span class="muted small">${l.blocked} on blocked users</span>` : ''}</td><td class="num">${l.total}</td><td class="num">${l.used}</td><td class="num">${l.spare ? (l.counted ? `<span class="warn-text">${l.spare}</span>` : l.spare) : ''}</td><td class="num">${cost ? esc(money(cost)) : '<span class="muted">—</span>'}</td></tr>`;
                     })
-                    .join('')}</tbody></table></section>`
+                    .join('')}</tbody></table>${licenceHistoryHtml(t, lic, mine)}</section>`
               : ''
           }
           </div>
@@ -325,6 +325,7 @@ function renderTenantPage(el) {
         if (x) tidyPlan(t, x, r);
       })
   );
+  bindLicenceHistory(el, t, mine);
   // Compare with any earlier report.
   const since = $('[data-tp-since]', el);
   if (since && r)
@@ -338,6 +339,135 @@ function renderTenantPage(el) {
         box.innerHTML = `<p class="muted">${esc(friendly(ex))}</p>`;
       }
     };
+}
+
+// ---- Licences over time: owned against in use, for one licence, from every saved report.
+const licHistPick = {}; // tenant id -> the licence shown
+
+// One point per day (the newest report that day), oldest first, from reports that list licences.
+function licenceHistory(mine) {
+  const byDay = new Map();
+  for (const r of mine) {
+    const use = r.summary && r.summary.licenceUse;
+    if (!Array.isArray(use) || !use.length) continue;
+    const day = Math.floor(r.createdAt / 864e5);
+    if (!byDay.has(day)) byDay.set(day, { at: r.createdAt, use });
+  }
+  return [...byDay.values()].sort((a, b) => a.at - b.at);
+}
+
+// A licence missing from a report wasn't owned then (reports leave out licences with no seats).
+const licencePoints = (hist, name) =>
+  hist.map((p) => {
+    const l = p.use.find((x) => x.name === name);
+    return { at: p.at, total: l ? l.total : 0, used: l ? l.used : 0 };
+  });
+
+function licenceChartSvg(pts) {
+  const W = 640;
+  const H = 170;
+  const L = 34;
+  const R = 92;
+  const T = 10;
+  const B = 24;
+  // The scale fits the numbers (not from 0), so a gap of a few seats between the lines shows.
+  const vals = pts.flatMap((p) => [p.total, p.used]);
+  const hiV = Math.max(1, ...vals);
+  const loV = Math.min(...vals);
+  const step = Math.max(1, Math.ceil((hiV - loV) / 4) || 1);
+  const min = Math.max(0, Math.floor(loV / step) * step - (loV % step === 0 && loV > 0 ? step : 0));
+  const max = Math.max(min + step, Math.ceil(hiV / step) * step + (hiV % step === 0 ? step : 0));
+  const a0 = pts[0].at;
+  const a1 = pts[pts.length - 1].at;
+  const x = (at) => L + ((at - a0) / Math.max(1, a1 - a0)) * (W - L - R);
+  const y = (v) => T + (1 - (v - min) / (max - min)) * (H - T - B);
+  const line = (k) => pts.map((p) => `${x(p.at).toFixed(1)},${y(p[k]).toFixed(1)}`).join(' ');
+  const grid = [];
+  for (let v = min; v <= max; v += step) grid.push(`<line class="lh-grid" x1="${L}" x2="${W - R}" y1="${y(v).toFixed(1)}" y2="${y(v).toFixed(1)}" /><text class="lh-axis" x="${L - 6}" y="${(y(v) + 4).toFixed(1)}" text-anchor="end">${v}</text>`);
+  const last = pts[pts.length - 1];
+  // End labels, pushed apart when the two lines finish close together.
+  let yo = y(last.total);
+  let yu = y(last.used);
+  if (Math.abs(yo - yu) < 14) {
+    const mid = (yo + yu) / 2;
+    const up = last.total >= last.used;
+    yo = mid + (up ? -7 : 7);
+    yu = mid + (up ? 7 : -7);
+  }
+  const dots = pts.length <= 40 ? pts.map((p) => `<circle class="lh-dot" cx="${x(p.at).toFixed(1)}" cy="${y(p.used).toFixed(1)}" r="3" />`).join('') : '';
+  return `<svg class="lh-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="Licences owned and in use over time" data-l="${L}" data-r="${R}" data-w="${W}">
+      ${grid.join('')}
+      <polyline class="lh-owned" points="${line('total')}" />
+      <polyline class="lh-used" points="${line('used')}" />
+      ${dots}
+      <line class="lh-cross" x1="0" x2="0" y1="${T}" y2="${H - B}" visibility="hidden" />
+      <text class="lh-end" x="${W - R + 8}" y="${(yo + 4).toFixed(1)}">Owned ${last.total}</text>
+      <text class="lh-end" x="${W - R + 8}" y="${(yu + 4).toFixed(1)}">In use ${last.used}</text>
+      <text class="lh-axis" x="${L}" y="${H - 6}">${esc(shortDate(a0))}</text>
+      <text class="lh-axis" x="${W - R}" y="${H - 6}" text-anchor="end">${esc(shortDate(a1))}</text>
+    </svg>`;
+}
+
+function licenceHistoryHtml(t, lic, mine) {
+  const hist = licenceHistory(mine);
+  if (hist.length < 2 || !lic.length) return '';
+  const names = [...lic].sort((a, b) => Number(b.counted) - Number(a.counted) || b.spare - a.spare || b.total - a.total).map((l) => l.name);
+  const pick = names.includes(licHistPick[t.id]) ? licHistPick[t.id] : names[0];
+  const pts = licencePoints(hist, pick);
+  const spare = (p) => Math.max(0, p.total - p.used);
+  const first = pts[0];
+  const now = pts[pts.length - 1];
+  const was = spare(first);
+  const is = spare(now);
+  const line =
+    is === was
+      ? `${is} spare now, the same as on ${shortDate(first.at)}.`
+      : `${is} spare now, ${is > was ? 'up' : 'down'} from ${was} on ${shortDate(first.at)}.`;
+  return `<div class="lh" data-lh>
+      <div class="lh-head"><h4>Over time</h4>
+        <select data-lh-pick class="autow" aria-label="Licence">${names.map((n) => `<option ${n === pick ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>
+        <span class="lh-key"><i class="k-owned"></i>Owned<i class="k-used"></i>In use</span></div>
+      <p class="muted small">${esc(line)} From ${plural(hist.length, 'report')}.</p>
+      <div class="lh-plot">${licenceChartSvg(pts)}<div class="lh-tip" hidden></div></div>
+    </div>`;
+}
+
+function bindLicenceHistory(el, t, mine) {
+  const box = $('[data-lh]', el);
+  if (!box) return;
+  $('[data-lh-pick]', box).onchange = (e) => {
+    licHistPick[t.id] = e.target.value;
+    const lic = (((mine[0] || {}).summary || {}).licenceUse || []).map((l) => ({ ...l, counted: !licenceLeftOut(l) }));
+    box.outerHTML = licenceHistoryHtml(t, lic, mine);
+    bindLicenceHistory(el, t, mine);
+  };
+  const svg = $('.lh-svg', box);
+  const tip = $('.lh-tip', box);
+  const cross = $('.lh-cross', box);
+  const pts = licencePoints(licenceHistory(mine), $('[data-lh-pick]', box).value);
+  const L = Number(svg.dataset.l);
+  const W = Number(svg.dataset.w);
+  const R = Number(svg.dataset.r);
+  const a0 = pts[0].at;
+  const a1 = pts[pts.length - 1].at;
+  svg.onmousemove = (e) => {
+    const rect = svg.getBoundingClientRect();
+    const vx = ((e.clientX - rect.left) / rect.width) * W;
+    const at = a0 + ((vx - L) / (W - L - R)) * (a1 - a0);
+    const p = pts.reduce((best, q) => (Math.abs(q.at - at) < Math.abs(best.at - at) ? q : best), pts[0]);
+    const px = L + ((p.at - a0) / Math.max(1, a1 - a0)) * (W - L - R);
+    cross.setAttribute('x1', px);
+    cross.setAttribute('x2', px);
+    cross.setAttribute('visibility', 'visible');
+    tip.innerHTML = `<b>${esc(shortDate(p.at))}</b><span>${p.total} owned</span><span>${p.used} in use</span><span>${Math.max(0, p.total - p.used)} spare</span>`;
+    tip.hidden = false;
+    const left = (px / W) * rect.width;
+    tip.style.left = `${Math.min(rect.width - tip.offsetWidth, Math.max(0, left - tip.offsetWidth / 2))}px`;
+  };
+  svg.onmouseleave = () => {
+    tip.hidden = true;
+    cross.setAttribute('visibility', 'hidden');
+  };
 }
 
 // ---- Coming up: cards, app sign-ins, domain names and unused seats, when they're near.

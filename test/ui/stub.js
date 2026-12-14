@@ -45,6 +45,10 @@
     { seats: 12, next: now + 123 * DAY, created: now - 606 * DAY }, { seats: 3, next: now + 123 * DAY, created: now - 606 * DAY },
     { seats: 1, next: now + 141 * DAY, created: now - 223 * DAY }] }];
   reports.push({ ...reports[0], id: 'r1old', createdAt: reports[0].createdAt - 30 * DAY, summary: { ...reports[0].summary, urgent: [] } });
+  // Earlier Contoso reports, for Licences over time: seats bought ahead of use, then left spare.
+  [[150, 40, 38], [120, 40, 39], [90, 45, 41], [60, 45, 42], [32, 45, 40]].forEach(([days, total, used], i) =>
+    reports.push({ ...reports[0], id: `r1h${i}`, createdAt: now - days * DAY, summary: { ...reports[0].summary, urgent: [], licenceUse: [{ name: 'Microsoft 365 Business Premium', total, used, spare: total - used, blocked: 0 }, { name: 'Exchange Online (Plan 1)', total: i < 2 ? 8 : 10, used: i < 2 ? 8 : 9 + (i > 3 ? 1 : 0), spare: 0, blocked: 0 }] } })
+  );
   reports.sort((x, y) => y.createdAt - x.createdAt);
   const listeners = {};
   window.__stub = { tabs: [], activeTabId: null, fire: (ev, p) => (listeners[ev] || []).forEach((f) => f(p)), calls: [] };

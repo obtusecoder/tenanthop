@@ -332,3 +332,106 @@ details.past-renew[open] summary {
   border: 0;
   background: none;
 }
+
+/* Licences over time: owned (dashed grey) against in use (solid green). */
+:root {
+  --lh-owned: #9aa1a8;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --lh-owned: #5d656d;
+  }
+}
+.lh {
+  margin-top: 16px;
+}
+.lh-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.lh-head h4 {
+  margin: 0;
+  font-size: 13px;
+}
+.lh-head + p {
+  margin: 4px 0 6px;
+}
+.lh-key {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.lh-key i {
+  display: inline-block;
+  width: 16px;
+  height: 0;
+  margin-left: 8px;
+}
+.k-owned {
+  border-top: 2px dashed var(--lh-owned);
+}
+.k-used {
+  border-top: 2px solid var(--live);
+}
+.lh-plot {
+  position: relative;
+  padding-top: 28px;
+}
+.lh-svg {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+.lh-grid {
+  stroke: var(--line);
+  stroke-width: 1;
+}
+.lh-axis,
+.lh-end {
+  font-size: 11px;
+  fill: var(--muted);
+}
+.lh-end {
+  fill: var(--text);
+}
+.lh-owned,
+.lh-used {
+  fill: none;
+  stroke-width: 2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.lh-owned {
+  stroke: var(--lh-owned);
+  stroke-dasharray: 5 4;
+}
+.lh-used {
+  stroke: var(--live);
+}
+.lh-dot {
+  fill: var(--live);
+  stroke: var(--surface);
+  stroke-width: 2;
+}
+.lh-cross {
+  stroke: var(--muted);
+  stroke-width: 1;
+}
+.lh-tip {
+  position: absolute;
+  top: 0;
+  display: flex;
+  gap: 10px;
+  padding: 4px 8px;
+  font-size: 12px;
+  background: var(--raised);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  pointer-events: none;
+  white-space: nowrap;
+}

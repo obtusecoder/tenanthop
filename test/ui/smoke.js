@@ -116,6 +116,16 @@ async function mailResult() {
     });
     await step('tidy-plan', () => page.click('[data-tidy]'));
     await closeModal();
+    await step('tenant-licences-over-time', async () => {
+      await page.waitForSelector('.lh-svg');
+      const box = await page.$('.lh-svg');
+      await box.scrollIntoViewIfNeeded();
+      const b = await box.boundingBox();
+      await page.mouse.move(b.x + b.width * 0.3, b.y + b.height / 2);
+      if (!(await page.textContent('.lh-tip')).includes('owned')) throw new Error('No tooltip on the licence chart');
+      await page.selectOption('[data-lh-pick]', 'Exchange Online (Plan 1)');
+      if (!(await page.textContent('.lh')).includes('Owned 10')) throw new Error('Licence chart did not change');
+    });
     await step('powershell', () => page.click('[data-tp-ps]'));
     await step('powershell-search', () => page.fill('[data-ps-search]', 'leaver'));
     await step('powershell-by-type', async () => {
