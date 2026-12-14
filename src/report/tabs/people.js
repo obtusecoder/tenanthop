@@ -38,9 +38,9 @@ function admins(d) {
             const u = byId.get(m.id);
             return [
               cell(`${esc(m.name)}${m.kind === 'app' ? ' ' + tag('App') : m.kind === 'group' ? ' ' + tag('Group') : ''}`, m.name.toLowerCase()),
-              text(m.upn),
+              upnCell(m.upn),
               m.kind === 'user' ? mfaCell(u) : cell('', ''),
-              cell(u ? (u.enabled ? 'Allowed' : tag('Blocked', 'bad')) : '', u ? Number(u.enabled) : ''),
+              cell(u ? (u.enabled ? '<span class="nw">Allowed</span>' : tag('Blocked', 'bad')) : '', u ? Number(u.enabled) : ''),
               u ? maybeWhen(u.passwordChanged) : cell('', ''),
             ];
           }),
@@ -52,7 +52,26 @@ function admins(d) {
   );
 }
 
+// Mailbox types by username and address, to mark shared, room and equipment mailboxes among the users.
+const KIND_WORDS = { Shared: 'Shared mailbox', Room: 'Room mailbox', Equipment: 'Equipment mailbox' };
+function mailboxKinds(d) {
+  const by = new Map();
+  for (const m of Array.isArray(d.mailboxes) ? d.mailboxes : []) {
+    if (!KIND_WORDS[m.type]) continue;
+    for (const a of [m.upn, m.address]) if (a) by.set(String(a).toLowerCase(), m.type);
+  }
+  return (u) => by.get(String(u.upn || '').toLowerCase()) || by.get(String(u.mail || '').toLowerCase()) || '';
+}
+
+// A username that only breaks onto a second line after the @, never in the middle of a word.
+const upnCell = (upn) => {
+  const v = String(upn || '');
+  const at = v.lastIndexOf('@');
+  return cell(at > 0 ? `<span class="nw">${esc(v.slice(0, at + 1))}</span><wbr><span class="nw">${esc(v.slice(at + 1))}</span>` : esc(v), v.toLowerCase());
+};
+
 function users(d, now) {
+  const kindOf = mailboxKinds(d);
   const hasSignIn = d.users.some((u) => u.lastSignIn !== undefined);
   const hasMfa = d.users.some((u) => u.mfa && !u.guest && !isAdmin(d, u.id));
   const cols = [{ label: 'Name', wide: true }, { label: 'Username' }, { label: 'Licences' }, { label: 'Sign-in' }];
@@ -61,10 +80,10 @@ function users(d, now) {
   cols.push({ label: 'Password changed' }, { label: 'Created' });
   const rows = d.users.map((u) => {
     const r = [
-      cell(`${esc(u.name)}${u.guest ? ' ' + tag('Guest') : ''}${u.synced ? ' ' + tag('Synced') : ''}${u.jobTitle ? `<span class="sub">${esc(u.jobTitle)}</span>` : ''}`, u.name.toLowerCase()),
-      text(u.upn),
+      cell(`${esc(u.name)}${kindOf(u) ? ' ' + tag(KIND_WORDS[kindOf(u)]) : ''}${u.guest ? ' ' + tag('Guest') : ''}${u.synced ? ' ' + tag('Synced') : ''}${u.jobTitle ? `<span class="sub">${esc(u.jobTitle)}</span>` : ''}`, u.name.toLowerCase()),
+      upnCell(u.upn),
       cell(u.licences.length ? esc(u.licences.join(', ')) : '<span class="dim">None</span>', u.licences.join(',').toLowerCase() || '~'),
-      cell(u.enabled ? 'Allowed' : tag('Blocked', 'bad'), Number(u.enabled)),
+      cell(u.enabled ? '<span class="nw">Allowed</span>' : tag('Blocked', 'bad'), Number(u.enabled)),
     ];
     if (hasMfa) r.push(mfaCell(u));
     if (hasSignIn) {
@@ -75,8 +94,11 @@ function users(d, now) {
     return r;
   });
   const n = (fn) => d.users.filter(fn).length;
+  const shared = n((u) => kindOf(u) === 'Shared');
+  const rooms = n((u) => kindOf(u) === 'Room' || kindOf(u) === 'Equipment');
+  const mailboxPart = shared || rooms ? ` ${[shared && plural(shared, 'is a shared mailbox', 'are shared mailboxes'), rooms && plural(rooms, 'is a room or equipment mailbox', 'are room or equipment mailboxes')].filter(Boolean).join(' and ')}, so normally blocked from signing in.` : '';
   return `${note(d, 'users', 'signins', 'mfa')}
-    <p class="lead">${plural(n((u) => !u.guest), 'member')}, ${plural(n((u) => u.guest), 'guest')}. ${num(n((u) => u.licences.length))} licensed, ${num(n((u) => !u.licences.length && !u.guest))} unlicensed, ${num(n((u) => !u.enabled))} blocked.</p>
+    <p class="lead">${plural(n((u) => !u.guest), 'member')}, ${plural(n((u) => u.guest), 'guest')}. ${num(n((u) => u.licences.length))} licensed, ${num(n((u) => !u.licences.length && !u.guest))} unlicensed, ${num(n((u) => !u.enabled))} blocked.${mailboxPart}</p>
     ${table('users', cols, rows, { empty: 'No users found.' })}`;
 }
 

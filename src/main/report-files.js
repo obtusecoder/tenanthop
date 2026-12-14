@@ -2,7 +2,7 @@
 // TenantHop main process: saved reports: building them again, importing everything, comparing, PDFs and report windows.
 // Part of the main process; src/main.js starts it. State shared between the parts is in state.js.
 
-const { app, BrowserWindow, session, dialog, nativeTheme, shell, Menu } = require('electron');
+const { app, BrowserWindow, session, dialog, nativeTheme, shell, Menu, screen } = require('electron');
 const fs = require('fs');
 const path = require('path');
 const fullExport = require('../fullexport');
@@ -409,10 +409,11 @@ function openReportWindow(id, part) {
   }
   const meta = State.reports.list().find((m) => m.id === id);
   if (!meta || meta.unreadable) throw new Error('REPORT_MISSING');
-  const bounds = State.win.getBounds();
+  // 1500 × 860 by default, but never bigger than the screen TenantHop is on.
+  const area = screen.getDisplayMatching(State.win.getBounds()).workArea;
   const w = new BrowserWindow({
-    width: Math.min(1400, bounds.width),
-    height: Math.min(900, bounds.height),
+    width: Math.min(1500, area.width),
+    height: Math.min(860, area.height),
     minWidth: 640,
     minHeight: 400,
     title: `${meta.tenantName} – report`,

@@ -43,7 +43,7 @@ function devices(d, now) {
         : `<section><h2>Phones and tablets using mail <span class="dim">${d.mobileDevices.length}</span></h2>${note(d, 'mobile')}${table(
             'mobile',
             [{ label: 'User', wide: true }, { label: 'Device' }, { label: 'System' }, { label: 'App' }, { label: 'Access' }, { label: 'First synced' }],
-            d.mobileDevices.map((x) => [text(x.user), cell(`${esc(x.name)}${x.model && x.model !== x.name ? `<span class="sub">${esc(x.model)}</span>` : ''}`, x.name.toLowerCase()), text(x.os), text(x.app), cell(x.access === 'Allowed' ? 'Allowed' : tag(x.access || 'Unknown', 'warn'), x.access), maybeWhen(x.firstSync)]),
+            d.mobileDevices.map((x) => [text(x.user), cell(`${esc(x.name)}${x.model && x.model !== x.name ? `<span class="sub">${esc(x.model)}</span>` : ''}`, x.name.toLowerCase()), text(x.os), text(x.app), cell(x.access === 'Allowed' ? '<span class="nw">Allowed</span>' : tag(x.access || 'Unknown', 'warn'), x.access), maybeWhen(x.firstSync)]),
             { empty: 'No phones or tablets.' }
           )}</section>`
     }`;

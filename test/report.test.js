@@ -345,3 +345,16 @@ test('Secure Score: the newest score of the signed-in tenant, whatever order Mic
   assert.equal(d.secureScore.max, 120);
   assert.equal(d.secureScore.at, Date.parse('2026-12-06T00:00:00Z'));
 });
+
+test('users page: shared and room mailboxes are marked, and sign-in words never break', () => {
+  const { render } = require('../src/report/render');
+  const u = (id, name, upn, enabled) => ({ id, name, upn, mail: upn, enabled, guest: false, licences: [], created: 0 });
+  const d = { generatedAt: Date.now(), org: { name: 'X' }, domains: [], users: [u('1', 'Amy', 'amy@x.com', true), u('2', 'Info', 'info@x.com', false), u('3', 'Board room', 'board@x.com', false)], licences: [], roles: [], groups: [], devices: [], managedDevices: [], security: {}, mailboxes: [['Info', 'info@x.com', 'Shared'], ['Board room', 'board@x.com', 'Room'], ['Amy', 'amy@x.com', 'User']].map(([name, a, type]) => ({ name, upn: a, address: a, type, aliases: [], forwardTo: '', keepCopy: false, hidden: false, litigationHold: false, archive: false, quota: '', created: 0, size: null, items: null, lastLogon: null, protocols: null, fullAccess: null })), contacts: [], mailUsers: [], mobileDevices: [], transportRules: [], inboundConnectors: [], outboundConnectors: [], dkim: [], mailChecks: [], recentMail: [], appCreds: [], domainExpiry: [], notes: {}, noteKinds: {}, checks: [] };
+  const html = render(d, { tenantName: 'X', adminUpn: 'a', appVersion: '9' });
+  const users = html.slice(html.indexOf('<table id="users"'), html.indexOf('</table>', html.indexOf('<table id="users"')));
+  assert.match(users, /Info <span class="tag[^"]*">Shared mailbox<\/span>/);
+  assert.match(users, /Board room <span class="tag[^"]*">Room mailbox<\/span>/);
+  assert.doesNotMatch(users, /Amy <span class="tag/);
+  assert.match(users, /<span class="nw">Allowed<\/span>/);
+  assert.match(html, /1 is a shared mailbox and 1 is a room or equipment mailbox, so normally blocked from signing in\./);
+});
