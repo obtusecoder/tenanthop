@@ -173,4 +173,8 @@ jobs:
           name: ${{ github.event_name == 'release' && github.event.release.name || format('TenantHop {0}', needs.version.outputs.version) }}
           target_commitish: ${{ github.sha }}
           body_path: ${{ github.event_name == 'push' && 'release-notes.md' || '' }}
+          # A test build published by hand as a pre-release stays one, and never becomes "latest",
+          # so the app's update check (which reads the latest release) doesn't offer it to anyone.
+          prerelease: ${{ github.event_name == 'release' && github.event.release.prerelease }}
+          make_latest: ${{ (github.event_name == 'release' && github.event.release.prerelease) && 'false' || 'true' }}
           files: out/*

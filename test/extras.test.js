@@ -23,6 +23,14 @@ test('version comparison', () => {
   assert.equal(isNewer('v1.0.2', '1.0.2'), false);
   assert.equal(isNewer('v1.0.1', '1.0.2'), false);
   assert.equal(isNewer('nonsense', '1.0.0'), false);
+  // Test builds: before their release, after the one before it, in number order.
+  assert.equal(isNewer('2.7.0', '2.7.0-beta.1'), true, 'a test build is offered the finished version');
+  assert.equal(isNewer('2.7.0-beta.1', '2.7.0'), false);
+  assert.equal(isNewer('2.7.0-beta.1', '2.6.4'), true);
+  assert.equal(isNewer('2.7.0-beta.2', '2.7.0-beta.1'), true);
+  assert.equal(isNewer('2.7.0-beta.10', '2.7.0-beta.9'), true);
+  assert.equal(isNewer('2.7.0-beta.1', '2.7.0-beta.1'), false);
+  assert.equal(isNewer('2.7.1', '2.7.0-beta.1'), true);
 });
 
 test('only this repo\'s release pages are ever opened', () => {
@@ -165,4 +173,19 @@ test("update check reads the release's update.json first, and only asks GitHub's
   // Nonsense in update.json is ignored, not trusted.
   const junk = await checkLatest('1.5.0', fetchFn({ manifest: { version: 'x', files: 'y' }, api: { tag_name: 'v1.5.5', assets: [] } }));
   assert.equal(junk.version, '1.5.5');
+});
+
+test('the window compares versions the same way, test builds included', () => {
+  const src = require('fs').readFileSync(require('path').join(__dirname, '..', 'src', 'renderer', 'core.js'), 'utf8');
+  const body = src.slice(src.indexOf('function isNewerVersion('), src.indexOf('\n}\n', src.indexOf('function isNewerVersion(')) + 2);
+  const isNewerVersion = new Function(`${body}; return isNewerVersion;`)();
+  const cases = [['2.7.0', '2.7.0-beta.1'], ['2.7.0-beta.1', '2.7.0'], ['2.7.0-beta.1', '2.6.4'], ['2.7.0-beta.2', '2.7.0-beta.1'], ['2.7.0-beta.10', '2.7.0-beta.9'], ['2.7.0-beta.1', '2.7.0-beta.1'], ['1.0.10', '1.0.9'], ['1.0.2', '1.0.2'], ['2.6.4', '2.7.0-beta.1']];
+  for (const [a, b] of cases) assert.equal(isNewerVersion(a, b), isNewer(a, b), `${a} vs ${b}`);
+});
+
+test('a test build\'s installers are recognised too', () => {
+  const asset = (name) => ({ name, url: `https://github.com/obtusecoder/tenanthop/releases/download/v2.7.0-beta.1/${name}`, size: 1000, digest: `sha256:${'a'.repeat(64)}` });
+  assert.ok(pickAsset([asset('TenantHop-Setup-2.7.0-beta.1.exe')], 'win32'));
+  assert.ok(pickAsset([asset('TenantHop-2.7.0-beta.1-x86_64.AppImage')], 'linux', { appImage: true }));
+  assert.equal(pickAsset([asset('TenantHop-Setup-2.7.0-beta.1.exe.blockmap')], 'win32'), null);
 });

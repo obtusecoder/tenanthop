@@ -1,5 +1,5 @@
 'use strict';
-// TenantHop main process: powerShell windows (signed in by TenantHop), their log, and the tenant right-click menu.
+// TenantHop main process: PowerShell windows (signed in by TenantHop), their log, and the tenant right-click menu.
 // Part of the main process; src/main.js starts it. State shared between the parts is in state.js.
 
 const { app, session, clipboard, Menu, net } = require('electron');

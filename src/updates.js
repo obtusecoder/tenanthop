@@ -16,9 +16,30 @@ const RELEASES_PAGE = `https://github.com/${REPO}/releases/`;
 const DOWNLOAD_PREFIX = `https://github.com/${REPO}/releases/download/`;
 const MAX_DOWNLOAD = 500 * 1024 * 1024;
 
+// "2.7.0" -> [2, 7, 0, null]; a test build "2.7.0-beta.1" -> [2, 7, 0, 'beta.1'].
 function parseVersion(v) {
-  const m = /^v?(\d+)\.(\d+)\.(\d+)/.exec(String(v || '').trim());
-  return m ? m.slice(1).map(Number) : null;
+  const m = /^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.]+))?/.exec(String(v || '').trim());
+  return m ? [Number(m[1]), Number(m[2]), Number(m[3]), m[4] || null] : null;
+}
+
+// Test builds sort before their release (2.7.0-beta.1 < 2.7.0), and by their number
+// (beta.2 > beta.1), so a test build is offered the finished version when it comes out.
+function comparePre(a, b) {
+  if (a === b) return 0;
+  if (a === null) return 1;
+  if (b === null) return -1;
+  const pa = a.split('.');
+  const pb = b.split('.');
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    if (pa[i] === undefined) return -1;
+    if (pb[i] === undefined) return 1;
+    const na = /^\d+$/.test(pa[i]) ? Number(pa[i]) : null;
+    const nb = /^\d+$/.test(pb[i]) ? Number(pb[i]) : null;
+    if (na !== null && nb !== null) {
+      if (na !== nb) return na > nb ? 1 : -1;
+    } else if (pa[i] !== pb[i]) return pa[i] > pb[i] ? 1 : -1;
+  }
+  return 0;
 }
 
 // true when `latest` is a higher version than `current`
@@ -29,7 +50,7 @@ function isNewer(latest, current) {
   for (let i = 0; i < 3; i++) {
     if (a[i] !== b[i]) return a[i] > b[i];
   }
-  return false;
+  return comparePre(a[3], b[3]) > 0;
 }
 
 // Only ever open links to this repo's release pages.
@@ -47,10 +68,10 @@ function pickAsset(assets, platform, { appImage } = {}) {
   let pattern = null;
   let kind = null;
   if (platform === 'win32') {
-    pattern = /^TenantHop-Setup-[\d.]+\.exe$/;
+    pattern = /^TenantHop-Setup-[\d.]+(-[0-9A-Za-z.]+)?\.exe$/;
     kind = 'nsis';
   } else if (platform === 'linux' && appImage) {
-    pattern = /^TenantHop-[\d.]+-(x86_64|x64|amd64)\.AppImage$/;
+    pattern = /^TenantHop-[\d.]+(-[0-9A-Za-z.]+)?-(x86_64|x64|amd64)\.AppImage$/;
     kind = 'appimage';
   }
   if (!pattern) return null;

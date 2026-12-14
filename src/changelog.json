@@ -1,5 +1,13 @@
 [
   {
+    "version": "2.7.0-beta.1",
+    "changes": [
+      "Test build of 2.7.0, to check before it's released. Nothing should look or work differently: the app's code has been reorganised into one file per area, so changes from now on are quicker and safer to make.",
+      "New checks run on every build: a code checker, and a check that starts the real app and adds a tenant, opens its tab, runs a Mail check, opens PowerShell, makes a backup, deletes and restores a tenant, and locks and unlocks.",
+      "Updates understand test builds: this one will be offered 2.7.0 when it's released."
+    ]
+  },
+  {
     "version": "2.6.4",
     "changes": [
       "Mail check: Save as PDF… saves the DNS changes as a PDF to send to colleagues or whoever manages the DNS. For each domain it lists the record to add or change (type, name and value), why, and any admin centre steps, with your company's name and logo.",

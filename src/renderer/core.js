@@ -81,12 +81,22 @@ function friendly(err) {
   return MESSAGES[code] || `Something went wrong: ${code}`;
 }
 
-// true when version a is higher than version b ("1.2.0" > "1.1.9")
+// true when version a is higher than version b ("1.2.0" > "1.1.9"). A test build sorts before
+// its release ("2.7.0-beta.1" < "2.7.0"); the same rule as isNewer() in src/updates.js.
 function isNewerVersion(a, b) {
-  const pa = String(a).split('.').map(Number);
-  const pb = String(b).split('.').map(Number);
-  for (let i = 0; i < 3; i++) if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) > (pb[i] || 0);
-  return false;
+  const split = (v) => {
+    const [main, pre] = String(v).replace(/^v/, '').split('-');
+    return { n: main.split('.').map(Number), pre: pre || null };
+  };
+  const x = split(a);
+  const y = split(b);
+  for (let i = 0; i < 3; i++) if ((x.n[i] || 0) !== (y.n[i] || 0)) return (x.n[i] || 0) > (y.n[i] || 0);
+  if (x.pre === y.pre) return false;
+  if (x.pre === null) return true;
+  if (y.pre === null) return false;
+  const [xa, xn] = [x.pre.replace(/\d+$/, ''), Number((x.pre.match(/\d+$/) || [0])[0])];
+  const [ya, yn] = [y.pre.replace(/\d+$/, ''), Number((y.pre.match(/\d+$/) || [0])[0])];
+  return xa === ya ? xn > yn : xa > ya;
 }
 
 function esc(s) {
