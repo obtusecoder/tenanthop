@@ -1,5 +1,5 @@
 'use strict';
-// TenantHop window: Mail check: SPF, DKIM, DMARC and MX for any domain, with what to change.
+// TenantHop window: Mail check: SPF, DKIM, DMARC and MX for any domain, with what to change, copied or saved as a PDF.
 // The window's files share one set of names; index.html loads them in order (core.js first).
 
 // ---- mail check
@@ -214,7 +214,7 @@ function drawMailResults() {
   const src = r.source.from === 'tenant' ? ` for ${esc(r.source.name)}` : '';
   box.innerHTML = `
       <div class="mc-summary"><span>Checked ${n} domain${n === 1 ? '' : 's'} at ${esc(fmtTime(r.checkedAt))}${src}: ${counts.map(([k, c]) => `${c} ${{ FIX: c === 1 ? 'has something to fix' : 'have something to fix', WARN: c === 1 ? 'has recommended changes' : 'have recommended changes', OK: 'all good', ERROR: "couldn't be checked" }[k]}`).join(', ')}.</span>
-        ${r.fixesText ? '<button class="btn" data-copy-all>Copy all changes</button>' : ''}</div>
+        ${r.fixesText ? '<span class="mc-export"><button class="btn" data-copy-all>Copy all changes</button><button class="btn" data-mail-pdf title="Save the changes as a PDF to send to whoever manages the DNS">Save as PDF…</button></span>' : ''}</div>
       ${r.results.map((m) => mailCard(m, r)).join('')}`;
   $$('[data-copy-text]', box).forEach(
     (b) =>
@@ -227,6 +227,18 @@ function drawMailResults() {
     (b) =>
       (b.onclick = () => openTenantAt(b.dataset.tenant, b.dataset.mcOpen))
   );
+  const pdf = $('[data-mail-pdf]', box);
+  if (pdf)
+    pdf.onclick = async () => {
+      pdf.disabled = true;
+      try {
+        if (await call('mail:pdf', { results: r.results, source: r.source, checkedAt: r.checkedAt })) toast('PDF saved.');
+      } catch (ex) {
+        showError(ex);
+      } finally {
+        pdf.disabled = false;
+      }
+    };
   const all = $('[data-copy-all]', box);
   if (all)
     all.onclick = () =>

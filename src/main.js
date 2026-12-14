@@ -45,6 +45,7 @@ const powershell = require('./powershell');
 const { snapshotOf, diff: reportDiff } = require('./report/changes');
 const { recorder, replay } = require('./report/replay');
 const { renderClient, WHY } = require('./report/client');
+const { renderMailPdf } = require('./report/mailpdf');
 const { renderOverviewReport, overviewCsv } = require('./report/overview');
 const mailcheck = require('./mailcheck');
 const { makeDns } = require('./dnsquery');
@@ -2237,6 +2238,25 @@ function overviewHtml() {
   });
 }
 
+// Mail check's results as a PDF, to send to whoever manages the DNS.
+async function saveMailPdf(check, parent = win) {
+  if (!check || !Array.isArray(check.results) || !check.results.length) throw new Error('BAD_INPUT');
+  const d = new Date(Number(check.checkedAt) || Date.now());
+  const stamp = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const src = check.source || {};
+  const who = src.from === 'tenant' && src.name ? src.name : check.results.length === 1 ? check.results[0].domain : `${check.results.length} domains`;
+  const r = await dialog.showSaveDialog(parent, {
+    title: 'Save the DNS changes as a PDF',
+    defaultPath: path.join(app.getPath('documents'), `DNS changes - ${String(who).replace(/[\\/:*?"<>|]+/g, ' ').trim().slice(0, 80)} - ${stamp}.pdf`),
+    filters: [{ name: 'PDF', extensions: ['pdf'] }],
+  });
+  if (r.canceled || !r.filePath) return null;
+  const b = settings.brand || {};
+  await htmlToPdf(renderMailPdf(check, { by: b.name || '', logo: b.logo || '' }), r.filePath);
+  shell.showItemInFolder(r.filePath);
+  return r.filePath;
+}
+
 // The Overview page as a PDF (A4 landscape), for inside the business.
 async function saveOverviewPdf(parent = win) {
   const d = new Date();
@@ -2660,6 +2680,7 @@ function registerIpc() {
   handle('tenants:accept', ({ tenantId, checkId, note } = {}) => vault.setAccepted(tenantId, checkId, note == null ? null : String(note)));
   handle('reports:run', (tenantId) => startReport(tenantId));
   handle('mail:check', (arg) => runMailCheck(arg || {}));
+  handle('mail:pdf', (check) => saveMailPdf(check));
   handle('mail:tenantDomains', (tenantId) => {
     const r = tenantMailDomains(tenantId);
     return { domains: r.domains, reportAt: r.reportAt, dkimKnown: r.dkim.size > 0 };

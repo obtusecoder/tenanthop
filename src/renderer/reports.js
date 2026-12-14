@@ -252,7 +252,6 @@ async function runManyDialog({ only = null, title = 'Run reports for several ten
 }
 
 
-
 // Which parts a report is missing. Clicking opens the report at its explanation.
 function missingCell(r) {
   const s = r.summary || {};
