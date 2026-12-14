@@ -1,0 +1,517 @@
+/* TenantHop window styles: The Overview: Today, getting started, its tabs, renewals and billing.
+   index.html loads these in order, base.css first. */
+
+/* ---- Overview */
+.ov-head {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin: 22px 0 8px;
+}
+.ov-head h3 {
+  margin: 0;
+}
+.ov-head .check {
+  margin-left: auto;
+}
+.base-wrap {
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+}
+table.base {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 14px;
+}
+table.base th {
+  font-weight: 500;
+  color: var(--muted);
+  font-size: 13px;
+  text-align: center;
+  padding: 8px 6px;
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+  vertical-align: bottom;
+}
+table.base td {
+  text-align: center;
+  padding: 6px;
+  border-bottom: 1px solid var(--line);
+}
+table.base tr:last-child td {
+  border-bottom: 0;
+}
+table.base tbody tr:hover {
+  background: var(--raised);
+}
+table.base .bt {
+  text-align: left;
+  padding-left: 12px;
+  position: sticky;
+  left: 0;
+  background: var(--surface);
+  min-width: 180px;
+  max-width: 260px;
+}
+table.base tbody tr:hover .bt {
+  background: var(--raised);
+}
+table.base .bt .nm {
+  display: inline-flex;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text);
+}
+table.base .br {
+  text-align: right;
+  padding-right: 12px;
+  white-space: nowrap;
+}
+.bdot {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 0;
+  padding: 0;
+  background: var(--line);
+  vertical-align: middle;
+  cursor: pointer;
+}
+i.bdot {
+  cursor: default;
+  width: 10px;
+  height: 10px;
+  margin-right: 6px;
+}
+.bdot.ok {
+  background: var(--live);
+}
+.bdot.warn {
+  background: var(--wait);
+}
+.bdot.bad {
+  background: var(--danger);
+}
+.bdot.unknown {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--muted);
+}
+.bdot.fixable {
+  box-shadow: 0 0 0 2px var(--surface), 0 0 0 3.5px var(--danger);
+}
+.bdot.warn.fixable {
+  box-shadow: 0 0 0 2px var(--surface), 0 0 0 3.5px var(--wait);
+}
+button.bdot:hover {
+  transform: scale(1.2);
+}
+button.bdot:focus-visible {
+  outline: 2px solid var(--acc);
+  outline-offset: 3px;
+}
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  font-size: 13px;
+  color: var(--muted);
+  margin: 8px 0 0;
+}
+.legend span {
+  display: inline-flex;
+  align-items: center;
+}
+.ov-missing {
+  margin-top: 8px;
+}
+.bres {
+  display: inline-flex;
+  align-items: center;
+  font-weight: 500;
+}
+.doc table.list col.c-num {
+  width: 10%;
+}
+.doc table.list th.num,
+.doc table.list td.num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.ov-changes {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: 10px;
+}
+.ovc {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  padding: 10px 12px;
+  font-size: 14px;
+}
+.ovc-h {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+.ovc-h .nm {
+  font-weight: 500;
+}
+.ovc-h .link-btn {
+  margin-left: auto;
+}
+.ovc details summary {
+  cursor: pointer;
+  padding: 2px 0;
+}
+.ovc details summary b {
+  font-weight: 500;
+}
+.ovc ul {
+  margin: 2px 0 6px;
+  padding-left: 18px;
+  color: var(--muted);
+}
+.ovc li {
+  overflow-wrap: anywhere;
+}
+.banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  margin: 0 0 10px;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--acc);
+  border-radius: 6px;
+  background: var(--surface);
+  font-size: 14px;
+}
+.banner > span {
+  flex: 1;
+}
+.banner svg {
+  flex: none;
+  color: var(--muted);
+}
+
+/* ---- Overview tabs */
+.ov-tabs {
+  display: flex;
+  gap: 2px;
+  /* The line under the tabs is drawn inside the row, so the selected tab's underline can sit on
+     it without spilling out (which gave the row a scroll bar). */
+  box-shadow: inset 0 -1px 0 var(--line);
+  margin: 18px 0 14px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+.ov-tabs::-webkit-scrollbar {
+  display: none;
+}
+.ov-tabs button {
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 14px;
+  padding: 8px 14px 9px;
+  border-bottom: 2px solid transparent;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  white-space: nowrap;
+}
+.ov-tabs button:hover {
+  color: var(--text);
+}
+.ov-tabs button.on {
+  color: var(--text);
+  border-bottom-color: var(--text);
+  font-weight: 500;
+}
+.ov-tabs .ct {
+  font-size: 12px;
+  padding: 0 6px;
+  border-radius: 9px;
+  background: var(--raised);
+  color: var(--muted);
+  line-height: 17px;
+  font-weight: 500;
+}
+.ov-tabs .ct.bad {
+  background: color-mix(in srgb, var(--danger) 16%, transparent);
+  color: var(--danger);
+}
+.ov-sum {
+  display: flex;
+  align-items: center;
+  gap: 8px 30px;
+  flex-wrap: wrap;
+  margin: 0 0 12px;
+}
+.ov-sum > div b {
+  display: block;
+  font-size: 21px;
+  font-weight: 500;
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+}
+.ov-sum > div span {
+  font-size: 13px;
+  color: var(--muted);
+}
+.ov-sum > div.bad b {
+  color: var(--danger);
+}
+.ov-sum > div.good b {
+  color: var(--live);
+}
+.ov-sum > .check,
+.ov-sum > .btn {
+  margin-left: auto;
+}
+.urgent-box {
+  border: 1px solid color-mix(in srgb, var(--danger) 45%, var(--line));
+  border-left: 3px solid var(--danger);
+  border-radius: 6px;
+  background: var(--surface);
+  padding: 10px 14px;
+  margin: 0 0 6px;
+  font-size: 14px;
+}
+.urgent-box .ub-h {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.urgent-box .ub-h svg {
+  color: var(--danger);
+}
+.urgent-box ul {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+}
+.urgent-box li {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  padding: 4px 0;
+  border-top: 1px solid var(--line);
+}
+.urgent-box li .nm {
+  font-weight: 500;
+  min-width: 160px;
+}
+.urgent-box li span:nth-child(2) {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+table.base tr.bg th {
+  border-bottom: 0;
+  padding-bottom: 0;
+  font-size: 12px;
+  color: var(--text);
+  text-align: left;
+  padding-left: 10px;
+}
+table.base th.gs,
+table.base td.gs {
+  border-left: 1px solid var(--line);
+}
+table.base thead tr:not(.bg) th {
+  white-space: normal;
+  min-width: 58px;
+  max-width: 80px;
+  line-height: 1.25;
+}
+.bdot.accepted {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--muted);
+  position: relative;
+}
+.bdot.accepted::after {
+  content: '';
+  position: absolute;
+  left: 3px;
+  right: 3px;
+  top: calc(50% - 0.75px);
+  height: 1.5px;
+  background: var(--muted);
+}
+i.bdot.accepted::after {
+  left: 2px;
+  right: 2px;
+}
+details.accept {
+  margin: 10px 0 0;
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+}
+details.accept summary {
+  cursor: pointer;
+  color: var(--muted);
+}
+details.accept label {
+  margin-top: 6px;
+}
+details.accept .btn {
+  margin-top: 6px;
+}
+.fill {
+  display: inline-block;
+  width: 90px;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--raised);
+  vertical-align: middle;
+  overflow: hidden;
+}
+.fill i {
+  display: block;
+  height: 100%;
+  background: var(--wait);
+}
+.fill.bad i {
+  background: var(--danger);
+}
+.price-list {
+  max-height: 46vh;
+  overflow-y: auto;
+  border-top: 1px solid var(--line);
+  margin-top: 10px;
+}
+.price-row {
+  display: flex !important;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--line);
+  margin: 0 !important;
+}
+.price-row .pi {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.price-row input {
+  width: 90px;
+  text-align: right;
+}
+.brand-row {
+  align-items: center;
+}
+.brand-logo {
+  max-height: 40px;
+  max-width: 160px;
+  object-fit: contain;
+  background: #fff;
+  padding: 4px;
+  border-radius: 4px;
+  border: 1px solid var(--line);
+}
+
+/* Today, on the Overview */
+.today {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 12px;
+}
+.today .tt {
+  font: inherit;
+  text-align: left;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  cursor: pointer;
+}
+.today .tt:hover {
+  border-color: var(--muted);
+}
+.today .tt b {
+  font-size: 19px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.today .tt span {
+  font-size: 14px;
+  color: var(--muted);
+}
+.today .tt.bad b {
+  color: var(--danger);
+}
+.today .tt.warn b {
+  color: var(--wait);
+}
+.today.calm {
+  display: block;
+  font-size: 14px;
+  color: var(--muted);
+}
+
+/* Getting started */
+.start-box {
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--acc);
+  border-radius: 6px;
+  background: var(--surface);
+  padding: 10px 14px;
+  margin: 0 0 12px;
+  font-size: 14px;
+}
+.start-box .sb-h {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+}
+.start-box .sb-h .link-btn {
+  margin-left: auto;
+}
+.start-box ol {
+  margin: 8px 0 0;
+  padding-left: 20px;
+}
+.start-box li {
+  padding: 4px 0;
+}
+.start-box li > * {
+  margin-right: 10px;
+}
+.start-box li.done .sb-t {
+  text-decoration: line-through;
+  color: var(--muted);
+}
+.start-box li.next .sb-t {
+  font-weight: 500;
+}
+
+/* Renewals and billing: one tab with three parts */
+.ov-sec {
+  margin: 4px 0 28px;
+}
+.ov-sec > h3 {
+  font-size: 16px;
+  font-weight: 600;
+  margin: 0 0 8px;
+}
+#tp-money .dsec {
+  margin-top: 12px;
+}

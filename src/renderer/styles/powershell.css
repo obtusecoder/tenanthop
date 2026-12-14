@@ -1,0 +1,188 @@
+/* TenantHop window styles: The PowerShell window.
+   index.html loads these in order, base.css first. */
+
+/* ---------- PowerShell menu ---------- */
+.modal.ps {
+  width: min(860px, calc(100vw - 48px));
+}
+.ps-wrap {
+  display: grid;
+  grid-template-columns: 260px 1fr;
+  grid-template-rows: minmax(0, 1fr);
+  gap: 18px;
+  /* Each column scrolls on its own; the account options and buttons stay in view. */
+  height: clamp(260px, calc(100vh - 360px), 460px);
+}
+.ps-list,
+.ps-form {
+  min-height: 0;
+}
+.ps-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  overflow: auto;
+  border-right: 1px solid var(--line);
+  padding-right: 10px;
+}
+.ps-group {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+  margin: 12px 8px 4px;
+}
+.ps-item {
+  font: inherit;
+  text-align: left;
+  color: var(--text);
+  background: transparent;
+  border: 0;
+  border-radius: 4px;
+  padding: 6px 8px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.ps-item svg {
+  width: 15px;
+  height: 15px;
+  flex: none;
+}
+.ps-item:hover {
+  background: var(--surface);
+}
+.ps-item.on {
+  background: var(--raised);
+  box-shadow: inset 2px 0 0 var(--acc);
+}
+.ps-item:focus-visible {
+  outline: 2px solid var(--acc);
+  outline-offset: -2px;
+}
+.ps-form {
+  overflow: auto;
+  padding-right: 2px;
+}
+.ps-form h3 {
+  margin: 4px 0 6px;
+}
+.ps-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.ps-form label.check {
+  flex-direction: row;
+}
+.ps-svcs {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 6px 0 10px;
+}
+.ps-note {
+  font-size: 13.5px;
+  color: var(--muted);
+  display: flex;
+  gap: 6px;
+  align-items: flex-start;
+}
+.ps-note svg {
+  width: 15px;
+  height: 15px;
+  flex: none;
+  color: var(--wait);
+  margin-top: 1px;
+}
+.ps-common {
+  border-top: 1px solid var(--line);
+  margin-top: 12px;
+  padding-top: 8px;
+}
+.ps-common label.check {
+  margin: 4px 0;
+}
+.btn.ps-open {
+  margin-top: 8px;
+  width: 100%;
+  justify-content: center;
+}
+.btn.ps-open svg {
+  width: 15px;
+  height: 15px;
+}
+.ps-form textarea {
+  font: inherit;
+  resize: vertical;
+  min-height: 64px;
+}
+.ps-checks {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  margin: 8px 0 4px;
+}
+.ps-checks label.check {
+  margin: 2px 0;
+}
+
+/* PowerShell: run for other tenants too */
+.ps-many {
+  margin-top: 12px;
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+}
+.ps-many summary {
+  cursor: pointer;
+  font-weight: 500;
+}
+.ps-picks {
+  max-height: 180px;
+  overflow-y: auto;
+}
+.dim {
+  opacity: 0.45;
+}
+
+[data-brand-name] {
+  max-width: 420px;
+}
+
+.doc table.list tr.uncounted td {
+  color: var(--muted);
+}
+
+.ov-body table.list td:nth-child(2) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+/* PowerShell: search and the two ways of listing jobs */
+.ps-side {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  border-right: 1px solid var(--line);
+  padding-right: 10px;
+}
+.ps-side .ps-list {
+  border-right: 0;
+  padding-right: 0;
+  flex: 1;
+}
+.ps-find input {
+  width: 100%;
+}
+.seg.small {
+  display: flex;
+}
+.seg.small button {
+  flex: 1;
+  padding: 4px 8px;
+  font-size: 13px;
+}
+.ps-none {
+  margin: 10px 8px;
+}

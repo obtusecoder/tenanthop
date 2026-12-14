@@ -86,8 +86,9 @@ src/
     render.js    Builds the self-contained report page
     store.js     Saves reports encrypted with the vault key
   changelog.json Plain-English changes per version (release notes and "What's new")
-  renderer/      The window you see: index.html, styles.css, and its code in one file per area
-                 (core.js first, start.js last; index.html loads them in order)
+  renderer/      The window you see: index.html, its code in one file per area (core.js first,
+                 start.js last) and its styles in styles/ (base.css first); index.html loads
+                 both in order, and the order matters
     fonts/       Roboto, bundled so the app looks the same everywhere (SIL Open Font Licence)
 test/            Automatic checks (run with npm test)
 build/icon.png   App icon

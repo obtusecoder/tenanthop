@@ -1,0 +1,334 @@
+/* TenantHop window styles: A tenant's own page, and past renewals (also on the Overview).
+   index.html loads these in order, base.css first. */
+
+/* ---- tenant page */
+.tpage .tp-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--muted);
+  margin-bottom: 8px;
+}
+.tpage .tp-back svg {
+  width: 14px;
+  height: 14px;
+}
+.tp-head {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+.tp-title {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  flex: 1;
+}
+.tp-title h2 {
+  margin: 0;
+  font-size: 22px;
+}
+.tp-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.tp-actions .btn svg {
+  width: 15px;
+  height: 15px;
+}
+.tpage > .hbs {
+  margin: 0 0 12px;
+}
+.tp-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.7fr) minmax(280px, 1fr);
+  gap: 24px;
+  align-items: start;
+  margin-top: 8px;
+}
+@media (max-width: 980px) {
+  .tp-grid {
+    grid-template-columns: 1fr;
+  }
+}
+.tp-sec {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  padding: 12px 14px;
+  margin-bottom: 14px;
+}
+.tp-sh {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+.tp-sh h3 {
+  margin: 0;
+  font-size: 15px;
+}
+.tp-sh .link-btn,
+.tp-sh .hb {
+  margin-left: auto;
+}
+.tpc-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.tpc {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) auto;
+  gap: 10px;
+  padding: 9px 0;
+  border-top: 1px solid var(--line);
+  align-items: start;
+}
+.tpc-list .tpc:first-child {
+  border-top: 0;
+}
+.tpc i.bdot {
+  margin: 3px 0 0;
+}
+.tpc-h {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+  flex-wrap: wrap;
+}
+.tpc-h b {
+  font-weight: 500;
+}
+.tpc-s {
+  font-size: 13px;
+  color: var(--muted);
+}
+.tpc.bad .tpc-s {
+  color: var(--danger);
+}
+.tpc.warn .tpc-s {
+  color: var(--wait);
+}
+.tpc-d {
+  font-size: 14px;
+  margin-top: 2px;
+  overflow-wrap: anywhere;
+}
+.tpc-w {
+  font-size: 13px;
+  color: var(--muted);
+  margin-top: 3px;
+}
+.tpc-a {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.tp-fine summary {
+  cursor: pointer;
+  color: var(--muted);
+  padding: 6px 0 2px;
+}
+.tp-sec details summary {
+  cursor: pointer;
+  padding: 3px 0;
+}
+.tp-sec details ul {
+  margin: 2px 0 6px;
+  padding-left: 18px;
+  color: var(--muted);
+  font-size: 14px;
+}
+.tp-score {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+.tp-score b {
+  font-size: 28px;
+  font-weight: 500;
+}
+.tp-jobs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.tp-mini {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  font-size: 14px;
+}
+.tp-mini li {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 5px 0;
+  border-top: 1px solid var(--line);
+}
+.tp-mini li:first-child {
+  border-top: 0;
+}
+.tp-dl {
+  margin: 10px 0 0;
+  font-size: 14px;
+}
+.tp-grid.stale .tp-main,
+.tp-grid.stale .tp-side .tp-sec:first-child {
+  opacity: 0.7;
+}
+.bad-t {
+  color: var(--danger);
+}
+.banner.stale-b {
+  border-left-color: var(--wait);
+}
+.banner.stale-b svg {
+  color: var(--wait);
+}
+.why-box {
+  background: var(--raised);
+  border-radius: 6px;
+  padding: 8px 10px;
+  font-size: 14px;
+}
+.why-box b {
+  font-weight: 500;
+}
+table.base tr.stale td {
+  opacity: 0.55;
+}
+table.base tr.stale td.br,
+table.base tr.stale td.bt {
+  opacity: 1;
+}
+
+/* Tenant page: recommended jobs */
+.tp-recs {
+  list-style: none;
+  margin: 0 0 4px;
+  padding: 0;
+}
+.tp-recs li {
+  display: grid;
+  grid-template-columns: 14px minmax(0, 1fr);
+  gap: 8px;
+  padding: 6px 0;
+  border-top: 1px solid var(--line);
+}
+.tp-recs li:first-child {
+  border-top: 0;
+}
+.tp-recs i.bdot {
+  margin: 4px 0 0;
+}
+.tp-recs .tp-rec {
+  display: block;
+  text-align: left;
+  font-weight: 500;
+  padding: 0;
+}
+.tp-recs .muted {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+.tp-since select {
+  margin-left: 4px;
+  font-size: 13px;
+  padding: 1px 4px;
+}
+.tp-sh .tp-since {
+  margin-left: auto;
+}
+
+/* Tenant page: licences split over several subscriptions */
+.tidy {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px;
+  margin: 0 0 8px;
+  border-radius: 6px;
+  background: var(--raised);
+  font-size: 14px;
+}
+.tidy span {
+  flex: 1;
+}
+.tidy-steps li {
+  margin: 6px 0;
+}
+
+/* Tenant page: Billing */
+.tp-bill {
+  display: grid;
+  grid-template-columns: 90px 1fr;
+  gap: 6px 12px;
+  margin: 4px 0 0;
+}
+.tp-bill dt {
+  color: var(--muted);
+  font-size: 13px;
+}
+.tp-bill dd {
+  margin: 0;
+  min-width: 0;
+}
+.tp-bill .tp-mini {
+  margin: 0;
+}
+
+/* Coming up: cards, app sign-ins, domain names, unused seats */
+ul.coming {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+ul.coming li {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+}
+ul.coming li > div {
+  flex: 1;
+  min-width: 0;
+}
+ul.coming li .bdot {
+  margin-top: 6px;
+}
+
+/* Renewals that already happened: folded away under the upcoming ones */
+details.past-renew {
+  margin-top: 18px;
+}
+details.past-renew summary {
+  cursor: pointer;
+  color: var(--muted);
+  padding: 6px 0;
+}
+details.past-renew[open] summary {
+  margin-bottom: 6px;
+}
+.tp-sec details.past-renew {
+  margin-top: 6px;
+}
+.tp-sec details.past-renew ul {
+  padding-left: 0;
+}
+
+/* A report running, at the top of the tenant page */
+.banner.tp-job .job {
+  flex: 1;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+}

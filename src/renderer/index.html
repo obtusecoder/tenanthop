@@ -7,7 +7,16 @@
       content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'"
     />
     <title>TenantHop</title>
-    <link rel="stylesheet" href="styles.css" />
+    <!-- Styles, one file per area. Later files can build on earlier ones, so the order matters. -->
+    <link rel="stylesheet" href="styles/base.css" />
+    <link rel="stylesheet" href="styles/frame.css" />
+    <link rel="stylesheet" href="styles/tenants.css" />
+    <link rel="stylesheet" href="styles/pages.css" />
+    <link rel="stylesheet" href="styles/dialogs.css" />
+    <link rel="stylesheet" href="styles/mail-check.css" />
+    <link rel="stylesheet" href="styles/powershell.css" />
+    <link rel="stylesheet" href="styles/overview.css" />
+    <link rel="stylesheet" href="styles/tenant-page.css" />
   </head>
   <body>
     <!-- Top bar: also the window's title bar (drag to move). Windows draws its buttons on the right. -->

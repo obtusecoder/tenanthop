@@ -1,0 +1,684 @@
+/* TenantHop window styles: The Tenants page: the list and its views, favourites, the details panel, health badges, accounts, and the tenant editor.
+   index.html loads these in order, base.css first. */
+
+/* ---------- tenants page ---------- */
+
+.tenants {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-columns: 1fr 360px;
+}
+.tlist {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  padding: 16px 18px 0;
+}
+.tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+  flex-wrap: wrap;
+}
+.q {
+  position: relative;
+  width: 320px;
+}
+.q svg {
+  position: absolute;
+  left: 9px;
+  top: 8px;
+  color: var(--muted);
+  width: 14px;
+  height: 14px;
+}
+.q input {
+  margin: 0;
+  padding-left: 30px;
+  height: 30px;
+}
+.chip {
+  font: inherit;
+  font-size: 13.5px;
+  height: 28px;
+  padding: 0 11px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+.chip.on {
+  border-color: var(--muted);
+  color: var(--text);
+}
+.tools .right {
+  margin-left: auto;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.table-wrap {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding-bottom: 16px;
+}
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-stretch: 92%;
+}
+th {
+  text-align: left;
+  font-weight: 500;
+  color: var(--muted);
+  font-size: 13px;
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+  position: sticky;
+  top: 0;
+  background: var(--base);
+  z-index: 1;
+}
+th.sortable {
+  cursor: pointer;
+}
+th.sortable:hover,
+th.sorted {
+  color: var(--text);
+}
+td {
+  padding: 0 10px;
+  height: 38px;
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.trow {
+  cursor: default;
+}
+.trow:hover td {
+  background: var(--surface);
+}
+.trow.sel td {
+  background: var(--raised);
+}
+.trow.sel td:first-child {
+  box-shadow: inset 2px 0 0 var(--acc);
+}
+td.fav {
+  width: 34px;
+  padding: 0 0 0 8px;
+}
+td.fav button {
+  width: 24px;
+  height: 24px;
+}
+td.fav button.on svg {
+  fill: currentColor;
+}
+.nm {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-weight: 500;
+}
+.tag {
+  font-size: 13px;
+  padding: 1px 8px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  color: var(--muted);
+  margin-right: 4px;
+}
+.st-live {
+  color: var(--live);
+  font-weight: 500;
+}
+.st-wait {
+  color: var(--wait);
+  font-weight: 500;
+}
+.st-none {
+  color: var(--muted);
+}
+.empty {
+  color: var(--muted);
+  padding: 40px 10px;
+  text-align: center;
+}
+.empty .btn {
+  margin-top: 12px;
+}
+
+.detail {
+  border-left: 1px solid var(--line);
+  background: var(--surface);
+  padding: 20px 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  overflow: auto;
+}
+.dh {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.dh b {
+  font-size: 19px;
+  font-weight: 500;
+  display: block;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+.dh span:not(.mark) {
+  color: var(--muted);
+}
+dl {
+  display: grid;
+  grid-template-columns: 104px minmax(0, 1fr);
+  gap: 8px 10px;
+  margin: 0;
+}
+dt {
+  color: var(--muted);
+}
+dd {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+dd.one {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.dsec {
+  font-weight: 500;
+  margin-top: 4px;
+}
+.centres {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+.centres button {
+  font: inherit;
+  text-align: left;
+  padding: 7px 10px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+.centres button:hover {
+  color: var(--text);
+  border-color: var(--muted);
+}
+.dnotes {
+  color: var(--muted);
+  line-height: 1.5;
+  border-left: 2px solid var(--line);
+  padding-left: 10px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.drow {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.dfoot {
+  margin-top: auto;
+  padding-top: 8px;
+  display: flex;
+  gap: 8px;
+}
+
+/* Other domains in the tenant form */
+.other-domains {
+  margin: -4px 0 12px;
+}
+.od-list .od-row {
+  margin-bottom: 6px;
+}
+.od-list:empty {
+  display: none;
+}
+.od-label {
+  display: none;
+  font-weight: 500;
+  margin-bottom: 6px;
+}
+.other-domains:has(.od-row) .od-label {
+  display: block;
+}
+.more {
+  color: var(--muted);
+  font-size: 12.5px;
+  background: var(--raised);
+  border-radius: 3px;
+  padding: 0 5px;
+}
+
+/* Health badges: tenant list, details panel. Colour only marks the level; the words carry it. */
+.hb {
+  display: inline-block;
+  font: inherit;
+  font-size: 12.5px;
+  line-height: 18px;
+  padding: 0 7px;
+  margin-right: 4px;
+  border-radius: 3px;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--muted);
+  white-space: nowrap;
+}
+button.hb {
+  cursor: pointer;
+}
+button.hb:hover {
+  border-color: var(--muted);
+}
+.hb.ok {
+  color: var(--live);
+}
+.hb.info {
+  color: var(--text);
+}
+.hb.warn {
+  color: var(--wait);
+  border-color: color-mix(in srgb, var(--wait), transparent 55%);
+}
+.hb.bad {
+  color: var(--danger);
+  border-color: color-mix(in srgb, var(--danger), transparent 50%);
+}
+td.health {
+  max-width: 300px;
+}
+.hbs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 0;
+}
+
+/* Accounts in the details panel */
+.accts {
+  list-style: none;
+  margin: -4px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.acct {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.acct + .acct {
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+}
+.acct .who {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.acct .who b {
+  font-weight: 500;
+}
+.acct .one {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.acct .how {
+  font-size: 13px;
+  color: var(--muted);
+}
+.acct .how.warn-text {
+  color: var(--wait);
+}
+.dsec .small {
+  font-weight: 400;
+}
+
+/* Accounts in the editor */
+.accts-edit {
+  margin: 12px 0 4px;
+}
+.acct-edit {
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 4px 12px 8px;
+  margin: 0 0 10px;
+  min-width: 0;
+}
+.acct-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-top: 6px;
+}
+.acct-head .acct-n {
+  font-weight: 500;
+}
+.acct-head .grow {
+  flex: 1;
+}
+.acct-edit label {
+  margin: 8px 0;
+}
+.acct-edit label.check {
+  margin: 4px 0 2px;
+}
+.link-btn.danger-text {
+  color: var(--danger);
+}
+
+/* Several tenants selected */
+ul.picked {
+  list-style: none;
+  margin: 4px 0 8px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+ul.picked li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+ul.confirm-list {
+  margin: 0 0 8px;
+  padding-left: 20px;
+}
+.tag-remove {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 260px;
+  overflow: auto;
+  margin-bottom: 4px;
+}
+.tag-remove label.check {
+  margin: 2px 0;
+}
+
+/* Several tenants selected: four buttons wrap rather than run off the panel */
+.dfoot {
+  flex-wrap: wrap;
+}
+
+/* ---------- tenant list views: list, cards, icons ---------- */
+.viewsw {
+  display: inline-flex;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  overflow: hidden;
+}
+.viewsw button {
+  font: inherit;
+  width: 30px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+.viewsw button + button {
+  border-left: 1px solid var(--line);
+}
+.viewsw button svg {
+  width: 15px;
+  height: 15px;
+}
+.viewsw button.on {
+  background: var(--raised);
+  color: var(--text);
+}
+.viewsw button:focus-visible {
+  outline: 2px solid var(--acc);
+  outline-offset: -2px;
+}
+#vsort {
+  height: 30px;
+  margin: 0;
+}
+
+.tgrid {
+  display: grid;
+  gap: 10px;
+  padding: 2px 2px 0;
+}
+.tgrid.cards {
+  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+}
+.tgrid.icons {
+  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+  gap: 6px;
+}
+
+.tcard {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 12px 12px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  background: var(--bg);
+}
+.tcard:hover,
+.ticon:hover {
+  background: var(--surface);
+}
+.tcard.sel,
+.ticon.sel {
+  background: var(--raised);
+  border-color: var(--acc);
+}
+.tc-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.tc-top .mark.big {
+  width: 34px;
+  height: 34px;
+  font-size: 14px;
+}
+.tc-name {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+.tc-name b {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tc-name span,
+.tc-acc {
+  font-size: 13.5px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tcard .fav {
+  width: 26px;
+  height: 26px;
+  flex: none;
+}
+.tcard .fav.on svg {
+  fill: currentColor;
+}
+.tc-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 0;
+}
+.tc-foot {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+  margin-top: auto;
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
+}
+
+.ticon {
+  position: relative;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  padding: 12px 6px 10px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 7px;
+  text-align: center;
+  min-width: 0;
+}
+.ticon .tn {
+  font-size: 13.5px;
+  font-weight: 500;
+  line-height: 1.25;
+  max-width: 100%;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  word-break: break-word;
+}
+.ticon .dot {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.ticon .dot.st-none {
+  display: none;
+}
+.ticon .fav-on {
+  position: absolute;
+  top: 6px;
+  left: 7px;
+  color: var(--muted);
+}
+.ticon .fav-on svg {
+  width: 12px;
+  height: 12px;
+  fill: currentColor;
+}
+
+/* Favourites in their own section */
+tr.tgroup td {
+  padding: 14px 10px 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+  border-bottom: 1px solid var(--line);
+  background: transparent !important;
+}
+tr.tgroup:first-child td {
+  padding-top: 6px;
+}
+tr.tgroup svg,
+.tgroup-h svg {
+  width: 13px;
+  height: 13px;
+  fill: currentColor;
+  vertical-align: -2px;
+  margin-right: 6px;
+}
+tr.tgroup .n,
+.tgroup-h .n {
+  font-weight: 400;
+  margin-left: 4px;
+}
+.tgroup-h {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+  margin: 16px 2px 8px;
+}
+.tgroup-h:first-child {
+  margin-top: 2px;
+}
+
+/* Secure Score over time, in the details panel */
+.spark {
+  margin: 6px 0 10px;
+}
+.spark svg {
+  width: 100%;
+  height: 44px;
+  display: block;
+}
+.spark polyline {
+  fill: none;
+  stroke: var(--acc);
+  stroke-width: 1.6;
+  vector-effect: non-scaling-stroke;
+  stroke-linejoin: round;
+}
+.spark .sp-cap {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+/* Details panel: tenant page link */
+.dh .dh-name {
+  display: block;
+  font-size: inherit;
+  font-weight: 600;
+  color: var(--text);
+  text-align: left;
+  padding: 0;
+}
+.drow2 {
+  display: flex;
+  gap: 6px;
+}
+.drow2 .btn.primary {
+  flex: 1;
+}
+.picklist .hb.need {
+  margin-left: auto;
+}
+
+/* Tenants page with the details panel hidden */
+.tenants.nodetail {
+  grid-template-columns: 1fr;
+}
+.tenants.nodetail .detail {
+  display: none;
+}
+#detail-toggle[aria-pressed='true'] {
+  color: var(--text);
+}

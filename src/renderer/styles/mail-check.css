@@ -1,0 +1,255 @@
+/* TenantHop window styles: Mail check.
+   index.html loads these in order, base.css first. */
+
+/* ---- Mail check page */
+.mc-form {
+  margin: 0 0 22px;
+  max-width: 900px;
+}
+.mc-form .row {
+  gap: 8px;
+  margin-bottom: 8px;
+  align-items: center;
+}
+.mc-form #mc-input {
+  flex: 1;
+  max-width: 520px;
+}
+.mc-summary {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin: 0 0 14px;
+  color: var(--muted);
+}
+.mc-summary > span:first-child {
+  margin-right: auto;
+}
+.mc-summary .mc-export {
+  display: flex;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.mc {
+  border: 1px solid var(--line);
+  background: var(--surface);
+  border-radius: 4px;
+  padding: 14px 16px;
+  margin: 0 0 12px;
+}
+.mc-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+.mc-head b {
+  font-weight: 500;
+  font-size: 15px;
+}
+.pill {
+  font-size: 12.5px;
+  padding: 1px 7px;
+  border-radius: 3px;
+  background: var(--raised);
+  color: var(--muted);
+  white-space: nowrap;
+}
+.pill.ok {
+  color: var(--ok, var(--text));
+}
+.pill.warn {
+  color: var(--wait);
+}
+.pill.bad {
+  color: var(--danger);
+}
+.mc-facts {
+  display: grid;
+  grid-template-columns: 130px minmax(0, 1fr);
+  gap: 6px 16px;
+  margin: 0 0 10px;
+}
+.mc-facts dt {
+  color: var(--muted);
+}
+.mc-facts dd {
+  margin: 0;
+  min-width: 0;
+}
+code {
+  font-family: Consolas, 'Roboto Mono', monospace;
+  font-size: 13px;
+}
+code.wrap {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.block {
+  display: block;
+}
+.bad-text {
+  color: var(--danger);
+}
+.mc-issues {
+  margin: 8px 0 0;
+  padding: 0 0 0 18px;
+}
+.mc-issues li {
+  padding: 2px 0;
+}
+.mc-issues li.fix::marker {
+  color: var(--danger);
+}
+.mc-issues li.warn::marker {
+  color: var(--wait);
+}
+.mc-fixes {
+  margin-top: 12px;
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+}
+.mc-sub {
+  color: var(--muted);
+  font-size: 13px;
+  margin-bottom: 6px;
+}
+.mc-fix {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  padding: 8px 0;
+}
+.mc-fix + .mc-fix {
+  border-top: 1px dashed var(--line);
+}
+.mc-fix .pill {
+  margin-top: 2px;
+  min-width: 62px;
+  text-align: center;
+}
+.mc-fix-body {
+  flex: 1;
+  min-width: 0;
+}
+.mc-fix-value {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  margin: 4px 0;
+}
+.mc-fix-value code {
+  flex: 1;
+  background: var(--base);
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  padding: 5px 8px;
+  user-select: all;
+}
+.mc-fix p {
+  margin: 2px 0 0;
+}
+
+/* Mail check: numbered list of what to change */
+.mc-summary-line {
+  margin: 0 0 10px;
+}
+.mc-actions {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.mc-act {
+  display: grid;
+  grid-template-columns: 120px minmax(0, 1fr);
+  gap: 12px;
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+}
+.mc-act-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  align-self: start;
+}
+.mc-num {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--raised);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12.5px;
+  color: var(--muted);
+  flex: none;
+}
+.mc-act.fix .mc-num {
+  background: color-mix(in srgb, var(--danger) 22%, transparent);
+  color: var(--text);
+}
+.mc-problem {
+  margin: 0 0 6px;
+  font-weight: 500;
+}
+.mc-change {
+  margin: 6px 0;
+}
+.mc-where {
+  margin-bottom: 4px;
+}
+.mc-how {
+  margin: 4px 0 0;
+  color: var(--muted);
+}
+.mc-current {
+  margin-top: 10px;
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+}
+.mc-current summary {
+  cursor: pointer;
+  color: var(--muted);
+  margin-bottom: 8px;
+}
+.mc-act.note .mc-problem {
+  font-weight: 400;
+}
+.brand.big .logo {
+  width: 26px;
+  height: 26px;
+}
+
+/* Mail check: a DNS record laid out as type / name / value, and admin centre steps. */
+.mc-rec {
+  display: grid;
+  grid-template-columns: 120px 1fr;
+  gap: 6px 12px;
+  margin: 6px 0 0;
+  align-items: baseline;
+}
+.mc-rec dt {
+  color: var(--muted);
+  font-size: 13px;
+}
+.mc-rec dd {
+  margin: 0;
+  min-width: 0;
+}
+.mc-rec dd > .muted.small {
+  display: block;
+  margin-top: 3px;
+}
+.mc-rec .btn.small {
+  margin-left: 6px;
+}
+.mc-steps {
+  margin: 6px 0 0;
+  padding-left: 20px;
+}
+.mc-steps li {
+  margin: 3px 0;
+}
+.mc-open {
+  margin-top: 8px;
+}

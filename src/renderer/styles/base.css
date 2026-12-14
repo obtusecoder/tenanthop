@@ -1,0 +1,297 @@
+/* TenantHop window styles: Colours, type, buttons and form controls, and the tenant mark. Everything else builds on these.
+   index.html loads these in order, base.css first. */
+
+/* TenantHop: "Console" layout with the stealth palette.
+   Light is the default; dark applies when Windows/Linux (or the theme switch) says so. */
+
+@font-face {
+  font-family: 'Roboto';
+  src: url('../fonts/Roboto.ttf') format('truetype');
+  font-weight: 100 900;
+  font-stretch: 75% 100%;
+}
+
+:root {
+  --base: #eceeef;
+  --surface: #f8f9f9;
+  --raised: #e1e4e6;
+  --line: #d3d7da;
+  --text: #23282d;
+  --muted: #50575e;
+  --acc: #59626b;
+  --live: #3f6b55;
+  --wait: #6b592c;
+  --danger: #a4473f;
+  --mute-to: #8f979e; /* tenant colours are blended towards this grey */
+  --mute-amount: 38%;
+  --shadow: 0 12px 32px rgba(20, 24, 28, 0.18);
+  --scrim: rgba(20, 24, 28, 0.35);
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --base: #0e1012;
+    --surface: #131619;
+    --raised: #1a1e22;
+    --line: #21262b;
+    --text: #c3c9cf;
+    --muted: #939ca5;
+    --acc: #8d99a6;
+    --live: #6e9c84;
+    --wait: #a8925f;
+    --danger: #cc7a71;
+    --mute-to: #2b3036;
+    --mute-amount: 45%;
+    --shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+    --scrim: rgba(0, 0, 0, 0.5);
+    color-scheme: dark;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+}
+body {
+  background: var(--base);
+  color: var(--text);
+  font: 14px/1.45 'Roboto', 'Segoe UI', system-ui, sans-serif;
+  display: flex;
+  flex-direction: column;
+}
+[hidden] {
+  display: none !important;
+}
+h1 {
+  font-size: 21px;
+  font-weight: 500;
+  margin: 0 0 8px;
+}
+h2 {
+  font-size: 18px;
+  font-weight: 500;
+  margin: 0;
+}
+h3 {
+  font-size: 14px;
+  font-weight: 500;
+  margin: 0 0 10px;
+}
+p {
+  margin: 0 0 10px;
+}
+.muted {
+  color: var(--muted);
+}
+.small {
+  font-size: 13px;
+}
+.mono {
+  font-variant-numeric: tabular-nums;
+  word-break: break-all;
+}
+.error {
+  color: var(--danger);
+  min-height: 1em;
+  margin: 6px 0;
+}
+.hint {
+  color: var(--muted);
+  font-size: 13px;
+}
+.note {
+  border-left: 2px solid var(--line);
+  padding: 2px 0 2px 10px;
+  color: var(--muted);
+}
+.note.warn {
+  border-color: var(--wait);
+  color: var(--text);
+}
+.grow {
+  flex: 1;
+}
+
+/* ---------- controls ---------- */
+
+label {
+  display: block;
+  margin: 10px 0;
+  font-weight: 500;
+  font-size: 13.5px;
+}
+input,
+textarea,
+select {
+  width: 100%;
+  font: inherit;
+  font-weight: 400;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 6px 9px;
+  margin-top: 4px;
+}
+textarea {
+  resize: vertical;
+  min-height: 84px;
+}
+input:focus,
+textarea:focus,
+select:focus,
+button:focus-visible,
+[tabindex]:focus-visible {
+  outline: 1px solid var(--acc);
+  outline-offset: 1px;
+}
+label.check {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  font-weight: 400;
+}
+label.check input {
+  width: auto;
+  margin: 0;
+}
+label.check.flat {
+  margin: 0;
+}
+.inline-row {
+  display: flex;
+  gap: 6px;
+  margin-top: 4px;
+}
+.inline-row input {
+  margin: 0;
+}
+
+.btn {
+  font: inherit;
+  font-weight: 500;
+  border: 0;
+  box-shadow: inset 0 0 0 1px var(--line);
+  background: transparent;
+  color: var(--text);
+  border-radius: 4px;
+  height: 30px;
+  padding: 0 12px;
+  cursor: pointer;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+.btn:hover {
+  background: var(--raised);
+}
+.btn.primary {
+  box-shadow: inset 0 0 0 1px var(--acc);
+}
+.btn.danger {
+  color: var(--danger);
+  box-shadow: inset 0 0 0 1px var(--danger);
+}
+.btn.quiet {
+  box-shadow: none;
+  color: var(--text);
+}
+.btn.wide {
+  width: 100%;
+  justify-content: center;
+  height: 34px;
+}
+.btn.small {
+  height: 26px;
+  padding: 0 9px;
+  font-size: 13px;
+}
+.btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+  background: transparent;
+}
+.link-btn {
+  background: none;
+  border: 0;
+  color: var(--text);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+  font: inherit;
+  padding: 0 2px;
+}
+.icon-btn {
+  background: none;
+  border: 0;
+  color: var(--muted);
+  width: 30px;
+  height: 30px;
+  border-radius: 4px;
+  display: inline-grid;
+  place-items: center;
+  cursor: pointer;
+  flex: none;
+}
+.icon-btn:hover {
+  background: var(--raised);
+  color: var(--text);
+}
+.icon-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+  background: none;
+}
+.icon-btn.on {
+  color: var(--text);
+}
+svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+.ico {
+  display: inline-grid;
+  place-items: center;
+}
+.ico svg {
+  width: 15px;
+  height: 15px;
+}
+kbd {
+  font: inherit;
+  font-size: 12.5px;
+  color: var(--muted);
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  padding: 0 5px;
+}
+
+/* Tenant mark: colour picked from the tenant's name, toned down by --mark */
+.mark {
+  width: 20px;
+  height: 20px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--t, #777), var(--mute-to) var(--mute-amount));
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  letter-spacing: 0.2px;
+}
+.mark.big {
+  width: 42px;
+  height: 42px;
+  border-radius: 8px;
+  font-size: 16px;
+}

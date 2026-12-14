@@ -40,3 +40,16 @@ test('window files: every shared name is used somewhere', () => {
     }
   assert.deepEqual(unused, [], 'declared but never used');
 });
+
+test('window styles: index.html loads every file in styles/ once, base.css first', () => {
+  const html = fs.readFileSync(path.join(DIR, 'index.html'), 'utf8');
+  const loaded = [...html.matchAll(/<link rel="stylesheet" href="styles\/([^"]+)" \/>/g)].map((m) => m[1]);
+  const onDisk = fs.readdirSync(path.join(DIR, 'styles')).filter((f) => f.endsWith('.css'));
+  assert.deepEqual([...loaded].sort(), [...onDisk].sort());
+  assert.equal(new Set(loaded).size, loaded.length);
+  assert.equal(loaded[0], 'base.css');
+  // Files are one folder down, so the font and icon are found with ../
+  for (const f of onDisk)
+    for (const m of fs.readFileSync(path.join(DIR, 'styles', f), 'utf8').matchAll(/url\(\s*['"]?([^'")]+)/g))
+      assert.ok(m[1].startsWith('../') || m[1].startsWith('data:'), `${f}: ${m[1]}`);
+});
