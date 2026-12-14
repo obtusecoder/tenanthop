@@ -1,5 +1,16 @@
 [
   {
+    "version": "2.8.0",
+    "changes": [
+      "Reports: a Threats tab looks for signs of a compromised account: inbox rules that send mail outside or hide it, forwarding outside, users Microsoft rates risky, open Defender alerts, and sign-ins from countries the company doesn't use. An account is flagged as possibly compromised only with two or more different serious signs; one is \"worth checking\". Minor changes (a new sign-in method, a password reset, an admin role, an app approved) never flag an account; they're listed under Recent account changes.",
+      "Reports: open Microsoft Defender alerts, with Microsoft's steps and Open in TenantHop. Overview has two new columns, Hacked and Alerts, and the tenant page shows threats at the top.",
+      "Reports: a Conditional Access tab shows who and what each policy covers and what it requires, and points out admins MFA doesn't reach, a missing emergency access account, and policies left in report-only. The MFA check on the Overview now uses this.",
+      "Reports: a Sharing tab shows SharePoint and OneDrive sharing settings, with a job to fix guest resharing, guest address matching and old sign-in methods. New PowerShell jobs check and change Teams chat with other organisations and joining meetings without signing in.",
+      "Each tenant asks for the Microsoft Graph consent click once more on its next report, for the three new read-only permissions (risky users, security alerts, SharePoint settings).",
+      "Settings: the weekly reports choices now say what they do."
+    ]
+  },
+  {
     "version": "2.7.4",
     "changes": [
       "Reports: a Secure Score tab lists every recommendation Microsoft scores for the tenant, to do and done, with its points, Microsoft's steps and the effect on users. Open in TenantHop opens the setting in the tenant's tab, already signed in, and Fix with PowerShell opens the matching job where TenantHop has one. The Overview still shows only the top five.",
