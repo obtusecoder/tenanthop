@@ -1,5 +1,13 @@
 [
   {
+    "version": "2.7.3",
+    "changes": [
+      "Reports: words in tables no longer break in the middle (\"Allowe d\"). Usernames only break after the @. A table too wide for the window scrolls sideways instead; printed reports and PDFs still fit the page.",
+      "Reports: on Users, shared, room and equipment mailboxes are marked, and the line at the top says how many there are.",
+      "Reports open in a wider, slightly shorter window: 1500 × 860, or the size of the screen if that's smaller."
+    ]
+  },
+  {
     "version": "2.7.2",
     "changes": [
       "Fixed: reports made before 2.7.1 lost their mail domain checks when TenantHop rebuilt them after the update, if a domain's SPF named Google, Zoho or another mail provider TenantHop now checks. They keep their checks again, with a note to run the report again to check that provider's DKIM.",
