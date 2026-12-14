@@ -2,7 +2,7 @@
 // Tenant report: the report's Overview tab: the summary, what changed, and what the report couldn't include.
 
 const { baselineSection, secureScore } = require('./security');
-const { cell, date, dateTime, esc, facts, maybeWhen, missingParts, note, num, plural, table, tag, text } = require('../html');
+const { date, dateTime, esc, facts, missingParts, note, num, plural } = require('../html');
 const { domainRenewal, licenceTable } = require('./licences');
 
 // ------------------------------------------------------------------ sections
@@ -54,17 +54,13 @@ function overview(d, meta) {
         ['Technical contacts', esc((o.techContacts || []).join(', '))],
         ['Directory sync', o.dirSync ? `On${o.lastDirSync ? `, last ran ${esc(dateTime(o.lastDirSync))}` : ''}` : 'Off (cloud only)'],
         ['Security defaults', d.security.securityDefaults == null ? '' : d.security.securityDefaults ? 'On' : 'Off'],
-        ['Conditional Access', caOn == null ? `<span class="dim">${esc(d.notes.ca || 'Not available')}</span>` : `${plural(caOn, 'policy', 'policies')} on${d.security.caPolicies.length > caOn ? `, ${d.security.caPolicies.length - caOn} off or report-only` : ''}`],
+        ['Conditional Access', caOn == null ? `<span class="dim">${esc(d.notes.ca || 'Not available')}</span>` : `<a href="#access">${plural(caOn, 'policy', 'policies')} on${d.security.caPolicies.length > caOn ? `, ${d.security.caPolicies.length - caOn} off or report-only` : ''}</a>`],
       ])}</section>
     </div>
     ${secureScore(d)}
     ${baselineSection(d)}
     ${lic.length ? `<section><h2>Paid licences</h2>${licenceTable(lic, 'ov-lic', false, d.generatedAt)}</section>` : ''}
-    ${
-      d.security.caPolicies && d.security.caPolicies.length
-        ? `<section><h2>Conditional Access policies</h2>${table('ca', [{ label: 'Policy', wide: true }, { label: 'State' }, { label: 'Changed' }], d.security.caPolicies.map((p) => [text(p.name), cell(p.state === 'On' ? tag('On', 'good') : p.state === 'Off' ? tag('Off') : tag(p.state, 'warn'), p.state), maybeWhen(p.modified)]), { filter: false })}</section>`
-        : ''
-    }`;
+`;
 }
 
 // What changed since this tenant's previous report.

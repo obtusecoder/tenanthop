@@ -25,6 +25,11 @@ const GRAPH_SCOPES = [
   'https://graph.microsoft.com/Reports.Read.All',
   'https://graph.microsoft.com/DeviceManagementManagedDevices.Read.All',
   'https://graph.microsoft.com/SecurityEvents.Read.All', // Secure Score (added in 1.3.1: asks for consent once more)
+  // Added in 2.8.0, so each tenant asks for consent once more: signs of a compromised account,
+  // Defender alerts, and SharePoint sharing settings.
+  'https://graph.microsoft.com/IdentityRiskyUser.Read.All',
+  'https://graph.microsoft.com/SecurityAlert.Read.All',
+  'https://graph.microsoft.com/SharePointTenantSettings.Read.All',
   'openid',
   'profile',
 ];

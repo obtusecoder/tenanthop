@@ -14,7 +14,9 @@ function err(status, code, message) {
   return e;
 }
 
-function clients({ noPremium = false, noIntune = false, noExchange = false, evilName = false } = {}) {
+const ROLE = { GLOBAL: '62e90394-69f5-4237-9190-012177145e10', EXCHANGE: '29232cdf-9323-42fd-ade2-1d097af3e4de', SECURITY: '194ae4cb-b126-40b2-bd5b-6091b380977d' };
+
+function clients({ noPremium = false, noIntune = false, noExchange = false, evilName = false, ca = null, extra = {} } = {}) {
   const users = [
     { id: 'u-amy', displayName: 'Amy Clark', userPrincipalName: 'amy@contoso.com', mail: 'amy@contoso.com', accountEnabled: true, userType: 'Member', assignedLicenses: [{ skuId: SKU.SPB }], lastPasswordChangeDateTime: iso(NOW - 40 * DAY), createdDateTime: iso(NOW - 900 * DAY), jobTitle: 'Director' },
     { id: 'u-ben', displayName: 'Ben Jones', userPrincipalName: 'ben@contoso.com', mail: 'ben@contoso.com', accountEnabled: true, userType: 'Member', assignedLicenses: [{ skuId: SKU.SPB }], lastPasswordChangeDateTime: iso(NOW - 400 * DAY), createdDateTime: iso(NOW - 800 * DAY) },
@@ -84,8 +86,8 @@ function clients({ noPremium = false, noIntune = false, noExchange = false, evil
     ['users/u-ben/authentication/methods', () => [{ '@odata.type': '#microsoft.graph.passwordAuthenticationMethod' }]],
     ['users/u-cara/authentication/methods', () => [{ '@odata.type': '#microsoft.graph.passwordAuthenticationMethod' }, { '@odata.type': '#microsoft.graph.softwareOathAuthenticationMethod' }]],
     ['directoryRoles?$expand=members', () => [
-      { displayName: 'Exchange Administrator', members: [{ id: 'u-cara', displayName: users[2].displayName, userPrincipalName: 'cara@contoso.com', '@odata.type': '#microsoft.graph.user' }] },
-      { displayName: 'Global Administrator', members: [
+      { displayName: 'Exchange Administrator', roleTemplateId: ROLE.EXCHANGE, members: [{ id: 'u-cara', displayName: users[2].displayName, userPrincipalName: 'cara@contoso.com', '@odata.type': '#microsoft.graph.user' }] },
+      { displayName: 'Global Administrator', roleTemplateId: ROLE.GLOBAL, members: [
         { id: 'u-amy', displayName: 'Amy Clark', userPrincipalName: 'amy@contoso.com', '@odata.type': '#microsoft.graph.user' },
         { id: 'u-ben', displayName: 'Ben Jones', userPrincipalName: 'ben@contoso.com', '@odata.type': '#microsoft.graph.user' },
       ] },
@@ -112,8 +114,30 @@ function clients({ noPremium = false, noIntune = false, noExchange = false, evil
     ['policies/authorizationPolicy', () => ({ allowInvitesFrom: 'everyone', defaultUserRolePermissions: { permissionGrantPoliciesAssigned: ['ManagePermissionGrantsForSelf.microsoft-user-default-legacy'] } })],
     ['identity/conditionalAccess/policies', () => {
       if (noPremium) throw premiumError();
-      return [{ displayName: 'Require MFA for admins', state: 'enabled', modifiedDateTime: iso(NOW - 30 * DAY) }, { displayName: 'Block legacy sign-in', state: 'enabledForReportingButNotEnforced' }];
+      return ca || [
+        { displayName: 'Require MFA for admins', state: 'enabled', modifiedDateTime: iso(NOW - 30 * DAY), conditions: { users: { includeRoles: [ROLE.GLOBAL, ROLE.EXCHANGE] }, applications: { includeApplications: ['All'] }, clientAppTypes: ['all'] }, grantControls: { operator: 'OR', builtInControls: ['mfa'] } },
+        { displayName: 'Block legacy sign-in', state: 'enabledForReportingButNotEnforced', conditions: { users: { includeUsers: ['All'] }, applications: { includeApplications: ['All'] }, clientAppTypes: ['exchangeActiveSync', 'other'] }, grantControls: { operator: 'OR', builtInControls: ['block'] } },
+      ];
     }],
+    // Signs for the compromise checks: Cara has several; Ben only had an admin role added.
+    ['identityProtection/riskyUsers', () => noPremium ? (() => { throw premiumError(); })() : [{ id: 'u-cara', userPrincipalName: 'cara@contoso.com', userDisplayName: 'Cara Patel', riskLevel: 'high', riskState: 'atRisk', riskDetail: 'none', riskLastUpdatedDateTime: iso(NOW - 2 * DAY) }]],
+    ['security/alerts_v2', () => [
+      { id: 'a1', title: 'Suspicious inbox manipulation rule', severity: 'medium', status: 'new', category: 'Persistence', serviceSource: 'microsoftDefenderForOffice365', createdDateTime: iso(NOW - 2 * DAY), lastUpdateDateTime: iso(NOW - DAY), description: 'A suspicious inbox rule was set on a mailbox.', recommendedActions: 'Check the rule and the sign-ins.', alertWebUrl: 'https://security.microsoft.com/alerts/a1', evidence: [{ '@odata.type': '#microsoft.graph.security.mailboxEvidence', primaryAddress: 'cara@contoso.com', userAccount: { userPrincipalName: 'cara@contoso.com' } }] },
+      { id: 'a2', title: 'Email reported by user as malware or phish', severity: 'informational', status: 'new', category: 'InitialAccess', serviceSource: 'microsoftDefenderForOffice365', createdDateTime: iso(NOW - 5 * DAY), evidence: [] },
+    ]],
+    ['auditLogs/directoryAudits', () => [
+      { activityDisplayName: 'Add member to role', activityDateTime: iso(NOW - 6 * DAY), result: 'success', initiatedBy: { user: { userPrincipalName: 'amy@contoso.com' } }, targetResources: [{ userPrincipalName: 'ben@contoso.com', modifiedProperties: [{ displayName: 'Role.DisplayName', newValue: '"Global Administrator"' }] }] },
+      { activityDisplayName: 'User registered security info', activityDateTime: iso(NOW - 2 * DAY), result: 'success', initiatedBy: { user: { userPrincipalName: 'cara@contoso.com' } }, targetResources: [{ userPrincipalName: 'cara@contoso.com' }] },
+      { activityDisplayName: 'Consent to application', activityDateTime: iso(NOW - 9 * DAY), result: 'success', initiatedBy: { user: { userPrincipalName: 'amy@contoso.com' } }, targetResources: [{ displayName: 'Calendar Helper' }] },
+    ]],
+    ['auditLogs/signIns', () => noPremium ? (() => { throw premiumError(); })() : [
+      ...['amy', 'amy', 'ben', 'cara', 'dan'].map((u, i) => ({ userPrincipalName: `${u}@contoso.com`, createdDateTime: iso(NOW - (i + 1) * 3600e3), location: { countryOrRegion: 'GB', city: 'Glenrothes' }, ipAddress: '81.2.69.1', appDisplayName: 'Office 365' })),
+      { userPrincipalName: 'cara@contoso.com', createdDateTime: iso(NOW - 30 * 3600e3), location: { countryOrRegion: 'NG', city: 'Lagos' }, ipAddress: '102.89.1.1', appDisplayName: 'Office 365 Exchange Online' },
+    ]],
+    ['admin/sharepoint/settings', () => ({ sharingCapability: 'externalUserAndGuestSharing', sharingDomainRestrictionMode: 'none', isResharingByExternalUsersEnabled: true, isRequireAcceptingUserToMatchInvitedUserEnabled: false, isLegacyAuthProtocolsEnabled: true, isUnmanagedSyncAppForTenantRestricted: false, idleSessionSignOut: { isEnabled: false }, isSiteCreationEnabled: true })],
+    ['directoryRoleTemplates', () => [{ id: ROLE.GLOBAL, displayName: 'Global Administrator' }, { id: ROLE.EXCHANGE, displayName: 'Exchange Administrator' }, { id: ROLE.SECURITY, displayName: 'Security Administrator' }]],
+    ['groups/g3/transitiveMembers', () => [{ id: 'u-amy' }]],
+    ...Object.entries(extra),
   ];
 
   const route = (p) => {
@@ -168,6 +192,13 @@ function clients({ noPremium = false, noIntune = false, noExchange = false, evil
     'Get-OrganizationConfig': () => [{ AuditDisabled: false, OAuth2ClientProfileEnabled: true }],
     'Get-TransportConfig': () => [{ SmtpClientAuthenticationDisabled: false }],
     'Get-AdminAuditLogConfig': () => [{ UnifiedAuditLogIngestionEnabled: true }],
+    // Cara's mailbox has been taken over: a rule sends payment mail outside and hides it.
+    // Amy has an ordinary rule.
+    'Get-InboxRule': (p) =>
+      ({
+        'cara@contoso.com': [{ Name: '..', Enabled: true, ForwardTo: ['"Mail" [SMTP:collect@freemail.example]'], DeleteMessage: false, MoveToFolder: 'RSS Feeds', MarkAsRead: true, SubjectOrBodyContainsWords: ['invoice', 'payment', 'bank'] }],
+        'amy@contoso.com': [{ Name: 'Newsletters', Enabled: true, MoveToFolder: 'Newsletters', From: ['news@shop.example'] }],
+      })[p.Mailbox] || [],
     'Get-MessageTraceV2': () => [
       { Received: iso(NOW - 3600e3), SenderAddress: 'amy@contoso.com', RecipientAddress: 'client@example.com', Subject: 'Quote', Status: 'Delivered', Size: 51200 },
       { Received: iso(NOW - 7200e3), SenderAddress: 'noreply@spam.example', RecipientAddress: 'info@contoso.com', Subject: 'You won', Status: 'Quarantined', Size: 2048 },
@@ -185,4 +216,4 @@ function clients({ noPremium = false, noIntune = false, noExchange = false, evil
   return { graph, exchange };
 }
 
-module.exports = { clients, NOW };
+module.exports = { ROLE, clients, NOW };

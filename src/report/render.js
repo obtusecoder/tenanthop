@@ -12,6 +12,9 @@ const { overview } = require('./tabs/overview');
 const { summary, healthSummary, withChanges } = require('./summary');
 const { scoreChart } = require('./tabs/security');
 const { secureScoreTab } = require('./tabs/securescore');
+const { caTab } = require('./tabs/access');
+const { threatsTab } = require('./tabs/threats');
+const { sharingTab } = require('./tabs/sharing');
 
 // ------------------------------------------------------------------ page
 
@@ -172,6 +175,9 @@ function render(d, meta) {
   const tabs = [
     ['overview', 'Overview', overview(d, meta)],
     ['securescore', 'Secure Score', secureScoreTab(d)],
+    ['threats', 'Threats', threatsTab(d)],
+    ['access', 'Conditional Access', caTab(d)],
+    ['sharing', 'Sharing', sharingTab(d)],
     ['admins', 'Admins', admins(d)],
     ['users', `Users`, users(d, now)],
     ['groups', 'Groups', groups(d)],

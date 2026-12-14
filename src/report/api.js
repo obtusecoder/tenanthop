@@ -60,10 +60,11 @@ function graphClient(token, fetchFn, opts = {}) {
       return send(fetchFn, url(p), { headers }, opts);
     },
     // Every item of a list, following @odata.nextLink.
-    async all(p) {
+    // maxPages: stop early for lists that can be huge (sign-in logs).
+    async all(p, { maxPages = MAX_PAGES } = {}) {
       const out = [];
       let next = url(p);
-      for (let i = 0; next && i < MAX_PAGES; i++) {
+      for (let i = 0; next && i < maxPages; i++) {
         const body = await send(fetchFn, next, { headers }, opts);
         if (Array.isArray(body.value)) out.push(...body.value);
         next = body['@odata.nextLink'] || null;

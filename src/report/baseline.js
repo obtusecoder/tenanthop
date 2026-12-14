@@ -7,6 +7,8 @@
 
 // group: how the Overview groups the columns.
 const CHECKS = [
+  { id: 'compromised', label: 'No signs of a compromised account', group: 'Threats' },
+  { id: 'alerts', label: 'No open high or medium alerts', group: 'Threats' },
   { id: 'mfa', label: 'MFA required', group: 'Sign-in' },
   { id: 'adminMfa', label: 'Admins have MFA', group: 'Sign-in' },
   { id: 'legacy', label: 'Old sign-in methods blocked', group: 'Sign-in' },
@@ -29,6 +31,8 @@ const STALE_DAYS = 90;
 
 const { isNonprofit } = require('./skus');
 const { plural } = require('../words');
+const { caGaps } = require('./ca');
+const { weigh } = require('./compromise');
 
 const DAY = 864e5;
 const domainOf = (a) => String(a || '').split('@')[1]?.toLowerCase() || '';
@@ -46,7 +50,13 @@ function baseline(d) {
   // MFA for everyone: security defaults, or Conditional Access (only the policy names are
   // known, so any policy that's on counts; check them in Entra).
   if (sec.securityDefaults === true) set('mfa', 'ok', 'Security defaults are on.');
-  else if (ca && ca.length) set('mfa', 'ok', `${ca.length} Conditional Access polic${ca.length === 1 ? 'y is' : 'ies are'} on: ${ca.map((p) => p.name).join(', ')}.`);
+  else if (ca && ca.length) {
+    // With each policy's detail (reports from 2.8.0), check MFA really reaches every admin.
+    const gaps = caGaps(d);
+    if (gaps && gaps.unprotected.length) set('mfa', 'bad', `Conditional Access doesn't require MFA for ${plural(gaps.unprotected.length, 'admin')}: ${gaps.unprotected.map((u) => `${u.name} (${u.why})`).join('; ')}.`);
+    else if (gaps && !gaps.mfaPolicies) set('mfa', 'warn', `${ca.length} Conditional Access polic${ca.length === 1 ? 'y is' : 'ies are'} on, but none requires MFA for every app. See the Conditional Access tab.`);
+    else set('mfa', 'ok', `${ca.length} Conditional Access polic${ca.length === 1 ? 'y is' : 'ies are'} on: ${ca.map((p) => p.name).join(', ')}.`);
+  }
   else if (sec.securityDefaults === false && ca) set('mfa', 'bad', 'Security defaults are off and no Conditional Access policy is on, so nothing requires MFA.', { task: 'org-secdefaults', values: { state: 'on' } });
   else if (sec.securityDefaults === false && !ca) set('mfa', 'bad', "Security defaults are off, and Conditional Access couldn't be read (the tenant may not have Entra ID P1), so MFA probably isn't required.", { task: 'org-secdefaults', values: { state: 'on' } });
   else set('mfa', 'unknown', "The report couldn't read security defaults or Conditional Access.");
@@ -171,6 +181,30 @@ function baseline(d) {
   else {
     const pct = Math.round((s.current / s.max) * 100);
     set('score', pct >= 60 ? 'ok' : pct >= 40 ? 'warn' : 'bad', `${pct}%.`);
+  }
+
+  // Signs of a compromised account: two or more different serious signs flag it (compromise.js).
+  // Reports from before 2.8.0 have none of this, so the checks are left out for them.
+  const w = weigh(d);
+  // Not in the report at all: made before 2.8.0, or rebuilt from one ('info' notes: not recorded).
+  const older = (k) => !d.threats || (d.noteKinds && d.noteKinds[k] === 'info');
+  if (!w.anyRead) set('compromised', ['riskyUsers', 'alerts', 'audits', 'signInPlaces', 'inboxRules'].every(older) ? 'na' : 'unknown', "The report couldn't read sign-ins, inbox rules, risky users or alerts.");
+  else {
+    const flagged = w.accounts.filter((a) => a.level === 'flag');
+    const check = w.accounts.filter((a) => a.level === 'check');
+    if (flagged.length) set('compromised', 'bad', `Possibly compromised: ${flagged.map((a) => `${a.name} (${a.signs.filter((x) => x.serious).length} serious signs)`).join(', ')}. See the Threats tab.`);
+    else if (check.length) set('compromised', 'warn', `One serious sign each, worth checking: ${check.map((a) => a.name).join(', ')}. See the Threats tab.`);
+    else set('compromised', 'ok', 'No account has a serious sign.');
+  }
+  const alerts = d.threats && d.threats.alerts;
+  if (older('alerts')) set('alerts', 'na', '');
+  else if (!Array.isArray(alerts)) set('alerts', needsLicence('alerts') ? 'na' : 'unknown', "The report couldn't read Defender alerts.");
+  else {
+    const high = alerts.filter((a) => a.severity === 'high');
+    const medium = alerts.filter((a) => a.severity === 'medium');
+    if (high.length) set('alerts', 'bad', `${plural(high.length, 'high alert')} open: ${high.slice(0, 3).map((a) => a.title).join('; ')}.`);
+    else if (medium.length) set('alerts', 'warn', `${plural(medium.length, 'medium alert')} open: ${medium.slice(0, 3).map((a) => a.title).join('; ')}.`);
+    else set('alerts', 'ok', alerts.length ? `${plural(alerts.length, 'low or informational alert')} open.` : 'None open.');
   }
 
   return CHECKS.map((c) => ({ id: c.id, label: c.label, ...out[c.id] })).filter((c) => c.status !== 'na');

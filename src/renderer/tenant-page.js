@@ -204,6 +204,7 @@ function renderTenantPage(el) {
       }
         <div class="tp-grid${isStale(r) ? ' stale' : ''}">
           <div class="tp-main">
+            ${threatsSection(s, r)}
             <section class="tp-sec"><div class="tp-sh"><h3>Security checks</h3>${base ? `<span class="muted small">${problems.filter((b) => b.status === 'bad').length} to fix, ${problems.filter((b) => b.status === 'warn').length} could be better, ${fine.length} fine</span>` : ''}</div>
               ${
               base
@@ -339,6 +340,18 @@ function renderTenantPage(el) {
         box.innerHTML = `<p class="muted">${esc(friendly(ex))}</p>`;
       }
     };
+}
+
+// ---- Threats: accounts that may be compromised and open alerts, from the newest report.
+// Only shown when there's something; the Security checks below say when there isn't.
+function threatsSection(s, r) {
+  const th = s && s.threats;
+  if (!th || (!th.accounts.length && !th.alerts.length)) return '';
+  const acct = (a) => `<li class="${a.level === 'flag' ? 'bad' : 'warn'}"><b>${esc(a.name)}</b> <span class="pill ${a.level === 'flag' ? 'bad' : 'warn'}">${a.level === 'flag' ? 'Possibly compromised' : 'Worth checking'}</span><span class="muted small">${a.signs.map(esc).join('; ')}</span></li>`;
+  const alert = (a) => `<li class="${a.severity === 'high' ? 'bad' : 'warn'}"><b>${esc(a.title)}</b> <span class="pill ${a.severity === 'high' ? 'bad' : 'warn'}">${a.severity === 'high' ? 'High' : 'Medium'}</span><span class="muted small">${esc(shortDate(a.created))}${a.users.length ? `, ${a.users.map(esc).join(', ')}` : ''}</span></li>`;
+  return `<section class="tp-sec tp-threats"><div class="tp-sh"><h3>Threats</h3><button class="link-btn" data-ropen="${esc(r.id)}" data-part="threats">Open in the report</button></div>
+      <ul class="tp-thr">${th.accounts.map(acct).join('')}${th.alerts.map(alert).join('')}</ul>
+      ${th.alertCount > th.alerts.length ? `<p class="muted small">And ${plural(th.alertCount - th.alerts.length, 'more alert')}.</p>` : ''}</section>`;
 }
 
 // ---- Licences over time: owned against in use, for one licence, from every saved report.

@@ -393,3 +393,108 @@ test('the Secure Score link check only lets Microsoft pages through', () => {
   for (const ok of ['https://security.microsoft.com/securescore', 'https://entra.microsoft.com/#x', 'https://contoso-admin.sharepoint.com/', 'https://portal.azure.com/', 'https://admin.cloud.microsoft/']) assert.ok(MS_HOST.test(ok), ok);
   for (const bad of ['http://security.microsoft.com/', 'https://microsoft.com.evil.example/', 'https://evil.example/?https://security.microsoft.com', 'javascript:alert(1)', 'https://evilmicrosoft.com/']) assert.ok(!MS_HOST.test(bad), bad);
 });
+
+// ---- Conditional Access detail
+const caPol = (displayName, users, grant, extra = {}) => ({ displayName, state: 'enabled', modifiedDateTime: new Date(fake.NOW - 10 * 864e5).toISOString(), conditions: { users, applications: { includeApplications: ['All'] }, clientAppTypes: ['all'] }, grantControls: grant, ...extra });
+
+test('Conditional Access: an emergency account left out of every policy is fine, and each policy is described', async () => {
+  const ca = [
+    caPol('MFA for everyone', { includeUsers: ['All'], excludeUsers: ['u-ben'] }, { operator: 'OR', builtInControls: ['mfa'] }),
+    caPol('Old report-only test', { includeUsers: ['All'] }, { operator: 'OR', builtInControls: ['block'] }, { state: 'enabledForReportingButNotEnforced', modifiedDateTime: new Date(fake.NOW - 200 * 864e5).toISOString() }),
+  ];
+  const d = await collect(fake.clients({ ca }), { now: fake.NOW });
+  const p = d.security.caPolicies[0];
+  assert.deepEqual([p.users, p.excluded, p.apps, p.controls], [['All users'], ['Ben Jones'], ['All apps'], ['MFA']]);
+  const html = render(d, { tenantName: 'Contoso', adminUpn: 'a', appVersion: '2.8.0' });
+  const tab = html.slice(html.indexOf('id="t-access"'), html.indexOf('id="t-admins"'));
+  assert.match(tab, /Emergency access: Ben Jones, a Global Administrator left out of every policy/);
+  assert.match(tab, /Old report-only test has been in report-only since/);
+  assert.match(tab, /Except Ben Jones/);
+  assert.equal(require('../src/report/baseline').baseline(d).find((c) => c.id === 'mfa').status, 'ok');
+  assert.doesNotMatch(html.slice(html.indexOf('id="t-overview"'), html.indexOf('id="t-securescore"')), /<table id="ca"/, 'the policy table is no longer on the Overview');
+});
+
+test('Conditional Access: an admin MFA does not reach is flagged on the Overview', async () => {
+  const ca = [caPol('MFA for Global Admins', { includeRoles: [fake.ROLE.GLOBAL], excludeGroups: ['g3'] }, { operator: 'OR', builtInControls: ['mfa'] })];
+  const d = await collect(fake.clients({ ca }), { now: fake.NOW });
+  const b = require('../src/report/baseline').baseline(d).find((c) => c.id === 'mfa');
+  assert.equal(b.status, 'bad');
+  assert.match(b.detail, /doesn't require MFA for 1 admin: Cara Patel \(not included in any policy that requires MFA\)/, 'the Exchange admin is not covered');
+  const html = render(d, { tenantName: 'Contoso', adminUpn: 'a', appVersion: '2.8.0' });
+  assert.match(html, /Emergency access: Amy Clark/, 'Amy is left out through the group, and out of every policy');
+  assert.match(html, /Global Administrator \(role\)/);
+});
+
+test('Conditional Access: no emergency account is a warning, not a must-fix', async () => {
+  const d = await collect(fake.clients({ ca: [caPol('MFA for everyone', { includeUsers: ['All'] }, { operator: 'OR', builtInControls: ['mfa'] })] }), { now: fake.NOW });
+  assert.equal(require('../src/report/baseline').baseline(d).find((c) => c.id === 'mfa').status, 'ok');
+  assert.match(render(d, { tenantName: 'C', adminUpn: 'a', appVersion: '2.8.0' }), /No emergency access account/);
+});
+
+// ---- Threats: signs of a compromised account, alerts, sharing
+test('threats: two serious signs flag an account; one is worth checking; minor ones never flag', async () => {
+  const d = await collect(fake.clients(), { now: fake.NOW });
+  const { weigh } = require('../src/report/compromise');
+  const w = weigh(d);
+  const by = Object.fromEntries(w.accounts.map((a) => [a.name, a]));
+  assert.equal(by['Cara Patel'].level, 'flag');
+  assert.deepEqual([...new Set(by['Cara Patel'].signs.filter((s) => s.serious).map((s) => s.kind))].sort(), ['alert', 'country', 'forwardRule', 'hideRule', 'risky']);
+  assert.equal(by['Ben Jones'].level, 'check', 'forwarding outside plus an admin role added is one serious sign');
+  assert.ok(by['Ben Jones'].signs.some((s) => !s.serious && /Given the Global Administrator role by amy@contoso\.com/.test(s.text)), 'minor signs are shown with it');
+  assert.ok(!by['Amy Clark'], "an app approved and an ordinary rule don't list Amy");
+  const b = Object.fromEntries(require('../src/report/baseline').baseline(d).map((c) => [c.id, c]));
+  assert.equal(b.compromised.status, 'bad');
+  assert.match(b.compromised.detail, /Possibly compromised: Cara Patel \(5 serious signs\)/);
+  assert.equal(b.alerts.status, 'warn');
+  assert.equal(d.checks[0].text, 'Possibly compromised: Cara Patel, with two or more serious signs each.', 'first in Things to check');
+});
+
+test('threats: which inbox rules count', () => {
+  const { ruleSigns } = require('../src/report/compromise');
+  const r = (x) => ({ name: 'Filing', enabled: true, sendsTo: [], deletes: false, moveTo: '', markRead: false, words: [], from: [], ...x });
+  const doms = ['contoso.com'];
+  assert.deepEqual(ruleSigns(r({ sendsTo: ['"Boss" [SMTP:boss@contoso.com]', 'Ben Jones'] }), doms), [], 'forwarding inside the company');
+  assert.deepEqual(ruleSigns(r({ sendsTo: ['[SMTP:x@sub.contoso.com]'] }), doms), [], 'a subdomain is inside');
+  assert.equal(ruleSigns(r({ sendsTo: ['[SMTP:x@gmail.com]'] }), doms)[0].kind, 'forwardRule');
+  assert.equal(ruleSigns(r({ deletes: true, words: ['invoice'] }), doms)[0].kind, 'hideRule');
+  assert.deepEqual(ruleSigns(r({ moveTo: 'Archive' }), doms), [], 'filing into Archive on its own is ordinary');
+  assert.equal(ruleSigns(r({ moveTo: 'Inbox\\RSS Feeds', markRead: true }), doms)[0].kind, 'hideRule');
+  assert.equal(ruleSigns(r({ name: '.', moveTo: 'Conversation History' }), doms)[0].kind, 'hideRule', 'a meaningless name moving mail away');
+});
+
+test('threats tab, sharing tab and their links', async () => {
+  const d = await collect(fake.clients(), { now: fake.NOW });
+  const html = render(d, { tenantName: 'Contoso', adminUpn: 'a', appVersion: '2.8.0' });
+  const tab = (id, next) => html.slice(html.indexOf(`id="t-${id}"`), html.indexOf(`id="t-${next}"`));
+  const t = tab('threats', 'access');
+  assert.match(t, /Cara Patel <span class="dim">cara@contoso\.com<\/span> <span class="tag[^"]*">Possibly compromised/);
+  assert.match(t, /Ben Jones <span class="dim">ben@contoso\.com<\/span> <span class="tag[^"]*">Worth checking/);
+  assert.match(t, /href="fix\?task=user-hacked&amp;v=%7B%22mailbox%22%3A%22cara%40contoso\.com%22%7D"/);
+  assert.match(t, /href="open\?u=https%3A%2F%2Fsecurity\.microsoft\.com%2Falerts%2Fa1"/, 'alert opens in TenantHop');
+  assert.match(t, /Lagos, NG/);
+  assert.match(t, /Usual for this company: GB/);
+  const s = tab('sharing', 'admins');
+  assert.match(s, /Anyone, with links that need no sign-in <span class="tag[^"]*">Worth changing/);
+  assert.match(s, /href="fix\?task=org-spsharing/);
+  assert.match(s, /href="fix\?task=org-teamscheck/);
+  assert.ok(!/https?:\/\/(?!www\.w3)/.test(html.replace(/<meta[^>]*>/g, '')), 'still no outside links');
+});
+
+test('threats: without Entra ID P1 the rest still counts; older reports leave the checks out', async () => {
+  const d = await collect(fake.clients({ noPremium: true }), { now: fake.NOW });
+  assert.equal(d.noteKinds.riskyUsers, 'licence');
+  assert.equal(d.noteKinds.signInPlaces, 'licence');
+  const { weigh } = require('../src/report/compromise');
+  assert.equal(weigh(d).accounts.find((a) => a.name === 'Cara Patel').level, 'flag', 'the rules and alert still give two serious signs');
+  // A report recorded before 2.8.0, rebuilt: none of the new calls are in the recording.
+  const { recorder, replay } = require('../src/report/replay');
+  const rec = recorder(fake.clients());
+  await collect(rec.clients, { now: fake.NOW });
+  for (const k of Object.keys(rec.tape.calls)) if (/riskyUsers|alerts_v2|directoryAudits|signIns|sharepoint\/settings|Get-InboxRule/.test(k)) delete rec.tape.calls[k];
+  const old = await collect(replay(rec.tape), { now: fake.NOW });
+  const ids = require('../src/report/baseline').baseline(old).map((c) => c.id);
+  assert.ok(!ids.includes('compromised') && !ids.includes('alerts'), ids.join(','));
+  const html = render(old, { tenantName: 'C', adminUpn: 'a', appVersion: '2.8.0' });
+  assert.match(html, /made before TenantHop looked for threats/);
+  assert.match(html.slice(html.indexOf(`id="t-sharing"`)), /made before TenantHop read sharing settings|Added to TenantHop after this report was made/);
+});

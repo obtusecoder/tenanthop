@@ -3,6 +3,7 @@
 
 const { ACTIVE_BILLING } = require('./tabs/licences');
 const { baseline, licenceUse, mailboxUse, renewals, weeklyScores } = require('./baseline');
+const { weigh } = require('./compromise');
 const { missingParts } = require('./html');
 const { plural } = require('../words');
 
@@ -46,6 +47,7 @@ function summary(d) {
     licenceUse: licenceUse(d),
     scoreHistory: d.secureScore ? weeklyScores(d.secureScore.history) : [],
     mailboxFull: mailboxUse(d),
+    threats: threatSummary(d),
     // Licences bought as several subscriptions (for the tidy-up plan): those in use, soonest first.
     licenceSubs: (d.licences || [])
       .filter((l) => !l.free && Array.isArray(l.subs) && l.subs.filter((x) => !x.ended).length > 1)
@@ -146,6 +148,20 @@ function billingSummary(d) {
 // Adds what changed since the last report to a summary (kept with the report).
 function withChanges(sum, changes) {
   return changes ? { ...sum, changes: changes.count, changesSince: changes.since, changeGroups: changes.groups.map((g) => ({ title: g.title, n: g.items.length, items: g.items.slice(0, 5) })), urgent: (changes.urgent || []).slice(0, 20) } : sum;
+}
+
+// For the tenant page: accounts that may be compromised (or are worth checking), and open
+// medium and high alerts. null for reports made before TenantHop looked.
+function threatSummary(d) {
+  if (!d.threats) return null;
+  const w = weigh(d);
+  if (!w.anyRead) return null;
+  const alerts = Array.isArray(d.threats.alerts) ? d.threats.alerts.filter((a) => a.severity === 'high' || a.severity === 'medium') : [];
+  return {
+    accounts: w.accounts.slice(0, 10).map((a) => ({ name: a.name, upn: a.upn, level: a.level, signs: a.signs.filter((x) => x.serious).map((x) => x.text).slice(0, 4) })),
+    alerts: alerts.slice(0, 10).map((a) => ({ title: a.title, severity: a.severity, created: a.created, users: a.users.slice(0, 3) })),
+    alertCount: alerts.length,
+  };
 }
 
 module.exports = { healthSummary, summary, withChanges };

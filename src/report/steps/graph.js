@@ -162,6 +162,7 @@ function graphSteps({ data, graph, note, now, step, tenantId }) {
     data.roles = roles
       .map((r) => ({
         name: r.displayName,
+        templateId: r.roleTemplateId || '',
         members: (r.members || []).map((m) => ({
           id: m.id,
           name: m.displayName || m.userPrincipalName || m.appDisplayName || m.id,
@@ -307,11 +308,26 @@ function graphSteps({ data, graph, note, now, step, tenantId }) {
     data.security.securityDefaults = sd.isEnabled == null ? null : !!sd.isEnabled;
     try {
       const ca = await graph.all('identity/conditionalAccess/policies');
-      data.security.caPolicies = ca.map((p) => ({
-        name: p.displayName || '',
-        state: { enabled: 'On', disabled: 'Off', enabledForReportingButNotEnforced: 'Report only' }[p.state] || p.state || '',
-        modified: toMs(p.modifiedDateTime || p.createdDateTime),
-      }));
+      // Who and what each policy covers, by name. Role names come from the role templates
+      // (a policy can name a role nobody holds yet); group members only for the groups a policy
+      // names, so excluded admins can be found.
+      let roleNames = new Map((data.roles || []).map((r) => [r.templateId, r.name]));
+      try {
+        roleNames = new Map((await graph.all('directoryRoleTemplates')).map((t) => [t.id, t.displayName]));
+      } catch {
+        /* the role names from Admin roles will do */
+      }
+      const groupIds = uniq(ca.flatMap((p) => [...((p.conditions && p.conditions.users && p.conditions.users.includeGroups) || []), ...((p.conditions && p.conditions.users && p.conditions.users.excludeGroups) || [])])).slice(0, 40);
+      const groupMembers = new Map();
+      await mapLimit(groupIds, 5, async (id) => {
+        try {
+          groupMembers.set(id, (await graph.all(`groups/${encodeURIComponent(id)}/transitiveMembers?$select=id`)).map((m) => m.id));
+        } catch {
+          groupMembers.set(id, null);
+        }
+      });
+      const groupNames = new Map((data.groups || []).map((g) => [g.id, g.name]));
+      data.security.caPolicies = ca.map((p) => caPolicy(p, { users: userById(), roleNames, groupNames, groupMembers }));
     } catch (e) {
       data.security.caPolicies = null;
       note('ca', friendlyError(e), errorKind(e, 'ca'));
@@ -396,6 +412,74 @@ function graphSteps({ data, graph, note, now, step, tenantId }) {
         .sort((a, b) => a.at - b.at),
     };
   });
+}
+
+
+// ---- Conditional Access: one policy, in words, plus the ids the gap checks need.
+const CA_CONTROLS = { mfa: 'MFA', block: 'Block', compliantDevice: 'Compliant device', domainJoinedDevice: 'Hybrid joined device', approvedApplication: 'Approved app', compliantApplication: 'App protection policy', passwordChange: 'Password change' };
+const CA_SPECIAL = { All: 'All users', None: 'Nobody', GuestsOrExternalUsers: 'Guests and external users' };
+const CA_APPS = { All: 'All apps', None: 'No apps', Office365: 'Office 365', MicrosoftAdminPortals: 'Microsoft admin portals' };
+const CA_CLIENTS = { all: 'All', browser: 'Browser', mobileAppsAndDesktopClients: 'Mobile and desktop apps', exchangeActiveSync: 'Exchange ActiveSync (old)', other: 'Other old clients' };
+function caPolicy(p, { users, roleNames, groupNames, groupMembers }) {
+  const c = p.conditions || {};
+  const u = c.users || {};
+  const a = c.applications || {};
+  const g = p.grantControls || {};
+  const sc = p.sessionControls || {};
+  const userName = (id) => CA_SPECIAL[id] || (users.get(id) ? users.get(id).name : 'A deleted user');
+  const groupName = (id) => `${groupNames.get(id) || 'A group'} (group)`;
+  const roleName = (id) => `${roleNames.get(id) || 'A role'} (role)`;
+  const who = (us = [], gs = [], rs = []) => [...us.map(userName), ...gs.map(groupName), ...rs.map(roleName)];
+  const controls = (g.builtInControls || []).map((x) => CA_CONTROLS[x] || x);
+  if (g.authenticationStrength && g.authenticationStrength.displayName) controls.push(`${g.authenticationStrength.displayName} (authentication strength)`);
+  const session = [];
+  if (sc.signInFrequency && sc.signInFrequency.isEnabled) session.push(sc.signInFrequency.frequencyInterval === 'everyTime' ? 'Sign in every time' : `Sign in again every ${sc.signInFrequency.value} ${sc.signInFrequency.type || ''}`.trim());
+  if (sc.persistentBrowser && sc.persistentBrowser.isEnabled) session.push(sc.persistentBrowser.mode === 'never' ? 'Never stay signed in' : 'Stay signed in');
+  if (sc.applicationEnforcedRestrictions && sc.applicationEnforcedRestrictions.isEnabled) session.push('Restrictions set by the app');
+  const when = [];
+  const clients = (c.clientAppTypes || []).filter((x) => x !== 'all');
+  if (clients.length) when.push(`Using ${clients.map((x) => CA_CLIENTS[x] || x).join(', ')}`);
+  if (c.platforms && (c.platforms.includePlatforms || []).length) when.push(`On ${c.platforms.includePlatforms.join(', ')}${(c.platforms.excludePlatforms || []).length ? ` (not ${c.platforms.excludePlatforms.join(', ')})` : ''}`);
+  if (c.locations && (c.locations.includeLocations || []).length) when.push(`Locations: ${c.locations.includeLocations.map((x) => (x === 'All' ? 'any' : x === 'AllTrusted' ? 'trusted' : 'named')).join(', ')}${(c.locations.excludeLocations || []).length ? `, except ${c.locations.excludeLocations.map((x) => (x === 'AllTrusted' ? 'trusted' : 'named')).join(', ')} locations` : ''}`);
+  if ((c.userRiskLevels || []).length) when.push(`User risk: ${c.userRiskLevels.join(', ')}`);
+  if ((c.signInRiskLevels || []).length) when.push(`Sign-in risk: ${c.signInRiskLevels.join(', ')}`);
+  // Everyone a group the policy names contains, when it could be read (null: unknown).
+  const membersOf = (ids = []) => {
+    const out = [];
+    for (const id of ids) {
+      const m = groupMembers.get(id);
+      if (m == null) return null;
+      out.push(...m);
+    }
+    return out;
+  };
+  return {
+    name: p.displayName || '',
+    state: { enabled: 'On', disabled: 'Off', enabledForReportingButNotEnforced: 'Report only' }[p.state] || p.state || '',
+    modified: toMs(p.modifiedDateTime || p.createdDateTime),
+    users: who(u.includeUsers, u.includeGroups, u.includeRoles),
+    excluded: who(u.excludeUsers, u.excludeGroups, u.excludeRoles),
+    apps: [...(a.includeApplications || []).map((x) => CA_APPS[x] || 'Named apps'), ...(a.includeUserActions || []).map((x) => (/registersecurityinfo/i.test(x) ? 'Registering security info' : 'A user action'))],
+    appsExcluded: (a.excludeApplications || []).map((x) => CA_APPS[x] || 'Named apps'),
+    when,
+    controls,
+    operator: g.operator || '',
+    session,
+    // For the gap checks.
+    ids: {
+      allUsers: (u.includeUsers || []).includes('All'),
+      includeUsers: (u.includeUsers || []).filter((x) => !CA_SPECIAL[x]),
+      excludeUsers: u.excludeUsers || [],
+      includeRoles: u.includeRoles || [],
+      excludeRoles: u.excludeRoles || [],
+      includeGroupMembers: membersOf(u.includeGroups),
+      excludeGroupMembers: membersOf(u.excludeGroups),
+      allApps: (a.includeApplications || []).includes('All') || (a.includeApplications || []).includes('Office365') || (a.includeApplications || []).includes('MicrosoftAdminPortals'),
+      mfa: (g.builtInControls || []).includes('mfa') || !!g.authenticationStrength,
+      block: (g.builtInControls || []).includes('block'),
+      conditional: !!(clients.length || (c.locations && (c.locations.includeLocations || []).some((x) => x !== 'All')) || (c.userRiskLevels || []).length || (c.signInRiskLevels || []).length || (c.platforms && (c.platforms.includePlatforms || []).some((x) => x !== 'all'))),
+    },
+  };
 }
 
 module.exports = { graphSteps };

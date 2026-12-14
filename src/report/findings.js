@@ -8,6 +8,10 @@ const { plural } = require('../words');
 // a licence: often the customer moved to another one (Basic to Standard, say) and the old one
 // is just waiting to be deleted. Then it's "Replaced", not "Expired".
 //   l.stranded: users (signed-in allowed) who have it and no other paid licence still in use
+const { weigh } = require('./compromise');
+const { caGaps } = require('./ca');
+const { sharingIssues } = require('./tabs/sharing');
+
 function markReplaced(d) {
   const ended = (l) => l.subStatus === 'Expired' || /suspended|lockedout|disabled/i.test(l.status || '');
   const inUse = new Set(d.licences.filter((l) => !l.free && !ended(l) && l.total > 0).map((l) => l.name));
@@ -32,6 +36,18 @@ function markReplaced(d) {
 function findings(d, now = Date.now()) {
   const out = [];
   const add = (level, text, tab) => out.push({ level, text, tab });
+
+  // Threats first: these are what to act on today.
+  const w = weigh(d);
+  const flagged = w.accounts.filter((a) => a.level === 'flag');
+  const check = w.accounts.filter((a) => a.level === 'check');
+  if (flagged.length) add('bad', `Possibly compromised: ${flagged.map((a) => a.name).join(', ')}, with two or more serious signs each.`, 'threats');
+  if (check.length) add('warn', `One serious sign of a compromised account, worth checking: ${check.map((a) => a.name).join(', ')}.`, 'threats');
+  const alerts = (d.threats && Array.isArray(d.threats.alerts) ? d.threats.alerts : []).filter((a) => a.severity === 'high' || a.severity === 'medium');
+  if (alerts.length) add(alerts.some((a) => a.severity === 'high') ? 'bad' : 'warn', `${plural(alerts.length, 'open Defender alert')}: ${alerts.slice(0, 3).map((a) => a.title).join('; ')}${alerts.length > 3 ? '…' : ''}.`, 'threats');
+  const gaps = caGaps(d);
+  if (gaps && gaps.unprotected.length) add('bad', `Conditional Access doesn't require MFA for ${gaps.unprotected.map((u) => u.name).join(', ')}.`, 'access');
+  for (const t of sharingIssues(d)) add('warn', t, 'sharing');
   const ga = d.roles.find((r) => r.name === 'Global Administrator');
   const gaUsers = ga ? ga.members.filter((m) => m.kind === 'user') : [];
   const userById = new Map(d.users.map((u) => [u.id, u]));

@@ -364,6 +364,62 @@ Get-SPOTenant | Format-List SharingCapability, OneDriveSharingCapability | Out-H
 Set-SPOTenant -SharingCapability $State
 Get-SPOTenant | Format-List SharingCapability, OneDriveSharingCapability`,
   },
+  {
+    id: 'org-teamscheck',
+    group: 'Organisation',
+    service: 'teams',
+    title: 'Teams: who outside the organisation can chat and join meetings',
+    help: 'Shows, without changing anything: whether people in other organisations and personal Teams accounts can chat with your users, whether guests are allowed, and whether people can join meetings without signing in.',
+    inputs: [],
+    run: () => `$f = Get-CsTenantFederationConfiguration
+$c = Get-CsTeamsClientConfiguration -Identity Global
+$m = Get-CsTeamsMeetingPolicy -Identity Global
+$yn = { param($v) if ($v) { 'Yes' } else { 'No' } }
+Write-Host ''
+Write-Host 'Chat and calls with other organisations'
+Write-Host ('  Allowed:                      ' + (& $yn $f.AllowFederatedUsers))
+if ($f.AllowFederatedUsers) {
+  $allowed = @($f.AllowedDomains.AllowedDomain | ForEach-Object { $_.Domain })
+  Write-Host ('  Which:                        ' + $(if ($allowed.Count) { 'only ' + ($allowed -join ', ') } else { 'any organisation' + $(if (@($f.BlockedDomains).Count) { ', except ' + (@($f.BlockedDomains | ForEach-Object { $_.Domain }) -join ', ') } else { '' }) }))
+}
+Write-Host ('  Personal Teams accounts:      ' + (& $yn $f.AllowTeamsConsumer) + $(if ($f.AllowTeamsConsumer) { ', and they can start chats: ' + (& $yn $f.AllowTeamsConsumerInbound) } else { '' }))
+Write-Host ''
+Write-Host 'Guests'
+Write-Host ('  Guests can use Teams:         ' + (& $yn $c.AllowGuestUser))
+Write-Host ''
+Write-Host 'Meetings (the Global policy, which most users have)'
+Write-Host ('  Join without signing in:      ' + (& $yn $m.AllowAnonymousUsersToJoinMeeting))
+Write-Host ('  Who skips the lobby:          ' + $m.AutoAdmittedUsers)`,
+  },
+  {
+    id: 'org-teamsexternal',
+    group: 'Organisation',
+    service: 'teams',
+    change: true,
+    title: 'Teams: chat with other organisations',
+    help: 'Whether your users can chat and call with people in other organisations, and with personal (free) Teams accounts. Personal accounts are a common way phishing messages arrive in Teams.',
+    inputs: [
+      { name: 'state', kind: 'choice', label: 'Other organisations', options: [['on', 'Allowed'], ['off', 'Not allowed']] },
+      { name: 'consumer', kind: 'choice', label: 'Personal Teams accounts', options: [['off', 'Not allowed'], ['on', 'Allowed']] },
+    ],
+    run: () => `Write-Host 'Now:'
+Get-CsTenantFederationConfiguration | Format-List AllowFederatedUsers, AllowTeamsConsumer, AllowTeamsConsumerInbound | Out-Host
+Set-CsTenantFederationConfiguration -AllowFederatedUsers ($State -eq 'on') -AllowTeamsConsumer ($Consumer -eq 'on')
+Get-CsTenantFederationConfiguration | Format-List AllowFederatedUsers, AllowTeamsConsumer, AllowTeamsConsumerInbound`,
+  },
+  {
+    id: 'org-teamsanon',
+    group: 'Organisation',
+    service: 'teams',
+    change: true,
+    title: 'Teams: join meetings without signing in',
+    help: "Whether people can join your users' meetings without signing in to Teams (the Global meeting policy). Turning it off stops strangers joining with a meeting link; visitors then need a Microsoft or Teams account.",
+    inputs: [onoff('Join without signing in')],
+    run: () => `Write-Host 'Now:'
+Get-CsTeamsMeetingPolicy -Identity Global | Format-List AllowAnonymousUsersToJoinMeeting | Out-Host
+Set-CsTeamsMeetingPolicy -Identity Global -AllowAnonymousUsersToJoinMeeting ($State -eq 'on')
+Get-CsTeamsMeetingPolicy -Identity Global | Format-List AllowAnonymousUsersToJoinMeeting`,
+  },
 
   // ---- users (Microsoft Graph)
   {

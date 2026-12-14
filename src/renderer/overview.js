@@ -131,6 +131,8 @@ function showShortcuts() {
 
 // Column names and groups for the baseline table (the full name is the column's tooltip).
 const BASE_SHORT = {
+  compromised: 'Compromised',
+  alerts: 'Alerts',
   mfa: 'MFA',
   adminMfa: 'Admin MFA',
   legacy: 'Old sign-ins',
@@ -149,7 +151,7 @@ const BASE_SHORT = {
   licences: 'Blocked users',
   score: 'Secure Score',
 };
-const BASE_GROUP = { mfa: 'Sign-in', adminMfa: 'Sign-in', legacy: 'Sign-in', admins: 'Accounts', adminsSeparate: 'Accounts', staleUsers: 'Accounts', staleGuests: 'Accounts', appConsent: 'Accounts', guestInvites: 'Accounts', smtpAuth: 'Mail', mail: 'Mail', dmarc: 'Mail', forwarding: 'Mail', audit: 'Logging', unifiedAudit: 'Logging', licences: 'Other', score: 'Other' };
+const BASE_GROUP = { compromised: 'Threats', alerts: 'Threats', mfa: 'Sign-in', adminMfa: 'Sign-in', legacy: 'Sign-in', admins: 'Accounts', adminsSeparate: 'Accounts', staleUsers: 'Accounts', staleGuests: 'Accounts', appConsent: 'Accounts', guestInvites: 'Accounts', smtpAuth: 'Mail', mail: 'Mail', dmarc: 'Mail', forwarding: 'Mail', audit: 'Logging', unifiedAudit: 'Logging', licences: 'Other', score: 'Other' };
 const BASE_WORD = { ok: 'Fine', warn: 'Could be better', bad: 'Needs fixing', unknown: 'Not known', accepted: 'Accepted' };
 const OV_TABS = [
   ['security', 'Security'],

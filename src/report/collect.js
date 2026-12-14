@@ -10,6 +10,7 @@ const { findings, markReplaced } = require('./findings');
 const { graphSteps } = require('./steps/graph');
 const { exchangeSteps } = require('./steps/exchange');
 const { extraSteps } = require('./steps/extras');
+const { threatSteps } = require('./steps/threats');
 
 async function collect({ graph, exchange, dns = null, billing = null, rdap = null }, { onProgress = () => {}, now = Date.now(), exchangeError = null, billingError = null, tenantId = '' } = {}) {
   const data = {
@@ -33,6 +34,9 @@ async function collect({ graph, exchange, dns = null, billing = null, rdap = nul
     outboundConnectors: [],
     dkim: [],
     mailChecks: [], // SPF / DMARC / DKIM / MX per mail domain, from public DNS
+    // Signs of a compromised account and open alerts (steps/threats.js); null: not read.
+    threats: { riskyUsers: null, alerts: null, audits: null, signIns: null, inboxRules: null, inboxRulesChecked: 0 },
+    sharing: null, // SharePoint and OneDrive sharing settings
     mailSettings: null,
     recentMail: [],
     billing: null, // { accounts, profiles, subs, why } from Microsoft's billing API
@@ -52,6 +56,7 @@ async function collect({ graph, exchange, dns = null, billing = null, rdap = nul
   // The steps, in order: what Graph, Exchange and the optional extras each read (report/steps/).
   graphSteps({ data, graph, note, now, step, tenantId });
   exchangeSteps({ data, dns, exchange, exchangeError, note, now, step });
+  threatSteps({ data, graph, exchange, note, now, step });
   extraSteps({ billing, billingError, data, graph, note, rdap, step });
 
   // ---------------------------------------------------------- run
