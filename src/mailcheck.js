@@ -42,6 +42,17 @@ const COMMON_SELECTORS = ['default', 'dkim', 'mail', 'k1', 's1', 'key1', 'sig1',
 const providerByMx = (host) => PROVIDERS.find((p) => p.mx.test(host)) || null;
 
 class LookupFailed extends Error {}
+// A rebuilt report (from recorded DNS answers) asked something the recording doesn't have:
+// a check added to TenantHop after the report was made.
+class NotRecorded extends Error {}
+const asked = async (p) => {
+  try {
+    return await p;
+  } catch (e) {
+    if (e && e.code === 'NOT_RECORDED') throw new NotRecorded(e.message);
+    throw e;
+  }
+};
 
 function cleanDomain(input) {
   let d = String(input || '').trim().toLowerCase();
@@ -231,10 +242,10 @@ async function checkDomain(domain, dns, { dkim = null } = {}) {
 
   // A DKIM key at <name>._domainkey: a CNAME (shown as where it points), or a TXT with a key in it.
   async function lookupKey(name) {
-    const c = await dns.cname(`${name}._domainkey.${domain}`);
+    const c = await asked(dns.cname(`${name}._domainkey.${domain}`));
     if (!c.ok && !c.missing) throw new LookupFailed(c.error || 'lookup failed');
     if (c.ok && c.records.length) return { type: 'CNAME', value: clean(c.records[0]) };
-    const t = await dns.txt(`${name}._domainkey.${domain}`);
+    const t = await asked(dns.txt(`${name}._domainkey.${domain}`));
     if (!t.ok && !t.missing) throw new LookupFailed(t.error || 'lookup failed');
     const key = joinTxt(t.ok ? t.records : []).find((r) => /(^|;)\s*p=|v=DKIM1/i.test(r));
     return key ? { type: 'TXT', value: key } : null;
@@ -243,8 +254,7 @@ async function checkDomain(domain, dns, { dkim = null } = {}) {
   // One provider's DKIM records: the rows to show, and actions for anything missing or wrong.
   // A provider found only in SPF may no longer send, so its problems are recommended, not must-fix.
   async function providerDkim(p, fromMx) {
-    const found = [];
-    for (const k of p.keys) found.push({ k, got: await lookupKey(k.sel) });
+    const found = await Promise.all(p.keys.map(async (k) => ({ k, got: await lookupKey(k.sel) })));
     const name = (k) => `${k.sel}._domainkey`;
     const level = fromMx && !p.any ? 'fix' : 'recommended';
     const via = fromMx ? `this domain's mail goes through ${p.name}` : `SPF allows ${p.name} to send as this domain`;
@@ -491,18 +501,36 @@ async function checkDomain(domain, dns, { dkim = null } = {}) {
     const others = [];
     if (mxProvider) others.push({ p: mxProvider, fromMx: true });
     for (const p of PROVIDERS) if (p !== mxProvider && p.spf.test(spfRecord)) others.push({ p, fromMx: false });
-    for (const o of others) rows.push(...(await providerDkim(o.p, o.fromMx)));
-    if (!usesM365 && !dkim && !others.length) {
-      // Not a provider TenantHop knows: look under a few common names, in case it's there anyway.
-      for (const name of COMMON_SELECTORS) {
-        const k = await lookupKey(name);
-        if (k) rows.push({ name: `${name}._domainkey`, provider: '', value: k.value, state: 'ok' });
+    const notRecorded = [];
+    for (const o of others) {
+      const mark = result.actions.length;
+      try {
+        rows.push(...(await providerDkim(o.p, o.fromMx)));
+      } catch (e) {
+        if (!(e instanceof NotRecorded)) throw e;
+        result.actions.length = mark;
+        notRecorded.push(o.p.name);
       }
     }
+    if (!usesM365 && !dkim && !others.length && result.mx.hosts.length) {
+      // Not a provider TenantHop knows: look under a few common names, in case it's there anyway.
+      try {
+        const found = await Promise.all(COMMON_SELECTORS.map((name) => lookupKey(name)));
+        found.forEach((k, i) => k && rows.push({ name: `${COMMON_SELECTORS[i]}._domainkey`, provider: '', value: k.value, state: 'ok' }));
+      } catch (e) {
+        if (!(e instanceof NotRecorded)) throw e;
+        notRecorded.push('');
+      }
+    }
+    const later = notRecorded.filter(Boolean);
+    const laterText = `this report was made before TenantHop checked DKIM records${later.length ? ` for ${later.join(' and ')}` : ' here'}. Run the report again to check them.`;
+    if (later.length && rows.length) act('note', laterText.replace(/^t/, 'T'), null, '');
     result.dkim.rows = rows;
     result.dkim.checked = rows.length > 0;
     result.dkim.providers = [...(usesM365 || dkim ? ['Microsoft 365'] : []), ...others.map((o) => o.p.name)];
-    if (!rows.length) {
+    if (!rows.length && notRecorded.length) {
+      result.dkim.note = laterText;
+    } else if (!rows.length) {
       const named = (OTHER_NAMES.find(([re]) => result.mx.hosts.some((h) => re.test(h))) || [])[1] || result.mailHost;
       result.dkim.note = named
         ? `this domain's mail goes through ${named}, and TenantHop doesn't know its DKIM record names. Check ${named}'s settings to see whether DKIM is on.`

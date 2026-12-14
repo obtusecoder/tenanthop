@@ -325,7 +325,7 @@ function renderTenantPage(el) {
         if (x) tidyPlan(t, x, r);
       })
   );
-  bindLicenceHistory(el, t, mine);
+  bindLicenceHistory(el, t, mine, lic);
   // Compare with any earlier report.
   const since = $('[data-tp-since]', el);
   if (since && r)
@@ -432,14 +432,13 @@ function licenceHistoryHtml(t, lic, mine) {
     </div>`;
 }
 
-function bindLicenceHistory(el, t, mine) {
+function bindLicenceHistory(el, t, mine, lic) {
   const box = $('[data-lh]', el);
   if (!box) return;
   $('[data-lh-pick]', box).onchange = (e) => {
     licHistPick[t.id] = e.target.value;
-    const lic = (((mine[0] || {}).summary || {}).licenceUse || []).map((l) => ({ ...l, counted: !licenceLeftOut(l) }));
     box.outerHTML = licenceHistoryHtml(t, lic, mine);
-    bindLicenceHistory(el, t, mine);
+    bindLicenceHistory(el, t, mine, lic);
   };
   const svg = $('.lh-svg', box);
   const tip = $('.lh-tip', box);

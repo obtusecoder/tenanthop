@@ -6,6 +6,14 @@
 const { plural } = require('./words');
 
 const DAY = 864e5;
+// Why a backup or report didn't open, in words.
+const WHY = {
+  BACKUP_NEEDS_PASSWORD: 'it was made when TenantHop had a different password',
+  BACKUP_OTHER_COMPUTER: 'it was made on another computer or Windows account',
+  CORRUPT_DATA: 'the file is damaged',
+  REPORT_MISSING: 'the file is missing',
+};
+const why = (e) => WHY[e && e.message] || (e && e.message) || 'unknown error';
 const day = (t) => new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
 
 /**
@@ -39,7 +47,7 @@ function checkSavedData(d) {
     if (bad.length) add('Tenants', 'bad', `${plural(bad.length, 'tenant')} couldn't be opened: ${bad.slice(0, 5).join(', ')}${bad.length > 5 ? '…' : ''}. Bring them back from a backup in Settings, Backups.`);
     else add('Tenants', 'ok', `${plural(list.length, 'tenant')} and ${plural(logins, 'saved login')} open.`);
   } catch (e) {
-    add('Tenants', 'bad', `The saved tenants couldn't be read (${e.message}).`);
+    add('Tenants', 'bad', `The saved tenants couldn't be read: ${why(e)}.`);
   }
 
   // ---- saved reports: every tenant's newest one is opened in full
@@ -62,7 +70,7 @@ function checkSavedData(d) {
     else add('Reports', 'ok', `${plural(list.length - unreadable.length, 'saved report')} found, and each tenant's newest one opens.`);
     if (unreadable.length) add('Reports', 'warn', `${plural(unreadable.length, 'older report')} can't be opened, because ${unreadable.length === 1 ? 'it was' : 'they were'} saved before a backup was restored. Delete ${unreadable.length === 1 ? 'it' : 'them'} on the Reports page.`);
   } catch (e) {
-    add('Reports', 'bad', `The saved reports couldn't be read (${e.message}).`);
+    add('Reports', 'bad', `The saved reports couldn't be read: ${why(e)}.`);
   }
 
   // ---- backups
@@ -76,7 +84,7 @@ function checkSavedData(d) {
       add('Backups', old ? 'warn' : 'ok', `The newest backup, from ${day(last.created)}, opens.${old ? ' It is over two weeks old: make a new one in Settings, Backups.' : ''}`);
     }
   } catch (e) {
-    add('Backups', 'bad', `The newest backup couldn't be opened (${e.message}). Make a new one in Settings, Backups.`);
+    add('Backups', 'bad', `The newest backup couldn't be opened: ${why(e)}. Make a new one in Settings, Backups.`);
   }
   if (d.copyDir && !d.isWritable(d.copyDir)) add('Backups', 'warn', `Backups can't be copied to the second folder, ${d.copyDir}. Check it's still there.`);
 

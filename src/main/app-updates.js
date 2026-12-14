@@ -112,7 +112,15 @@ function savedDataCheck() {
     backupDir: Setup.backupDir(),
     chosenDir: State.settings.backupDir || '',
     copyDir: State.settings.backupCopyDir || '',
-    isWritable: Setup.isWritable,
+    // Only looks: unlike Setup.isWritable, this never creates a missing folder.
+    isWritable: (dir) => {
+      try {
+        fs.accessSync(dir, fs.constants.W_OK);
+        return fs.statSync(dir).isDirectory();
+      } catch {
+        return false;
+      }
+    },
   });
 }
 

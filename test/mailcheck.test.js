@@ -3,7 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const mc = require('../src/mailcheck');
 const { makeDns } = require('../src/dnsquery');
-const { fakeDns } = require('./mailcheck-fixture');
+const { fakeDns, fakeDnsWith } = require('./mailcheck-fixture');
 
 const text = (r) => r.issues.map((i) => i.text).join('\n');
 
@@ -258,4 +258,36 @@ test('the mail provider is named from its MX host', () => {
   assert.equal(mc.mailHostOf(['mx1.example.co.uk.']), 'example.co.uk');
   assert.equal(mc.mailHostOf(['aspmx.l.google.com']), 'google.com');
   assert.equal(mc.mailHostOf([]), '');
+});
+
+test('rebuilding a report made before a provider was checked: no failure, and it says to run the report again', async () => {
+  const { recorder, replay } = require('../src/report/replay');
+  const { fakeDnsWith } = require('./mailcheck-fixture');
+  const dkim = { enabled: true, selector1: 'selector1-mixed-com._domainkey.mixed.onmicrosoft.com', selector2: 'selector2-mixed-com._domainkey.mixed.onmicrosoft.com' };
+  const dns = fakeDnsWith({
+    'mixed.com': { mx: [{ exchange: 'mixed-com.mail.protection.outlook.com', priority: 0 }], txt: [['v=spf1 include:spf.protection.outlook.com include:_spf.google.com -all']] },
+    'selector1._domainkey.mixed.com': { cname: [dkim.selector1] },
+    'selector2._domainkey.mixed.com': { cname: [dkim.selector2] },
+    'isp2.example': { mx: [{ exchange: 'mx.smallisp.net', priority: 10 }], txt: [['v=spf1 -all']] },
+  });
+  const rec = recorder({ dns });
+  await mc.checkDomain('mixed.com', rec.clients.dns, { dkim });
+  await mc.checkDomain('isp2.example', rec.clients.dns);
+  // What a report from 2.7.0 recorded: none of the newer DKIM lookups.
+  for (const k of Object.keys(rec.tape.calls)) if (/google\._domainkey|_domainkey\.isp2\.example/.test(k) && !/selector[12]\./.test(k)) delete rec.tape.calls[k];
+  const r = await mc.checkDomain('mixed.com', replay(rec.tape).dns, { dkim });
+  assert.notEqual(r.status, 'ERROR');
+  assert.deepEqual(r.dkim.rows.map((x) => x.provider), ['Microsoft 365', 'Microsoft 365']);
+  assert.ok(r.actions.some((a) => a.level === 'note' && /made before TenantHop checked DKIM records for Google Workspace\. Run the report again/.test(a.problem)));
+  const u = await mc.checkDomain('isp2.example', replay(rec.tape).dns);
+  assert.match(u.dkim.note, /made before TenantHop checked DKIM records here/);
+});
+
+test('a domain with no MX and no known sender: no DKIM lookups under common names', async () => {
+  const asked = [];
+  const dns = fakeDnsWith({ 'parked.example': { txt: [['v=spf1 -all']] } });
+  const spy = { mx: dns.mx, txt: (n) => (asked.push(n), dns.txt(n)), cname: (n) => (asked.push(n), dns.cname(n)) };
+  const r = await mc.checkDomain('parked.example', spy);
+  assert.ok(!asked.some((n) => n.includes('_domainkey.') && !/selector[12]/.test(n)), asked.join(', '));
+  assert.match(r.dkim.note, /no MX record/);
 });

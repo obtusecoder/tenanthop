@@ -16,7 +16,7 @@ function parts({ badTenant = false, badReport = false, unreadable = 0, backup = 
       return { id, accounts: id === 'a' ? [{}, {}] : [{}] };
     },
     openSnapshot: () => {
-      if (badBackup) throw new Error('Unsupported state or unable to authenticate data');
+      if (badBackup) throw new Error('BACKUP_OTHER_COMPUTER');
       return { data: { tenants } };
     },
   };
@@ -56,7 +56,7 @@ test('saved data check: each kind of problem is named', () => {
   assert.match(text, /bad: 1 tenant couldn't be opened: Fabrikam/);
   assert.match(text, /bad: The newest report for Fabrikam couldn't be opened\. Run it again\./);
   assert.match(text, /warn: 2 older reports can't be opened/);
-  assert.match(text, /bad: The newest backup couldn't be opened/);
+  assert.match(text, /bad: The newest backup couldn't be opened: it was made on another computer or Windows account\./);
 });
 
 test('saved data check: no backup, an old one, and folders that cannot be written to', () => {
