@@ -1,10 +1,11 @@
 [
   {
-    "version": "2.7.0-beta.1",
+    "version": "2.7.0",
     "changes": [
-      "Test build of 2.7.0, to check before it's released. Nothing should look or work differently: the app's code has been reorganised into one file per area, so changes from now on are quicker and safer to make.",
+      "Mail check: when a domain's mail goes through another provider (not Microsoft 365), it now says DKIM wasn't checked and names the provider, instead of showing selector1 and selector2 as Missing. The report and the PDF say the same.",
+      "The app's code has been reorganised into one file per area, so changes from now on are quicker and safer to make. Nothing should look or work differently.",
       "New checks run on every build: a code checker, and a check that starts the real app and adds a tenant, opens its tab, runs a Mail check, opens PowerShell, makes a backup, deletes and restores a tenant, and locks and unlocks.",
-      "Updates understand test builds: this one will be offered 2.7.0 when it's released."
+      "Updates understand test builds, so a test build is offered the full release when it comes out."
     ]
   },
   {
