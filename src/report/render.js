@@ -11,6 +11,7 @@ const { mail, mailboxes, recent } = require('./tabs/mail');
 const { overview } = require('./tabs/overview');
 const { summary, healthSummary, withChanges } = require('./summary');
 const { scoreChart } = require('./tabs/security');
+const { secureScoreTab } = require('./tabs/securescore');
 
 // ------------------------------------------------------------------ page
 
@@ -35,6 +36,8 @@ h2 .dim{font-weight:400}
 .lead{color:var(--mute);margin:0 0 12px}
 .mute{color:var(--mute)}
 .fixlink{display:none;margin-left:8px;padding:1px 8px;border:1px solid var(--line);border-radius:4px;color:inherit;text-decoration:none;font-size:13px;white-space:nowrap}
+#ss-todo,#ss-done{table-layout:fixed}#ss-todo th:nth-child(2),#ss-done th:nth-child(2){width:130px}#ss-todo th:nth-child(3),#ss-done th:nth-child(3){width:100px}#ss-todo th:nth-child(4),#ss-done th:nth-child(4){width:120px}#ss-todo th:nth-child(5),#ss-done th:nth-child(5){width:330px}
+details.done>summary{cursor:pointer;list-style:none;margin-top:18px}details.done>summary h3{display:inline;margin:0}details.done>summary::before{content:'▸ ';color:var(--mute)}details.done[open]>summary::before{content:'▾ '}
 .fixlink:hover{border-color:var(--text)}
 @media print{.fixlink{display:none !important}}
 .note{margin:0 0 12px;padding:8px 12px;border-left:3px solid var(--warn);background:var(--panel);color:var(--mute)}
@@ -168,6 +171,7 @@ function render(d, meta) {
   const hasExchange = !d.notes.exchange;
   const tabs = [
     ['overview', 'Overview', overview(d, meta)],
+    ['securescore', 'Secure Score', secureScoreTab(d)],
     ['admins', 'Admins', admins(d)],
     ['users', `Users`, users(d, now)],
     ['groups', 'Groups', groups(d)],

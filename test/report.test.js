@@ -358,3 +358,38 @@ test('users page: shared and room mailboxes are marked, and sign-in words never 
   assert.match(users, /<span class="nw">Allowed<\/span>/);
   assert.match(html, /1 is a shared mailbox and 1 is a room or equipment mailbox, so normally blocked from signing in\./);
 });
+
+test('Secure Score tab: every recommendation, to do and done, with ways to act on each', async () => {
+  const d = await collect(fake.clients(), { now: fake.NOW });
+  const s = d.secureScore;
+  assert.deepEqual(s.all.map((a) => [a.id, a.state, a.gain]), [['MFARegistrationV2', 'todo', 9], ['BlockLegacyAuthentication', 'todo', 8], ['AuditLogSearch', 'done', 0], ['SelfServicePasswordReset', 'done', 0]]);
+  assert.deepEqual(s.all[0].marked && [s.all[0].marked.state, s.all[0].marked.comment], ['Ignored', 'Waiting for phones'], 'the newest mark, as plain text');
+  assert.equal(s.actions.length, 2, 'the Overview keeps only what is left to do');
+  assert.deepEqual(Object.keys(s.history[0]).sort(), ['at', 'current', 'max', 'pct'], 'points and the maximum are kept each day');
+  const html = render(d, { tenantName: 'Contoso', adminUpn: 'a', appVersion: '2.7.4' });
+  const tab = html.slice(html.indexOf('id="t-securescore"'), html.indexOf('id="t-admins"'));
+  assert.match(tab, /41\.5 of 120 points\. Microsoft scores 4 recommendations for this tenant: 2 done, and 2 still worth 17 points, 1 of them marked in the Defender portal/);
+  assert.match(tab, /Ensure all users can complete multifactor authentication <span class="tag[^"]*">Risk accepted<\/span>/);
+  assert.match(tab, new RegExp(`href="open\\?u=${encodeURIComponent('https://entra.microsoft.com/#view/Microsoft_AAD_IAM/IdentityProtectionMenuBlade/~/MfaPolicy').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"`));
+  assert.ok(!tab.includes('evil.example'), 'a link that is not a Microsoft page is never used');
+  assert.match(tab, /href="open\?u=https%3A%2F%2Fsecurity\.microsoft\.com%2Fsecurescore%3Fviewid%3Dactions"/, 'it falls back to Secure Score in Defender');
+  assert.match(tab, /href="fix\?task=org-calegacy&amp;v=/, 'legacy authentication has a PowerShell job');
+  assert.doesNotMatch(tab, /href="fix\?task=org-audit/, 'the audit log is done, so no job is offered');
+  assert.match(html.slice(html.indexOf('id="t-overview"'), html.indexOf('id="t-securescore"')), /<a href="#securescore">All 4 recommendations, and how to fix them<\/a>/);
+});
+
+test('Secure Score chart says when a fall came from the maximum going up', () => {
+  const { scoreChart } = require('../src/report/render');
+  const day = 864e5;
+  const up = scoreChart([{ at: day, pct: 85, current: 100, max: 118 }, { at: 30 * day, pct: 40, current: 102, max: 257 }]);
+  assert.match(up, /Points went from 100 to 102, and the maximum from 118 to 257\. The maximum went up because Microsoft added recommendations, or a new licence brought its own, so the percentage fell without any points being lost\./);
+  const both = scoreChart([{ at: day, pct: 85, current: 100, max: 118 }, { at: 30 * day, pct: 30, current: 80, max: 257 }]);
+  assert.match(both, /Some of the fall is 20 points lost/);
+  assert.doesNotMatch(scoreChart([{ at: day, pct: 50 }, { at: 2 * day, pct: 40 }]), /Points went/, 'older reports have no points to explain with');
+});
+
+test('the Secure Score link check only lets Microsoft pages through', () => {
+  const { MS_HOST } = require('../src/report/tabs/securescore');
+  for (const ok of ['https://security.microsoft.com/securescore', 'https://entra.microsoft.com/#x', 'https://contoso-admin.sharepoint.com/', 'https://portal.azure.com/', 'https://admin.cloud.microsoft/']) assert.ok(MS_HOST.test(ok), ok);
+  for (const bad of ['http://security.microsoft.com/', 'https://microsoft.com.evil.example/', 'https://evil.example/?https://security.microsoft.com', 'javascript:alert(1)', 'https://evilmicrosoft.com/']) assert.ok(!MS_HOST.test(bad), bad);
+});

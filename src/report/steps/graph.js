@@ -345,26 +345,40 @@ function graphSteps({ data, graph, note, now, step, tenantId }) {
     }
     const byId = new Map(profiles.map((p) => [p.id, p]));
     const avg = (latest.averageComparativeScores || []).find((a) => a.basis === 'AllTenants');
-    const actions = (latest.controlScores || [])
+    // Every recommendation that applies to this tenant (Microsoft only scores those it has the
+    // licences for), with how far along it is and anything an admin marked in the Defender portal.
+    const all = (latest.controlScores || [])
       .map((c) => {
         const p = byId.get(c.controlName) || {};
         const max = Number(p.maxScore) || 0;
+        const score = Number(c.score) || 0;
+        const marked = (Array.isArray(p.controlStateUpdates) ? p.controlStateUpdates : [])
+          .filter((u) => u && u.state && u.state !== 'Default')
+          .sort((a, b) => (toMs(b.updatedDateTime) || 0) - (toMs(a.updatedDateTime) || 0))[0];
         return {
+          id: String(c.controlName || ''),
           title: p.title || c.controlName,
           category: c.controlCategory || p.controlCategory || '',
-          score: Number(c.score) || 0,
+          service: p.service || '',
+          score,
           max,
-          gain: Math.max(0, max - (Number(c.score) || 0)),
+          gain: Math.max(0, max - score),
+          state: max > 0 && score >= max ? 'done' : score > 0 ? 'partly' : 'todo',
+          marked: marked ? { state: String(marked.state), by: String(marked.updatedBy || ''), at: toMs(marked.updatedDateTime) || null, comment: plainText(marked.comment, 300) } : null,
+          status: plainText(c.implementationStatus, 400), // Microsoft's words on where this tenant is, e.g. "2 of 5 admins…"
           impact: p.userImpact || '', // Low / Moderate / High, or Unknown for many controls
           impactText: plainText(p.remediationImpact, 600), // what changes for users, in Microsoft's words
           steps: plainText(p.remediation, 2000), // how to do it
           cost: p.implementationCost || '',
+          actionType: p.actionType || '',
+          url: typeof p.actionUrl === 'string' ? p.actionUrl.slice(0, 500) : '',
           deprecated: !!p.deprecated,
         };
       })
-      .filter((a) => a.gain > 0 && !a.deprecated)
-      .sort((a, b) => b.gain - a.gain)
-      .slice(0, 5);
+      .filter((a) => !a.deprecated && a.max > 0)
+      .sort((a, b) => b.gain - a.gain || b.max - a.max);
+    // The five worth the most points, for the Overview.
+    const actions = all.filter((a) => a.gain > 0).slice(0, 5);
     data.secureScore = {
       current: Number(latest.currentScore) || 0,
       max: Number(latest.maxScore) || 0,
@@ -373,10 +387,12 @@ function graphSteps({ data, graph, note, now, step, tenantId }) {
       average: avg && Number(avg.averageScore) > 0 ? Number(avg.averageScore) : null,
       at: toMs(latest.createdDateTime),
       actions,
-      // One point a day, oldest first: { at, pct }
+      all,
+      // One point a day, oldest first: { at, pct, current, max }. Points and the maximum show
+      // whether a fall came from losing points or from Microsoft adding recommendations.
       history: mine
         .filter((x) => Number(x.maxScore) > 0 && toMs(x.createdDateTime))
-        .map((x) => ({ at: toMs(x.createdDateTime), pct: Math.round((Number(x.currentScore) / Number(x.maxScore)) * 1000) / 10 }))
+        .map((x) => ({ at: toMs(x.createdDateTime), pct: Math.round((Number(x.currentScore) / Number(x.maxScore)) * 1000) / 10, current: Math.round(Number(x.currentScore) * 100) / 100, max: Number(x.maxScore) }))
         .sort((a, b) => a.at - b.at),
     };
   });

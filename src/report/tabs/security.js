@@ -37,8 +37,10 @@ function secureScore(d) {
               impactCell(a),
             ]),
             { filter: false }
-          )}<p class="lead small">Effect on users and the steps are Microsoft's own descriptions. Secure Score in the Microsoft Defender portal has the full details.</p>`
-        : ''
+          )}<p class="lead small">Effect on users and the steps are Microsoft's own descriptions.${Array.isArray(s.all) ? ` <a href="#securescore">All ${num(s.all.length)} recommendations, and how to fix them</a>.` : ' Secure Score in the Microsoft Defender portal has the full details.'}</p>`
+        : Array.isArray(s.all)
+          ? `<p class="lead small"><a href="#securescore">All ${num(s.all.length)} recommendations</a></p>`
+          : ''
     }</section>`;
 }
 
@@ -85,7 +87,19 @@ function scoreChart(history = []) {
       <polyline points="${line}" class="line" />
       <circle cx="${x(last.at).toFixed(1)}" cy="${y(last.pct).toFixed(1)}" r="3" class="dot" />
       <text x="${pad.l}" y="${H - 5}">${esc(date(t0))}</text><text x="${W - pad.r}" y="${H - 5}" text-anchor="end">${esc(date(t1))}</text>
-    </svg><figcaption>Over ${days} days: ${change > 0 ? `up ${change} points` : change < 0 ? `down ${-change} points` : 'no change'} (percentage of the maximum).</figcaption></figure>`;
+    </svg><figcaption>Over ${days} days: ${change > 0 ? `up ${change} points` : change < 0 ? `down ${-change} points` : 'no change'} (percentage of the maximum).${scoreWhy(first, last)}</figcaption></figure>`;
+}
+
+// Why the percentage moved, from points and the maximum (reports from 2.7.4 keep both each day).
+function scoreWhy(first, last) {
+  if (![first.current, first.max, last.current, last.max].every(Number.isFinite)) return '';
+  const r = (n) => num(Math.round(n * 100) / 100);
+  const lost = Math.round((first.current - last.current) * 100) / 100;
+  const maxUp = Math.round(last.max - first.max);
+  const parts = [` Points went from ${r(first.current)} to ${r(last.current)}, and the maximum from ${r(first.max)} to ${r(last.max)}.`];
+  if (maxUp > 0 && lost <= 0) parts.push(` The maximum went up because Microsoft added recommendations, or a new licence brought its own, so the percentage fell without any points being lost.`);
+  else if (maxUp > 0 && lost > 0) parts.push(` Some of the fall is ${r(lost)} points lost, and some is the maximum going up as Microsoft added recommendations or a new licence brought its own.`);
+  return parts.join('');
 }
 
 module.exports = { baselineSection, scoreChart, secureScore };

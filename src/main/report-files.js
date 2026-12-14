@@ -13,6 +13,7 @@ const { snapshotOf, diff: reportDiff } = require('../report/changes');
 const { replay } = require('../report/replay');
 const { renderClient } = require('../report/client');
 const { renderMailPdf } = require('../report/mailpdf');
+const { MS_HOST } = require('../report/tabs/securescore');
 const { renderOverviewReport } = require('../report/overview');
 const SRC_DIR = path.join(__dirname, '..'); // src/, where the app's other files are
 const State = require('./state');
@@ -21,6 +22,7 @@ const MainWindow = require('./window');
 const BackupJobs = require('./backup-jobs');
 const ReportRuns = require('./report-runs');
 const Ipc = require('./ipc');
+const Tabs = require('./tabs');
 
 // ---- building saved reports again with this version's logic, from what Microsoft answered then
 
@@ -450,9 +452,24 @@ function openReportWindow(id, part) {
       }
       return;
     }
+    // "Open in TenantHop": a Microsoft settings page, in this tenant's own tab (already signed in).
+    if (String(url).startsWith(`tenanthop-report://${id}/open?`)) {
+      e.preventDefault();
+      try {
+        const target = new URL(url).searchParams.get('u') || '';
+        if (target.length > 1000 || !MS_HOST.test(target)) return;
+        if (State.win.isMinimized()) State.win.restore();
+        State.win.show();
+        State.win.focus();
+        Tabs.openTenant(meta.tenantId, { url: target });
+      } catch {
+        /* a broken link, or the tenant has gone: ignore */
+      }
+      return;
+    }
     if (!String(url).startsWith(`tenanthop-report://${id}`)) e.preventDefault();
   });
-  // Fix buttons only work inside TenantHop, so they're hidden in saved copies of the report.
+  // Fix and Open buttons only work inside TenantHop, so they're hidden in saved copies of the report.
   wc.on('dom-ready', () => wc.insertCSS('.fixlink{display:inline-block !important}').catch(() => {}));
   const save = () => saveReportCopy(id, w).catch(() => {});
   const savePdf = () => saveReportPdf(id, w).catch(() => {});
