@@ -131,7 +131,7 @@ function showShortcuts() {
 
 // Column names and groups for the baseline table (the full name is the column's tooltip).
 const BASE_SHORT = {
-  compromised: 'Compromised',
+  compromised: 'Hacked',
   alerts: 'Alerts',
   mfa: 'MFA',
   adminMfa: 'Admin MFA',

@@ -26,7 +26,9 @@ function sharingIssues(d) {
 
 function sharingTab(d) {
   const s = d.sharing;
-  const teams = `<section><h2>Teams</h2><p class="lead">Who outside the organisation can chat, call and join meetings can only be read with Teams PowerShell. ${fixLink('org-teamscheck', {}, 'Check Teams sharing…')} shows it without changing anything; ${fixLink('org-teamsexternal', { state: 'on', consumer: 'off' }, 'Chat with other organisations…')} and ${fixLink('org-teamsanon', { state: 'off' }, 'Join meetings without signing in…')} change it.</p></section>`;
+  const teams = `<section><h2>Teams</h2><p class="lead">Who outside the organisation can chat, call and join meetings can only be read with Teams PowerShell, so it isn't in the report. These TenantHop jobs show and change it:</p>
+    <p>${fixLink('org-teamscheck', {}, 'Check Teams sharing…')}${fixLink('org-teamsexternal', { state: 'on', consumer: 'off' }, 'Chat with other organisations…')}${fixLink('org-teamsanon', { state: 'off' }, 'Join meetings without signing in…')}</p>
+    <p class="lead small">Check Teams sharing changes nothing. The other two open filled in with the safer choice, for you to check before they run.</p></section>`;
   if (!s) return `<section><h2>SharePoint and OneDrive</h2>${note(d, 'sharing') || '<p class="lead">This report was made before TenantHop read sharing settings. Run the report again to include them.</p>'}</section>${teams}`;
   const [label, level, why] = LEVELS[s.sharing] || [s.sharing || 'Unknown', '', ''];
   const domains = s.domainMode === 'allowList' ? `Only ${s.allowedDomains.map(esc).join(', ')}` : s.domainMode === 'blockList' ? `Any except ${s.blockedDomains.map(esc).join(', ')}` : 'Any';
@@ -37,11 +39,11 @@ function sharingTab(d) {
       ['Outside domains allowed', domains],
       ['Guests can share on what was shared with them', yesNo(s.reshare, false, "Guests can pass on access to people you've never invited.")],
       ['Guests must sign in with the address they were invited at', yesNo(s.matchInvited, true, 'Without it, an invite sent to one address can be accepted by a different account.')],
-      ['Old sign-in methods accepted', yesNo(s.legacyAuth, false, "Old apps that only send a password can open files without MFA. Turn off with Set-SPOTenant -LegacyAuthProtocolsEnabled $false (SharePoint PowerShell).")],
+      ['Old sign-in methods accepted', yesNo(s.legacyAuth, false, 'Old apps that only send a password can open files without MFA.')],
       ['Sync app works on any computer', s.unmanagedSync == null ? '<span class="dim">Unknown</span>' : s.unmanagedSync ? 'Yes' : 'No, only on the company\'s own'],
       ['Signs out of idle browsers', s.idleSignOut == null ? '<span class="dim">Unknown</span>' : s.idleSignOut ? 'Yes' : 'No'],
       ['Users can create sites', s.siteCreation == null ? '<span class="dim">Unknown</span>' : s.siteCreation ? 'Yes' : 'No'],
-    ])}</section>${teams}`;
+    ])}${s.reshare || s.matchInvited === false || s.legacyAuth ? `<p>${fixLink('org-spguests', { reshare: !!s.reshare, match: s.matchInvited === false, legacy: !!s.legacyAuth }, 'Fix the ones worth changing…')}</p>` : ''}</section>${teams}`;
 }
 
 module.exports = { sharingTab, sharingIssues };

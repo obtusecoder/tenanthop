@@ -365,6 +365,21 @@ Set-SPOTenant -SharingCapability $State
 Get-SPOTenant | Format-List SharingCapability, OneDriveSharingCapability`,
   },
   {
+    id: 'org-spguests',
+    group: 'Organisation',
+    service: 'sharepoint',
+    change: true,
+    title: 'SharePoint and OneDrive: guest and old sign-in safety',
+    help: "Three settings that close common gaps. Stopping guests resharing means only your people decide who gets access. Making guests sign in with the address they were invited at stops an invite being accepted by a different account. Blocking old sign-in methods stops old apps opening files with just a password, skipping MFA.",
+    inputs: [check('reshare', 'Stop guests sharing on what was shared with them'), check('match', 'Guests must sign in with the address they were invited at'), check('legacy', 'Block old sign-in methods')],
+    run: () => `Write-Host 'Now:'
+Get-SPOTenant | Format-List PreventExternalUsersFromResharing, RequireAcceptingAccountMatchInvitedAccount, LegacyAuthProtocolsEnabled | Out-Host
+if ($Reshare -eq 'yes') { Set-SPOTenant -PreventExternalUsersFromResharing $true }
+if ($Match -eq 'yes') { Set-SPOTenant -RequireAcceptingAccountMatchInvitedAccount $true }
+if ($Legacy -eq 'yes') { Set-SPOTenant -LegacyAuthProtocolsEnabled $false }
+Get-SPOTenant | Format-List PreventExternalUsersFromResharing, RequireAcceptingAccountMatchInvitedAccount, LegacyAuthProtocolsEnabled`,
+  },
+  {
     id: 'org-teamscheck',
     group: 'Organisation',
     service: 'teams',

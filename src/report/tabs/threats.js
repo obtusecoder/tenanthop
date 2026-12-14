@@ -96,7 +96,7 @@ function threatsTab(d) {
       risky == null
         ? note(d, 'riskyUsers') || '<p class="lead">Not read.</p>'
         : risky.length
-          ? table('risky', [{ label: 'User', wide: true }, { label: 'Risk' }, { label: 'Since' }], risky.map((r) => [text(r.name || r.upn), cell(r.state === 'confirmedCompromised' ? tag('Confirmed compromised', 'bad') : tag(r.level || 'Raised', r.level === 'high' ? 'bad' : r.level === 'medium' ? 'warn' : ''), r.level), cell(`<span class="nw">${esc(date(r.at))}</span>`, r.at || 0)]), { filter: false })
+          ? table('risky', [{ label: 'User', wide: true }, { label: 'Risk' }, { label: 'Since' }], risky.map((r) => [text(r.name || r.upn), cell(r.state === 'confirmedCompromised' ? tag('Confirmed compromised', 'bad') : tag(r.level ? r.level[0].toUpperCase() + r.level.slice(1) : 'Raised', r.level === 'high' ? 'bad' : r.level === 'medium' ? 'warn' : ''), r.level), cell(`<span class="nw">${esc(date(r.at))}</span>`, r.at || 0)]), { filter: false })
           : '<p class="lead">None.</p>'
     }</section>
     <section><h2>Recent account changes <span class="dim">last ${AUDIT_DAYS} days</span></h2>${changesHtml(d)}</section>`;

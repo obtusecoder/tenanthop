@@ -68,8 +68,8 @@ function renderSettings(el) {
             .join('')}</select></label></div>
            <div class="row"><label class="check flat">Weekly reports
             <select data-weekly-day class="autow"><option value="-1">Off</option>${WEEKDAYS.map((d, i) => `<option value="${i}" ${weekly.day === i ? 'selected' : ''}>Every ${d}</option>`).join('')}</select></label>
-            <select data-weekly-mode class="autow" ${weekly.day < 0 ? 'disabled' : ''}><option value="remind" ${weekly.mode === 'remind' ? 'selected' : ''}>Remind me</option><option value="auto" ${weekly.mode === 'auto' ? 'selected' : ''}>Run them when TenantHop is open</option></select></div>
-           <p class="hint">On that day, or the first time TenantHop is open after it, every tenant without a report that week is due. A reminder shows on the Tenants and Overview pages. Reports only run while TenantHop is open, and a tenant that needs you to sign in waits for you.</p>
+            <select data-weekly-mode class="autow" ${weekly.day < 0 ? 'disabled' : ''}><option value="remind" ${weekly.mode === 'remind' ? 'selected' : ''}>Remind me, with a button to run them all</option><option value="auto" ${weekly.mode === 'auto' ? 'selected' : ''}>Start them one after another when TenantHop is open</option></select></div>
+           <p class="hint">On that day, or the first time TenantHop is open after it, every tenant without a report that week is due. It covers every tenant. A reminder shows on the Tenants and Overview pages. Reports only run while TenantHop is open, one after another, and each waits for you to sign in and approve MFA when it gets to that tenant.</p>
            <div class="row"><button class="btn" data-weekly-folder>${weekly.folder ? 'Change folder…' : 'Save PDFs after weekly reports…'}</button>${weekly.folder ? `<button class="btn" data-weekly-folder-clear>Stop saving PDFs</button>` : ''}</div>
            ${weekly.folder ? `<p class="mono small">${esc(weekly.folder)}</p>` : ''}
            <p class="hint">After a weekly run, the client security overview and each client's summary PDF are saved here, in a folder named with the date.</p>
