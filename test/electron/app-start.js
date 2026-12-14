@@ -86,7 +86,7 @@ const ROOT = path.join(__dirname, '..', '..');
   });
   await step('Activity shows the session', async () => {
     await win.click('.menu [data-go=activity]');
-    await win.waitForSelector('text=Check Tenant', { timeout: 10000 });
+    await win.waitForSelector('.totals .total:has-text("Check Tenant")', { timeout: 10000 });
   });
   await step('Mail check of a real domain', async () => {
     await win.click('.menu [data-go=mail]');
