@@ -1,5 +1,14 @@
 [
   {
+    "version": "2.7.1",
+    "changes": [
+      "Mail check checks DKIM for the domain's own mail provider: Microsoft 365, Google Workspace, Zoho Mail, Proton Mail, mailbox.org, Tuta, iCloud Mail, Fastmail, IONOS, Hostinger, Migadu and Namecheap Private Email. Where a provider uses the same records for every domain, it gives the exact record to add; otherwise it says where in the provider's settings to find it.",
+      "Mail check also checks DKIM for other providers that SPF allows to send, and a missing SPF record or include now uses the mail provider's include, not Microsoft's. For a provider TenantHop doesn't know, it says DKIM wasn't checked and why.",
+      "Tenant page: Licences now shows owned against in use over time, for one licence at a time, from the saved reports.",
+      "After an update, What's new checks your tenants, logins, reports and backups still open. Settings, Updates has Check saved data… to run it at any time."
+    ]
+  },
+  {
     "version": "2.7.0",
     "changes": [
       "Mail check: when a domain's mail goes through another provider (not Microsoft 365), it now says DKIM wasn't checked and names the provider, instead of showing selector1 and selector2 as Missing. The report and the PDF say the same.",
