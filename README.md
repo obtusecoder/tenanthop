@@ -74,7 +74,8 @@ src/
   idle.js        Decides which unused tenant tabs to close
   updates.js     Checks GitHub for a newer release
   lookup.js      Finds a tenant ID from a domain (Microsoft's public sign-in information)
-  mailcheck.js   Mail checks from DNS: MX, SPF (10-lookup limit), DMARC, Microsoft 365 DKIM, fix records
+  mailcheck.js   Mail checks from DNS: MX, SPF (10-lookup limit), DMARC, DKIM by mail provider, fix records
+  datacheck.js   Checks saved tenants, reports and backups still open (after an update, and from Settings)
   dnsquery.js    DNS lookups: public resolvers first, then the system's; failures kept apart from "missing"
   report/        Tenant reports
     oauth.js     Sign-in requests for Microsoft's own Graph and Exchange PowerShell apps
@@ -156,6 +157,7 @@ This is what fixes the "browser gets confused about which tenant" problem.
 - Ported from the Test-MailAuth PowerShell checks, using Node's DNS resolver instead of `Resolve-DnsName`, so it works on Linux too.
 - Queries 1.1.1.1 and 8.8.8.8 first; after one failure it uses the system's DNS. `ENOTFOUND`/`ENODATA` mean "missing"; anything else is a failed lookup and the domain is marked ERROR with no fixes.
 - SPF lookups are counted recursively through `include:` and `redirect=` (`a`, `mx`, `ptr`, `exists` count one each).
+- DKIM is checked for the provider the MX points to, and any others SPF allows to send: Microsoft 365, Google Workspace, Zoho Mail, Proton Mail, mailbox.org, Tuta, iCloud Mail, Fastmail, IONOS, Hostinger, Migadu and Namecheap Private Email (`PROVIDERS` in `mailcheck.js`: their record names, and values where they're the same pattern for every domain). Yahoo and mail.com don't offer DKIM for your own domain. For any other provider, DKIM is looked for under a few common names, and otherwise reported as not checked.
 - In reports, the DKIM values come from `Get-DkimSigningConfig` (`Selector1CNAME`/`Selector2CNAME`). The report's summary keeps the mail domains and DKIM values, so the Mail check page can use them later without signing in.
 
 ### 5. Backups (`backups.js`)
