@@ -1,5 +1,5 @@
 'use strict';
-// The Microsoft admin centres. Used by the "Admin centres" menu, the tenant
+// The Microsoft admin centres, and My Account. Used by the "Admin centres" menu, the tenant
 // details panel, right-click menus and the Ctrl+K palette. They open in the
 // tenant's own session, so you're already signed in.
 
@@ -21,6 +21,8 @@ function portalLinks(domain) {
     { key: 'teams', short: 'Teams', label: 'Teams admin centre', words: ['teams'], url: 'https://admin.teams.microsoft.com/' },
     { key: 'sharepoint', short: 'SharePoint', label: 'SharePoint admin centre', words: ['sharepoint', 'spo', 'onedrive'], url: sharePointAdminUrl(domain) },
     { key: 'azure', short: 'Azure', label: 'Azure portal', words: ['azure', 'portal'], url: 'https://portal.azure.com/' },
+    // Not an admin centre: the signed-in account's own page, to change its MFA (security info) or password.
+    { key: 'myaccount', short: 'My Account', label: "My Account (this account's own MFA and password)", words: ['my account', 'myaccount', 'account', '2fa', 'mfa', 'security info', 'authenticator'], url: 'https://myaccount.microsoft.com/' },
   ];
 }
 

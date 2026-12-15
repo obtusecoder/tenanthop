@@ -106,7 +106,7 @@ test('activity log: sessions, durations, dangling sessions, CSV, pruning', () =>
 
 test('admin centres have keys and the palette words', () => {
   const keys = portalLinks('x.onmicrosoft.com').map((p) => p.key);
-  assert.deepEqual(keys, ['m365', 'exchange', 'entra', 'intune', 'defender', 'purview', 'teams', 'sharepoint', 'azure']);
+  assert.deepEqual(keys, ['m365', 'exchange', 'entra', 'intune', 'defender', 'purview', 'teams', 'sharepoint', 'azure', 'myaccount']);
   assert.equal(portalByKey('sharepoint', 'x.onmicrosoft.com').url, 'https://x-admin.sharepoint.com/');
   assert.equal(portalByKey('nope'), null);
 });
