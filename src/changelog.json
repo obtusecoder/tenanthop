@@ -1,5 +1,11 @@
 [
   {
+    "version": "2.8.2",
+    "changes": [
+      "Fixed: the check that your saved data still opens, shown with What's new after an update and from Settings, Check saved data…, failed with \"api[name] is not a function\". It runs now."
+    ]
+  },
+  {
     "version": "2.8.1",
     "changes": [
       "A My Account link sits alongside the admin centres (tenant page, details panel, Open in menu and Ctrl+K). It opens myaccount.microsoft.com in the tenant's tab, to change the signed-in account's MFA methods or password."
