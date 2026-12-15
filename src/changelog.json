@@ -1,5 +1,11 @@
 [
   {
+    "version": "2.8.1",
+    "changes": [
+      "A My Account link sits alongside the admin centres (tenant page, details panel, Open in menu and Ctrl+K). It opens myaccount.microsoft.com in the tenant's tab, to change the signed-in account's MFA methods or password."
+    ]
+  },
+  {
     "version": "2.8.0",
     "changes": [
       "Reports: a Threats tab looks for signs of a compromised account: inbox rules that send mail outside or hide it, forwarding outside, users Microsoft rates risky, open Defender alerts, and sign-ins from countries the company doesn't use. An account is flagged as possibly compromised only with two or more different serious signs; one is \"worth checking\". Minor changes (a new sign-in method, a password reset, an admin role, an app approved) never flag an account; they're listed under Recent account changes.",
